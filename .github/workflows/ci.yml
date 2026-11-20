@@ -83,6 +83,8 @@ jobs:
     needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     uses: ./.github/workflows/ceptr.yml
+    with:
+      mechanisms: ${{ needs['Detect-Changes'].outputs['has-mechanism-changes'] == 'true' }}
 
   # PelePhysics' tests (Testing/Exec), built with CMake (CMakeLists.txt,
   # through Support/cmake/PelePhysicsLib.cmake) and run with ctest
