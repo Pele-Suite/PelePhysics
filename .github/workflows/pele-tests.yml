@@ -41,8 +41,8 @@ name: Pele-Tests
 #   reference     true: compare the plot files with the base branch's build
 #                 (gold files), except on the base branch itself
 #   setup         a command run in the checkout before the configure
-#   python        the Python version (default 3.12; e.g. 3.11 for CEPTR,
-#                 which needs < 3.12)
+#   python        the Python version (default 3.12; e.g. 3.13 for CEPTR,
+#                 which needs 3.13 or 3.14)
 #   free_disk     true: run AMReX's ubuntu_free_disk_space.sh first (Linux).
 #                 It removes the runner's llvm packages, and clang with them:
 #                 not for a clang configuration
