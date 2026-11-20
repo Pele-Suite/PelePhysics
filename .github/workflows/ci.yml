@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11']
+        python-version: ['3.13', '3.14']
     defaults:
       run:
         working-directory: ${{github.workspace}}/Support/ceptr
@@ -111,7 +111,7 @@ jobs:
       fail-fast: false
       matrix:
         comp: [gnu, llvm, cuda, hip, sycl]
-        python-version: ['3.11']
+        python-version: ['3.13']
         include:
           # host: built and run, with strict warnings counted. The GPU
           # backends are only compiled: there is no device to run on.
