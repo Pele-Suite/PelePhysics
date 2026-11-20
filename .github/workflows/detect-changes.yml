@@ -27,6 +27,9 @@ on:
       has-source-changes:
         description: "'true' when source files changed, or the run is not filtered"
         value: ${{ jobs.filter.outputs['has-source-changes'] }}
+      has-mechanism-changes:
+        description: "CEPTR or the mechanisms changed, or the run was not filtered"
+        value: ${{ jobs.filter.outputs['has-mechanism-changes'] }}
 
 jobs:
   filter:
@@ -39,6 +42,7 @@ jobs:
     outputs:
       # Empty when the filter did not run or failed, so those runs build.
       has-source-changes: ${{ steps.changes.outputs.src || 'true' }}
+      has-mechanism-changes: ${{ steps.changes.outputs.mechanisms || 'true' }}
     steps:
       # On PRs the filter lists the changed files through the API instead.
       - uses: actions/checkout@v7
@@ -62,6 +66,11 @@ jobs:
               glob=${glob#!}
               if [ -n "${glob}" ]; then echo "  - '!${glob//$q/$q$q}'"; fi
             done <<< "${IGNORE}"
+            # CEPTR and what generates the mechanisms, for PelePhysics'
+            # Mechanisms check. One pattern: with 'every', a file must match
+            # all of a filter's patterns.
+            echo 'mechanisms:'
+            echo "  - '{Support/ceptr/**,Mechanisms/**,.clang-format,.github/actions/**,.github/workflows/ci.yml,.github/workflows/ceptr.yml,.github/workflows/detect-changes.yml}'"
             echo 'FILTERS_EOF'
           } >> "${GITHUB_OUTPUT}"
       # Only pushes and PRs are filtered. Manual runs always build: without a

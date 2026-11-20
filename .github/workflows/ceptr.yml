@@ -2,11 +2,16 @@ name: CEPTR
 
 # CEPTR's checks (Support/ceptr), PelePhysics' own: PeleC and PeleLMeX do
 # not call it. PelePhysics-CI calls it as one group (CEPTR / Lint, CEPTR /
-# Tests) and CI-Status waits for the group, so a check added here needs no
-# change there. The tests wait for Lint, as the builds wait for Checks: a
-# change that fails ruff is fixed and pushed again first.
+# Tests, CEPTR / Mechanisms) and CI-Status waits for the group, so a check
+# added here needs no change there. The others wait for Lint, as the builds
+# wait for Checks: a change that fails ruff is fixed and pushed again first.
 on:
   workflow_call:
+    inputs:
+      mechanisms:
+        description: Whether to regenerate the mechanisms and compare them with the committed ones (Mechanisms)
+        type: boolean
+        default: true
 
 # Run steps with bash -eo pipefail, so a failing command stops the step.
 defaults:
@@ -49,11 +54,42 @@ jobs:
         run: uv run pytest
       - name: Convert air mechanism
         run: uv run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
-      - name: Convert LiDryer mechanism
-        run: uv run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
       # Only the qssa -v test needs the plot extra: the others ran above.
       # CEPTR_REQUIRE_PLOT makes it fail, not skip, if the extra lacks a package.
       - name: Run tests with the plot extra
         run: uv run --locked --extra plot pytest -k qssa_visualize
         env:
           CEPTR_REQUIRE_PLOT: 1
+
+  # The committed mechanisms must be what CEPTR generates from uv.lock: when
+  # CEPTR, the mechanisms, .clang-format or the workflows change
+  # (has-mechanism-changes, detect-changes.yml).
+  Mechanisms:
+    needs: Lint
+    if: inputs.mechanisms
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-uv
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Regenerate the mechanisms
+        run: |
+          uv run convert -l ${{github.workspace}}/Mechanisms/list_mech
+          uv run convert -lq ${{github.workspace}}/Mechanisms/list_qss_mech
+      - name: Compare with the committed mechanisms
+        run: |
+          # Also show the files CEPTR generated that are not committed
+          git add --intent-to-add -- ${{github.workspace}}/Mechanisms
+          if ! git diff --stat --exit-code -- ${{github.workspace}}/Mechanisms; then
+            git diff --binary -- ${{github.workspace}}/Mechanisms > ${{runner.temp}}/mechanisms.patch
+            echo "::error::The committed mechanisms differ from what CEPTR generates. Download the patch with 'gh run download ${{github.run_id}} -n regenerated-mechanisms' and apply it with 'git apply mechanisms.patch'."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: regenerated-mechanisms
+          path: ${{runner.temp}}/mechanisms.patch
+          if-no-files-found: ignore
