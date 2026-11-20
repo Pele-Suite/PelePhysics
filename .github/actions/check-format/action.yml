@@ -21,9 +21,10 @@ runs:
         DIRS: ${{ inputs.dirs }}
       run: |
         pp="${GITHUB_ACTION_PATH}/../../.."
-        version=$(sed -n 's/^clang-format = "==\(.*\)"$/\1/p' "${pp}/Support/ceptr/pyproject.toml")
-        if [ -z "${version}" ]; then
-          echo "check-format: no clang-format pin (clang-format = \"==X\") in Support/ceptr/pyproject.toml"
+        # The clang-format==X entry of CEPTR's [project] dependencies
+        version=$(python3 -c 'import sys, tomllib; print(*[d.split("==", 1)[1].strip() for d in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"] if d.replace(" ", "").startswith("clang-format==")])' "${pp}/Support/ceptr/pyproject.toml")
+        if [ -z "${version}" ] || [[ "${version}" == *" "* ]]; then
+          echo "check-format: no single clang-format pin (\"clang-format==X\") in the dependencies of Support/ceptr/pyproject.toml"
           exit 1
         fi
         # --force: replace a clang-format that pipx already has, of
