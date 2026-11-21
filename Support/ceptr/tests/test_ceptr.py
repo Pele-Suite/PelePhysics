@@ -1,6 +1,7 @@
 """Tests for cepter."""
 
 import math
+import os
 import pathlib
 import random
 import re
@@ -244,9 +245,10 @@ def test_process_qss_lst(tmp_path, monkeypatch):
 
 def test_qssa_visualize(tmp_path):
     """The QSS graphs of qssa -v are drawn next to the mechanism (plot extra)."""
-    pytest.importorskip("networkx")
-    pytest.importorskip("matplotlib")
-    pytest.importorskip("scipy")
+    # Skipped without the plot extra, unless CI asks for it (CEPTR_REQUIRE_PLOT)
+    if not os.environ.get("CEPTR_REQUIRE_PLOT"):
+        for module in ("networkx", "matplotlib", "scipy"):
+            pytest.importorskip(module)
     import matplotlib
 
     import ceptr.qssa as cq
