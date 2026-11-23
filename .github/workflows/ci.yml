@@ -462,7 +462,7 @@ jobs:
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
+    needs: [Detect-Changes, Formatting, Codespell, CEPTR-Lint, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
     if: always()
     runs-on: ubuntu-latest
     steps:
