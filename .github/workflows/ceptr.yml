@@ -2,9 +2,10 @@ name: CEPTR
 
 # CEPTR's checks (Support/ceptr), PelePhysics' own: PeleC and PeleLMeX do
 # not call it. PelePhysics-CI calls it as one group (CEPTR / Lint, CEPTR /
-# Tests, CEPTR / Mechanisms) and CI-Status waits for the group, so a check
-# added here needs no change there. The others wait for Lint, as the builds
-# wait for Checks: a change that fails ruff is fixed and pushed again first.
+# Tests, CEPTR / Cantera, CEPTR / Mechanisms) and CI-Status waits for the
+# group, so a check added here needs no change there. The others wait for
+# Lint, as the builds wait for Checks: a change that fails ruff is fixed and
+# pushed again first.
 on:
   workflow_call:
     inputs:
@@ -60,6 +61,24 @@ jobs:
         run: uv run --locked --extra plot pytest -k qssa_visualize
         env:
           CEPTR_REQUIRE_PLOT: 1
+
+  # The generated C++ against Cantera, point by point (tests/test_cantera.py).
+  # One Python: it checks the generated code, which does not depend on it.
+  Cantera:
+    needs: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      # The evaluator needs only the AMReX headers: no SUNDIALS, no build
+      - name: Clone AMReX
+        working-directory: ${{github.workspace}}
+        run: git submodule update --init --depth 1 Submodules/amrex
+      - uses: ./.github/actions/setup-uv
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Compare the generated mechanisms with Cantera
+        run: uv run pytest -m cantera -s -rx
 
   # The committed mechanisms must be what CEPTR generates from uv.lock: when
   # CEPTR, the mechanisms, .clang-format or the workflows change
