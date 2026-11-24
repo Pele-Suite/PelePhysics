@@ -45,6 +45,7 @@ plot = [
 [project.scripts]
 convert = "ceptr.ceptr:main"
 qssa = "ceptr.qssa:main"
+check-mechanisms = "ceptr.check_mechanisms:main"
 
 [dependency-groups]
 # Only ruff, so that CI can lint without installing CEPTR
