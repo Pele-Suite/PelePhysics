@@ -35,10 +35,11 @@ To install them too::
 The committed mechanisms are what CEPTR generates with these versions: the CI regenerates every mechanism in
 ``Mechanisms/list_mech`` and ``Mechanisms/list_qss_mech`` (for the QSS mechanisms including ``qssa.yaml``, whose
 Cantera version and date header lines are ignored) on Linux and fails if any differs. The comparison
-(``uv run check-mechanisms``, which can also be run locally after regenerating) allows the last printed digits of
-floating-point literals to differ, because fitted coefficients such as the transport fits are computed with
-numpy/LAPACK and their rounding can depend on the CPU; everything else, including the order of operations, must match.
-When the check fails, the ``regenerated-mechanisms`` artifact of the CI run holds the differences as a patch::
+(``uv run check-mechanisms``, which can also be run locally after regenerating) allows the fitted transport
+coefficients, printed as ``%.8E``, to differ by up to two units in their last digit, because they are computed with
+numpy/LAPACK and their rounding can depend on the CPU. Everything else must match exactly: all other numbers, the
+order of operations, line endings and file modes; deleted and new files fail the check too. When the check fails,
+the ``regenerated-mechanisms`` artifact of the CI run holds the remaining differences as a patch::
 
   $ gh run download <run-id> -n regenerated-mechanisms
   $ git apply mechanisms.patch
