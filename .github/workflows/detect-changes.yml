@@ -1,17 +1,32 @@
 name: Detect-Changes
 
-# Shared by PelePhysics-CI and Downstream-CI: whether this run touches
-# anything but docs, so that docs-only changes skip the builds, and whether
-# the jobs without a cache run (not on the scheduled cache refreshes).
+# Shared by PelePhysics-CI and Downstream-CI, and by PeleC's and PeleLMeX's
+# CI (uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@<ref>):
+# whether this run touches anything but docs, so that docs-only changes skip
+# the builds.
 on:
   workflow_call:
+    inputs:
+      ignore:
+        description: "The files that do not count as source changes: globs, one per line"
+        type: string
+        # PelePhysics', PeleC's and PeleLMeX's together: a pattern that
+        # matches nothing in a repository does no harm there.
+        default: |
+          **/*.rst
+          **/*.md
+          Docs/**
+          paper/**
+          Source/Utility/**/*.py
+          CITATION.cff
+          LICENSE
+          license.txt
+          .codespell*
+          .gitignore
     outputs:
       has-source-changes:
         description: "'true' when source files changed, or the run is not filtered"
         value: ${{ jobs.filter.outputs['has-source-changes'] }}
-      run-checks:
-        description: "has-source-changes, except on scheduled runs"
-        value: ${{ jobs.filter.outputs['run-checks'] }}
 
 jobs:
   filter:
@@ -24,16 +39,33 @@ jobs:
     outputs:
       # Empty when the filter did not run or failed, so those runs build.
       has-source-changes: ${{ steps.changes.outputs.src || 'true' }}
-      run-checks: ${{ github.event_name != 'schedule' && (steps.changes.outputs.src || 'true') == 'true' }}
     steps:
       # On PRs the filter lists the changed files through the API instead.
       - uses: actions/checkout@v6
         if: github.event_name == 'push'
         with:
           fetch-depth: 0
-      # Only pushes and PRs are filtered. Scheduled and manual runs always
-      # build, so they refresh the ccaches whatever the last commit touched;
-      # without a push there is no previous commit to compare against.
+      # The filter: every file, except the ignored ones.
+      - name: Filter patterns
+        id: patterns
+        env:
+          IGNORE: ${{ inputs.ignore }}
+        run: |
+          {
+            echo 'filters<<FILTERS_EOF'
+            echo 'src:'
+            echo "  - '**'"
+            # Each glob as a quoted YAML string ('' for a quote), with any
+            # leading ! dropped, since the ! is added here.
+            q="'"
+            while read -r glob; do
+              glob=${glob#!}
+              if [ -n "${glob}" ]; then echo "  - '!${glob//$q/$q$q}'"; fi
+            done <<< "${IGNORE}"
+            echo 'FILTERS_EOF'
+          } >> "${GITHUB_OUTPUT}"
+      # Only pushes and PRs are filtered. Manual runs always build: without a
+      # push there is no previous commit to compare against.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         id: changes
@@ -46,13 +78,4 @@ jobs:
           # patterns exclude: with the default 'some', '**' matches every
           # file and a docs-only change still ran everything.
           predicate-quantifier: 'every'
-          filters: |
-            src:
-              - '**'
-              - '!**/*.rst'
-              - '!Docs/**'
-              - '!Source/Utility/**/*.py'
-              - '!README.md'
-              - '!CONTRIBUTING.md'
-              - '!.codespell*'
-              - '!.gitignore'
+          filters: ${{ steps.patterns.outputs.filters }}
