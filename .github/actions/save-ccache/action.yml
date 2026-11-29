@@ -1,0 +1,30 @@
+name: Save ccache
+description: >-
+  Trims the cache directories set up by setup-ccache to the entries this run
+  used, then saves them, when setup-ccache's `save` is true (by default only
+  on development). Use with the default condition, so that it runs only after
+  a successful job: a failed one never reached some files.
+runs:
+  using: composite
+  steps:
+    - name: Trim the caches
+      if: env.SAVE_CCACHE == 'true'
+      shell: bash
+      # Hits refresh an entry's mtime, so the entries older than the start of
+      # the run are the ones it did not use.
+      run: |
+        start=${COMPILER_CACHE_START:?not set by setup-ccache}
+        ccache --evict-older-than $(( $(date +%s) - start + 60 ))s
+        if [ -n "${CTCACHE_DIR:-}" ]; then
+          find "${CTCACHE_DIR}" -type f ! -newermt "@${start}" -delete
+          find "$(dirname "${CTCACHE_DIR}")" -mindepth 1 -maxdepth 1 ! -path "${CTCACHE_DIR}" -exec rm -rf {} +
+        fi
+    - name: Save the caches
+      if: env.SAVE_CCACHE == 'true'
+      uses: actions/cache/save@v5
+      with:
+        # As setup-ccache's.
+        path: |-
+          ~/.cache/ccache
+          ~/.cache/ctcache
+        key: ${{ env.COMPILER_CACHE_KEY }}
