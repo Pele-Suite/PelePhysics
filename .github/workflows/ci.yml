@@ -161,6 +161,16 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CMAKE_CUDA_COMPILER_LAUNCHER: ccache
       CMAKE_HIP_COMPILER_LAUNCHER: ccache
+      # Strict warnings for the host builds, counted in Warnings Report.
+      # AMReX's comps/gnu.mak assigns CXXFLAGS, which overrides a CXXFLAGS
+      # environment variable; XTRA_CXXFLAGS is appended to it
+      # (Tools/GNUmake/Make.defs). No -Werror: the report lists every
+      # warning outside the submodules at once instead of stopping at the
+      # first, and leaves out AMReX's own. gcc accepts -Wunreachable-code
+      # but ignores it; only clang warns.
+      XTRA_CXXFLAGS: ${{(matrix.comp == 'gnu' || matrix.comp == 'llvm') && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
+      # The build steps' make output, for Warnings Report (logged_make.sh).
+      BUILD_LOG: ${{github.workspace}}/build-output.txt
     steps:
       - uses: actions/setup-python@v6
         with:
@@ -215,7 +225,9 @@ jobs:
       - name: SUNDIALS and AMReX
         working-directory: Testing/Exec/TranEval
         run: |
-          echo "::add-matcher::${{github.workspace}}/.github/problem-matchers/gcc.json"
+          # Not logged for Warnings Report: AMReX builds from its own
+          # directory, so its warnings name Src/... and the report's
+          # Submodules/amrex exclusion would not catch them.
           ccache -z
           make TPL ${{matrix.amrex_build_args}}
           cd ${PELE_PHYSICS_HOME}/Submodules/amrex
@@ -225,12 +237,16 @@ jobs:
       - name: Unit Test Utilities
         working-directory: Testing/Exec/UtilityUnitTest
         run: |
+          # Copies make's output to BUILD_LOG for Warnings Report (see
+          # logged_make.sh); the same line starts each build step below.
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
           make -j $(nproc) ${MAKE_ARGS}
           if [ ${RUN_TESTS} = true ]; then ${EXE} input; fi
           make realclean
       - name: Test Transport
         working-directory: Testing/Exec/TranEval
         run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
           run_simple() {
             ${EXE} inputs.2d_Simple_Matrix
             ${EXE} inputs.2d_Simple_Matrix transport.matrix_diffusion_niter=1
@@ -273,6 +289,7 @@ jobs:
       - name: Test EOS
         working-directory: Testing/Exec/EosEval
         run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
           for TYPE in Fuego GammaLaw Soave-Redlich-Kwong Manifold; do
             printf "\n-------- ${TYPE} --------\n"
             case ${TYPE} in
@@ -295,6 +312,7 @@ jobs:
       - name: Test Integration
         working-directory: Testing/Exec/ReactEval
         run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
           # Mechanism, then any extra run arguments
           for SPEC in "drm19" "LiDryer fuel_name=H2"; do
             read -r CHEMISTRY EXTRA <<< "${SPEC}"
@@ -314,6 +332,7 @@ jobs:
         if: env.HOST_BUILD == 'true'
         working-directory: Testing/Exec/IgnitionDelay
         run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
           if [ ${RUN_TESTS} = true ]; then pip install numpy; fi
           make -j $(nproc) Eos_Model=Fuego Chemistry_Model=dodecane_lu ${MAKE_ARGS}
           if [ ${RUN_TESTS} = true ]; then
@@ -332,6 +351,7 @@ jobs:
         if: env.HOST_BUILD == 'true'
         working-directory: Testing/Exec/Jacobian
         run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
           MECH=${PELE_PHYSICS_HOME}/Mechanisms/dodecane_lu_qss
           (
             cd ${PELE_PHYSICS_HOME}/Support/ceptr
@@ -366,6 +386,14 @@ jobs:
         with:
           path: ~/.cache/ccache
           key: ${{steps.ccache.outputs.cache-primary-key}}
+      # Warnings in the host builds fail the job. count_warnings.sh (which
+      # PeleC and PeleLMeX also use) counts the compiler diagnostics outside
+      # the submodules and ThirdParty. The GPU compilers' warnings are not
+      # counted. After Save Ccache, so that warnings do not stop development saving its cache, and also after a
+      # failed build step, to list the warnings that came before it.
+      - name: Warnings Report
+        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
+        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
   # The one check for branch protection to require. A job skipped by
   # its own `if:` (docs-only changes, scheduled runs) does not expand its
