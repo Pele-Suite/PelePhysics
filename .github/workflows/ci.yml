@@ -2,11 +2,6 @@ name: PelePhysics-CI
 
 on:
    workflow_dispatch:
-   schedule:
-     # Twice a week, so the ccaches are refreshed before GitHub evicts them
-     # after 7 days without access, with a margin for late scheduled starts.
-     # Jobs without a cache skip the scheduled runs (run-checks).
-     - cron: '0 3 * * 1,4'
    push:
      branches: [development]
    pull_request:
@@ -14,9 +9,10 @@ on:
 
 concurrency:
   # Only PR runs cancel an older run: on development a cancelled run would
-  # not save its caches, so runs (pushes and scheduled) queue, one at a time
-  # (GitHub keeps only the newest pending one).
-  group: ${{github.ref}}-${{github.head_ref}}-ci
+  # not save its caches, so runs queue, one at a time (GitHub keeps only the
+  # newest pending one).
+  # github.ref is refs/pull/<n>/merge for a PR: one group per PR.
+  group: ${{github.workflow}}-${{github.ref}}
   cancel-in-progress: ${{github.event_name == 'pull_request'}}
 
 # Run steps with bash -eo pipefail, so a failing command stops the step.
@@ -35,7 +31,7 @@ jobs:
 
   Formatting:
     needs: Detect-Changes
-    if: needs['Detect-Changes'].outputs['run-checks'] == 'true'
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Clone
@@ -50,23 +46,17 @@ jobs:
             xargs -0 -P "$(nproc)" -n 8 clang-format --dry-run --Werror
 
   Codespell:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Clone
         uses: actions/checkout@v6
-      - name: Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-      - name: Dependencies
-        run: pip install codespell
+      # pipx is on the runner: no Python setup or install step.
       - name: Run codespell
-        run: codespell
+        run: pipx run codespell
 
   CEPTR:
     needs: Detect-Changes
-    if: needs['Detect-Changes'].outputs['run-checks'] == 'true'
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -85,11 +75,15 @@ jobs:
         run: pipx install poetry==${{matrix.poetry-version}}
       - name: Install Dependencies using Poetry
         run: poetry install
+      # The style checks do not depend on the Python version: run them once.
       - name: Formatting with black
+        if: matrix.python-version == '3.11'
         run: poetry run black --check .
       - name: Sort imports with isort
+        if: matrix.python-version == '3.11'
         run: poetry run isort --check-only --diff .
       - name: Lint with flake8
+        if: matrix.python-version == '3.11'
         run: poetry run flake8 .
       - name: Run tests
         run: poetry run pytest
@@ -111,10 +105,14 @@ jobs:
         python-version: ['3.11']
         poetry-version: ['1.4.2']
         include:
+          # host: built and run, with strict warnings counted. The GPU
+          # backends are only compiled: there is no device to run on.
           - comp: gnu
+            host: true
             amrex_build_args: 'COMP=gnu'
             amrex_build_flags: '--comp=gnu'
           - comp: llvm
+            host: true
             amrex_build_args: 'COMP=llvm'
             amrex_build_flags: '--comp=llvm'
           - comp: cuda
@@ -134,32 +132,14 @@ jobs:
             amrex_build_args: 'USE_SYCL=TRUE SYCL_SPLIT_KERNEL=FALSE SYCL_PARALLEL_LINK_JOBS=4'
             amrex_build_flags: '--with-sycl=yes'
             dependency_cmds: '.github/workflows/dependencies/dependencies_dpcpp.sh'
-            ccache_depend: 'true'
+            ccache_depend: true
     env:
       PELE_PHYSICS_HOME: ${{github.workspace}}
       MAKE_ARGS: TINY_PROFILE=TRUE USE_CCACHE=TRUE USE_AMREX_LIB=TRUE ${{matrix.amrex_build_args}}
       EXE: ./Pele2d.${{matrix.comp}}.TPROF.ex
-      # The GPU backends are only compiled: there is no device to run on.
-      HOST_BUILD: ${{matrix.comp == 'gnu' || matrix.comp == 'llvm'}}
-      # The scheduled runs only refresh the ccache: they build everything a
-      # host run builds (Trim Ccache keeps only what this run used) but skip
-      # the tests, which already ran on this commit.
-      RUN_TESTS: ${{(matrix.comp == 'gnu' || matrix.comp == 'llvm') && github.event_name != 'schedule'}}
+      HOST_BUILD: ${{matrix.host == true}}
       # Manifold models are not built with SYCL.
-      BUILD_MANIFOLD: ${{matrix.comp != 'sycl'}}
-      CCACHE_MAXSIZE: 1G
-      # Only development saves the cache (the scheduled runs keep it from
-      # being evicted); PRs restore it.
-      SAVE_CCACHE: ${{github.ref == 'refs/heads/development'}}
-      # Compress hard only when the cache is kept; a PR's new entries are
-      # discarded at the end of the job.
-      CCACHE_COMPRESSLEVEL: ${{github.ref == 'refs/heads/development' && 10 || 1}}
-      # ccache for the CMake-built TPLs (SUNDIALS) too: CMake reads these as
-      # the default compiler launchers.
-      CMAKE_C_COMPILER_LAUNCHER: ccache
-      CMAKE_CXX_COMPILER_LAUNCHER: ccache
-      CMAKE_CUDA_COMPILER_LAUNCHER: ccache
-      CMAKE_HIP_COMPILER_LAUNCHER: ccache
+      MANIFOLD: ${{matrix.comp != 'sycl' && 'Manifold' || ''}}
       # Strict warnings for the host builds, counted in Warnings Report.
       # AMReX's comps/gnu.mak assigns CXXFLAGS, which overrides a CXXFLAGS
       # environment variable; XTRA_CXXFLAGS is appended to it
@@ -167,11 +147,14 @@ jobs:
       # warning outside the submodules at once instead of stopping at the
       # first, and leaves out AMReX's own. gcc accepts -Wunreachable-code
       # but ignores it; only clang warns.
-      XTRA_CXXFLAGS: ${{(matrix.comp == 'gnu' || matrix.comp == 'llvm') && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
+      XTRA_CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
       # The build steps' make output, for Warnings Report (logged_make.sh).
       BUILD_LOG: ${{github.workspace}}/build-output.txt
     steps:
+      # Python and Poetry for the host builds' tests; AMReX's configure uses
+      # the runner's python3.
       - uses: actions/setup-python@v6
+        if: env.HOST_BUILD == 'true'
         with:
           python-version: ${{matrix.python-version}}
       - name: Install Poetry
@@ -181,39 +164,16 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
-      - name: Install Ccache
-        # Outside the checkout: AMReX's script downloads into the current directory.
-        working-directory: ${{runner.temp}}
-        run: |
-          # AMReX's install script (the same ccache as PeleC). It exits 0 even
-          # if the download fails, so check the result.
-          ${{github.workspace}}/Submodules/amrex/.github/workflows/dependencies/dependencies_ccache.sh > /dev/null
-          ccache --version | sed -n 1p
-          # Marks the start of the run for Trim Ccache
-          touch ${{runner.temp}}/ccache-start
-      # Depend mode for SYCL, as AMReX's oneAPI jobs: hash the headers the
-      # compiler lists in its dependency file instead of the preprocessed
-      # source. Only 78% of the SYCL compiles hit the cache (96% for the other
-      # backends). Set from a step: ccache reads CCACHE_DEPEND as true whenever
-      # it is set and rejects "false", so the other backends must not set it.
-      # The dependency file (-MMD) leaves out system headers, so a runner-image
-      # update to them (e.g. libstdc++) does not invalidate cached objects, as
-      # in AMReX's oneAPI jobs.
-      - name: Ccache Depend Mode
-        if: matrix.ccache_depend
-        run: echo "CCACHE_DEPEND=1" >> "${GITHUB_ENV}"
-      # Restore only; the cache is saved at the end of the job, and only from
-      # development (SAVE_CCACHE). A PR's own pushes would each store a full
-      # copy (~1.5 GB per PR across the matrix) for little gain over
-      # development's cache.
+      # Installs ccache and restores development's cache; only development
+      # saves it (save-ccache, at the end). A PR's own pushes would each store
+      # a full copy (~1.5 GB per PR across the matrix) for little gain.
+      # Depend mode for SYCL, as AMReX's oneAPI jobs: without it only 78% of
+      # the SYCL compiles hit the cache (96% for the other backends).
       - name: Set Up Ccache
-        id: ccache
-        uses: actions/cache/restore@v5
+        uses: ./.github/actions/setup-ccache
         with:
-          path: ~/.cache/ccache
-          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}-git-${{github.sha}}-${{github.run_id}}-${{github.run_attempt}}
-          restore-keys: |
-               ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}-git-
+          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}
+          depend: ${{matrix.ccache_depend == true}}
       # The dependency scripts also export the toolchain's environment to the
       # steps after this one.
       - name: Compiler Dependencies
@@ -225,7 +185,6 @@ jobs:
           # Not logged for Warnings Report: AMReX builds from its own
           # directory, so its warnings name Src/... and the report's
           # Submodules/amrex exclusion would not catch them.
-          ccache -z
           make TPL ${{matrix.amrex_build_args}}
           cd ${PELE_PHYSICS_HOME}/Submodules/amrex
           ./configure --dim=2 --with-mpi=no --enable-particle=no --with-fortran=no --enable-linear-solver=no --enable-fortran-api=no --prefix=./ --enable-tiny-profile=yes ${{matrix.amrex_build_flags}}
@@ -238,7 +197,7 @@ jobs:
           # logged_make.sh); the same line starts each build step below.
           make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
           make -j $(nproc) ${MAKE_ARGS}
-          if [ ${RUN_TESTS} = true ]; then ${EXE} input; fi
+          if [ ${HOST_BUILD} = true ]; then ${EXE} input; fi
           make realclean
       - name: Test Transport
         working-directory: Testing/Exec/TranEval
@@ -253,15 +212,14 @@ jobs:
               ${EXE} inputs.2d_Simple_LCT transport.conductivity_model=${LCT} transport.conductivity_niter=30 tran_eval.lct_ref_tol=1.e-6
             done
           }
-          for TYPE in Constant Simple Sutherland Manifold; do
+          for TYPE in Constant Simple Sutherland ${MANIFOLD}; do
             printf "\n-------- ${TYPE} --------\n"
             case ${TYPE} in
               Manifold) EOS=Manifold; CHEMISTRY=Null ;;
               *)        EOS=Fuego;    CHEMISTRY=air ;;
             esac
-            if [ ${TYPE} = Manifold ] && [ ${BUILD_MANIFOLD} != true ]; then continue; fi
             make -j $(nproc) Eos_Model=${EOS} Chemistry_Model=${CHEMISTRY} Transport_Model=${TYPE} ${MAKE_ARGS}
-            if [ ${RUN_TESTS} = true ]; then
+            if [ ${HOST_BUILD} = true ]; then
               ${EXE} inputs.2d_${TYPE}
               case ${TYPE} in
                 Manifold) ${EXE} inputs.2d_Network ;;
@@ -273,30 +231,27 @@ jobs:
           if [ "${{matrix.comp}}" = gnu ]; then
             printf "\n-------- Simple (LiDryer, multicomponent diffusion) --------\n"
             make -j $(nproc) Eos_Model=Fuego Chemistry_Model=LiDryer Transport_Model=Simple ${MAKE_ARGS}
-            if [ ${RUN_TESTS} = true ]; then run_simple; fi
+            run_simple
             make realclean
             printf "\n-------- Simple (LiDryer, LCT models not compiled in) --------\n"
             make -j $(nproc) Eos_Model=Fuego Chemistry_Model=LiDryer Transport_Model=Simple USE_LCT_TRANSPORT=FALSE ${MAKE_ARGS}
-            if [ ${RUN_TESTS} = true ]; then
-              ${EXE} inputs.2d_Simple
-              ${EXE} inputs.2d_Simple_Matrix
-            fi
+            ${EXE} inputs.2d_Simple
+            ${EXE} inputs.2d_Simple_Matrix
             make realclean
           fi
       - name: Test EOS
         working-directory: Testing/Exec/EosEval
         run: |
           make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          for TYPE in Fuego GammaLaw Soave-Redlich-Kwong Manifold; do
+          for TYPE in Fuego GammaLaw Soave-Redlich-Kwong ${MANIFOLD}; do
             printf "\n-------- ${TYPE} --------\n"
             case ${TYPE} in
               Fuego)               CHEMISTRY=LiDryer; TRANSPORT=Constant ;;
               Soave-Redlich-Kwong) CHEMISTRY=LiDryer; TRANSPORT=Simple ;;
               *)                   CHEMISTRY=Null;    TRANSPORT=Constant ;;
             esac
-            if [ ${TYPE} = Manifold ] && [ ${BUILD_MANIFOLD} != true ]; then continue; fi
             make -j $(nproc) Eos_Model=${TYPE} Chemistry_Model=${CHEMISTRY} Transport_Model=${TRANSPORT} ${MAKE_ARGS}
-            if [ ${RUN_TESTS} = true ]; then
+            if [ ${HOST_BUILD} = true ]; then
               if [ ${TYPE} = Manifold ]; then
                 ${EXE} inputs.2d.table2d
                 ${EXE} inputs.2d.network
@@ -315,7 +270,7 @@ jobs:
             read -r CHEMISTRY EXTRA <<< "${SPEC}"
             printf "\n-------- ${CHEMISTRY} --------\n"
             make -j $(nproc) Eos_Model=Fuego Chemistry_Model=${CHEMISTRY} ${MAKE_ARGS}
-            if [ ${RUN_TESTS} = true ]; then
+            if [ ${HOST_BUILD} = true ]; then
               for TYPE in Cvode Arkode RK64; do
                 printf "\n-------- ${TYPE} --------\n"
                 for INPUT in inputs.3d_Array4 inputs.3d_1dArray; do
@@ -330,19 +285,15 @@ jobs:
         working-directory: Testing/Exec/IgnitionDelay
         run: |
           make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          if [ ${RUN_TESTS} = true ]; then pip install numpy; fi
+          pip install numpy
           make -j $(nproc) Eos_Model=Fuego Chemistry_Model=dodecane_lu ${MAKE_ARGS}
-          if [ ${RUN_TESTS} = true ]; then
-            bash exec_ignDelay.sh firstpass
-            python check_ignDelay.py
-            rm log PPreaction.txt inputs/inputs.0d_refine
-          fi
+          bash exec_ignDelay.sh firstpass
+          python check_ignDelay.py
+          rm log PPreaction.txt inputs/inputs.0d_refine
           make realclean
           make -j $(nproc) Eos_Model=Manifold Transport_Model=Manifold Manifold_Dim=1 Chemistry_Model=Null ${MAKE_ARGS}
-          if [ ${RUN_TESTS} = true ]; then
-            bash exec_ignDelay.sh manifold
-            python check_ignDelay.py 0.0766 10
-          fi
+          bash exec_ignDelay.sh manifold
+          python check_ignDelay.py 0.0766 10
           make realclean
       - name: Test Jacobian
         if: env.HOST_BUILD == 'true'
@@ -358,31 +309,17 @@ jobs:
           )
           make TPL DEBUG=TRUE TINY_PROFILE=TRUE ${{matrix.amrex_build_args}}
           make -j $(nproc) Eos_Model=Fuego Chemistry_Model=dodecane_lu_qss DEBUG=TRUE TINY_PROFILE=TRUE USE_CCACHE=TRUE ${{matrix.amrex_build_args}}
-          if [ ${RUN_TESTS} = true ]; then ./Pele3d.${{matrix.comp}}.DEBUG.TPROF.ex; fi
+          ./Pele3d.${{matrix.comp}}.DEBUG.TPROF.ex
           make realclean
       - name: Ccache Report
         if: always()
         run: |
           ccache -s
           du -hs ${HOME}/.cache/ccache
-      # Hits refresh an entry's mtime: drop what this run did not use, so the
-      # saved cache is the current working set rather than everything since
-      # the cache was first created. Only after a successful job (the default
-      # condition), since a failed one never reached some files.
-      - name: Trim Ccache
-        if: env.SAVE_CCACHE == 'true'
-        run: |
-          # A plain assignment, so a missing marker fails the step (bash -e)
-          # rather than silently trimming nothing.
-          start=$(stat -c %Y ${{runner.temp}}/ccache-start)
-          ccache --evict-older-than $(( $(date +%s) - start + 60 ))s
-          du -hs ${HOME}/.cache/ccache
+      # Trims the cache to what this run used and saves it, on development
+      # only and only after a successful job.
       - name: Save Ccache
-        if: env.SAVE_CCACHE == 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.cache/ccache
-          key: ${{steps.ccache.outputs.cache-primary-key}}
+        uses: ./.github/actions/save-ccache
       # Warnings in the host builds fail the job. count_warnings.sh (which
       # PeleC and PeleLMeX also use) counts the compiler diagnostics outside
       # the submodules and ThirdParty. The GPU compilers' warnings are not
@@ -392,21 +329,16 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
-  # The one check for branch protection to require. A job skipped by
-  # its own `if:` (docs-only changes, scheduled runs) does not expand its
-  # matrix, so its per-entry checks never report and a PR requiring them
-  # waits forever; skipped jobs pass here. It also fails when Detect-Changes
-  # fails, which would otherwise skip every build.
+  # The one check for branch protection to require. A job skipped by its own
+  # `if:` (docs-only changes) does not expand its matrix, so its per-entry
+  # checks never report and a PR requiring them waits forever; skipped jobs
+  # pass here. It also fails when Detect-Changes fails, which would otherwise
+  # skip every build.
   CI-Status:
     needs: [Detect-Changes, Formatting, Codespell, CEPTR, Transport-EOS-Reactions]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check the job results
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "${RESULTS}"
-          for r in ${RESULTS}; do
-            [ "$r" = success ] || [ "$r" = skipped ] || exit 1
-          done
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
