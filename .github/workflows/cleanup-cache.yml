@@ -1,67 +1,62 @@
 name: CleanUpCache
 
+# PeleC and PeleLMeX call this workflow from their own workflow_run
+# trigger (a called workflow sees the caller's event):
+#   on:
+#     workflow_run:
+#       workflows: [<their CI workflows>]
+#       types: [completed]
+#   jobs:
+#     CleanUpCache:
+#       permissions: {actions: write, contents: read}
+#       uses: Pele-Suite/PelePhysics/.github/workflows/cleanup-cache.yml@<ref>
 on:
   workflow_run:
     workflows: [PelePhysics-CI, Downstream-CI]
     types:
       - completed
+  workflow_call:
+
+# bash -eo pipefail: a failed gh cache list fails the step, rather than
+# deleting nothing without a word.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   CleanUpCcacheCache:
     name: Clean Up Ccache Cache for ${{ github.event.workflow_run.name }}
+    # Only development saves caches (setup-ccache's `save`), so only its runs
+    # leave old ones to delete. A fork's development branch is not this one.
+    if: >-
+      github.event.workflow_run.head_branch == 'development' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: write
       contents: read
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # gh reads the repository from here, so no checkout is needed.
       GH_REPO: ${{ github.repository }}
+      BRANCH: refs/heads/development
+      # Triggering workflow run name (e.g., PelePhysics-CI)
+      WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
     steps:
       - name: Clean up ccache
-        # Event values go through the environment, not ${{ }} in the script:
-        # a branch name is chosen by whoever pushed it (forks included), and
-        # pasted into the script it could run shell commands.
-        env:
-          EVENT: ${{ github.event.workflow_run.event }}
-          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
-          pr_head_sha: ${{ github.event.workflow_run.head_sha }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          pr_number: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
-          if [[ "${EVENT}" == "pull_request" ]]; then
-            # The run's own PR when it has one (same-repo PRs); otherwise search, keeping
-            # only the PR whose head is this commit (a stacked PR also contains it).
-            if [ -z "${pr_number}" ]; then
-              pr_number=$(gh pr list --state all --search ${pr_head_sha} --json number,headRefOid \
-                --jq "map(select(.headRefOid == \"${pr_head_sha}\")) | .[0].number // empty") || true
-            fi
-            if [ -z "${pr_number}" ]; then
-              echo "No PR for ${pr_head_sha}; nothing to clean up."
-              exit 0
-            fi
-            echo "Clean up cache for PR ${pr_number}"
-            BRANCH=refs/pull/${pr_number}/merge
-          else
-            BRANCH="refs/heads/${HEAD_BRANCH}"
-          fi
-
-          # Don't fail the workflow while deleting cache keys.
-          set +e
-
-          # Keys are <job id>-git-<sha>-<run id>-<attempt> (e.g. the job id
-          # ccache-PelePhysics-CI-Transport-EOS-Reactions-gnu). The run id and
-          # attempt let a scheduled run on an unchanged commit,
-          # or a re-run, save a fresh cache.
-          # Keep the most recently created key of each job and delete the others.
-          # Not the most recently used: PRs restore development's cache, so one
-          # that restores the old key while this run's other jobs are still
-          # going would otherwise make the old key win over the new one.
-          keyprefix="ccache-${WORKFLOW_NAME}-"
-          cached_jobs=$(gh cache list -L 100 --ref ${BRANCH} --key "${keyprefix}" --json key --jq '.[].key' | awk -F '-git-' '{print $1}' | sort -u)
-          for j in ${cached_jobs}; do
-            # `gh cache delete` has no ref filter, so delete by id, not key.
-            old_ids=$(gh cache list -L 100 --ref ${BRANCH} --key "${j}-git-" --sort created_at --order desc --json id --jq '.[].id' | tail -n +2)
-            for i in ${old_ids}; do
-              gh cache delete "${i}" || true
+          # Keys are <job id>-git-<sha>-<run id>-<attempt> (the run id and
+          # attempt so a manual run on an unchanged commit, or a re-run, can
+          # save). Keep the most recently created key of each job and delete
+          # the others. Not the most recently used: PRs restore development's
+          # cache, so one that restores the old key while this run's other
+          # jobs are still going would otherwise make the old key win. `gh
+          # cache delete` has no ref filter, so delete by id; a failed delete
+          # does not fail the step.
+          gh cache list -L 100 --ref $BRANCH --key "ccache-${WORKFLOW_NAME}-" \
+              --sort created_at --order desc --json id,key --jq '.[] | "\(.id) \(.key)"' |
+            awk '{ split($2, k, "-git-") } seen[k[1]]++ { print $1 }' |
+            while read -r id; do
+              gh cache delete "${id}" || true
             done
-          done
