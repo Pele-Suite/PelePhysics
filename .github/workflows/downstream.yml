@@ -107,11 +107,11 @@ jobs:
         run: mpirun -n 2 ${{ matrix.run }}
 
   clang-tidy:
-    needs: [Detect-Changes, Run]
-    # Also after a failed Run: a PeleC or PeleLMeX run failure is no reason
-    # to skip clang-tidy, and on the scheduled runs it would stop the
-    # clang-tidy caches being refreshed.
-    if: ${{ !cancelled() && needs['Detect-Changes'].outputs['has-source-changes'] == 'true' }}
+    # Not after Run: it uses nothing from it, and a PeleC or PeleLMeX run
+    # failure is no reason to skip clang-tidy (on the scheduled runs, to
+    # skip refreshing its caches).
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     name: ${{ matrix.code }} clang-tidy
     runs-on: ubuntu-24.04
     strategy:
@@ -119,7 +119,6 @@ jobs:
       matrix:
         include:
           - code: PeleLMeX
-            cmake_args: ''
           - code: PeleC
             cmake_args: -DPELE_ENABLE_MASA:BOOL=OFF -DPELE_EXCLUDE_BUILD_IN_CI:BOOL=ON
     env:
