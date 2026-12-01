@@ -62,7 +62,7 @@ jobs:
       # Defined once here and reused (*checkout_pr, *clone_code) by clang-tidy.
       - &checkout_pr
         name: Checkout PelePhysics
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           path: pelephysics-pr
           ref: ${{ github.event.pull_request.head.sha || github.sha }}

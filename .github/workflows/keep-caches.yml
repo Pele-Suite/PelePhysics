@@ -78,14 +78,14 @@ jobs:
     # Any runner: setup-ccache saves to the same path on every one.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@v6
         id: restore
         with: &restore_inputs
           path: ${{ needs.List.outputs.path }}
           key: ${{ matrix.key }}
       # restore turns a download or network error into a warning and a miss:
       # try once more before reading a miss as a wrong path.
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@v6
         id: retry
         if: steps.restore.outputs.cache-hit != 'true'
         with: *restore_inputs

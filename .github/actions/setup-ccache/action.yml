@@ -120,7 +120,7 @@ runs:
         # it is there.
         ccache --version | sed -n 1p
     - name: Restore ccache
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ${{ env.COMPILER_CACHE_PATH }}
         key: ${{ env.COMPILER_CACHE_KEY }}
