@@ -41,7 +41,7 @@ jobs:
       has-source-changes: ${{ steps.changes.outputs.src || 'true' }}
     steps:
       # On PRs the filter lists the changed files through the API instead.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         if: github.event_name == 'push'
         with:
           fetch-depth: 0

@@ -21,7 +21,7 @@ runs:
         fi
     - name: Save the caches
       if: env.SAVE_CCACHE == 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ env.COMPILER_CACHE_PATH }}
         key: ${{ env.COMPILER_CACHE_KEY }}
