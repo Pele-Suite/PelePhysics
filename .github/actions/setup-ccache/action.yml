@@ -1,0 +1,131 @@
+name: Set up ccache
+description: >-
+  Installs ccache and sets it up for the rest of the job, then restores the
+  cache. Pair with save-ccache at the end of the job. Shared by PelePhysics,
+  PeleC and PeleLMeX (through their PelePhysics submodule), so the caching
+  scheme is the same everywhere:
+  - only development saves (PRs restore development's cache), compressing
+    hard only then;
+  - keys end in -git-<sha>-<run id>-<attempt>, which CleanUpCache parses;
+  - save-ccache trims the cache to what the run used before saving, so
+    the default size limit (2G) is headroom, not saved space;
+  - the cache is ~/.cache/ccache and ~/.cache/ctcache on every runner, the
+    path that KeepCaches restores by default.
+inputs:
+  key:
+    description: The cache key without its -git-... suffix, unique per job. Start it with ccache-<workflow name>-, which CleanUpCache and KeepCaches look for (e.g. ccache-<workflow>-<job>-<matrix>).
+    required: true
+  save:
+    description: Whether save-ccache saves the cache.
+    default: ${{ github.ref == 'refs/heads/development' }}
+  depend:
+    description: >-
+      Whether to use ccache's depend mode: hash the headers the compiler lists
+      in its dependency file instead of the preprocessed source (as AMReX's
+      oneAPI jobs, where preprocessing is slow and misses often). The
+      dependency file (-MMD) leaves out system headers, so a runner-image
+      update to them (e.g. libstdc++) does not invalidate cached objects.
+    default: 'false'
+  amrex-dir:
+    description: >-
+      AMReX's checkout, for its ccache install script: absolute, or relative
+      to the workspace. Defaults to PelePhysics' own submodule, next to this
+      action.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Install ccache
+      shell: bash
+      env:
+        SAVE: ${{ inputs.save }}
+        KEY: ${{ inputs.key }}
+        DEPEND: ${{ inputs.depend }}
+        AMREX_DIR: ${{ inputs.amrex-dir }}
+      run: |
+        # The start of the run, for save-ccache's trim. The time itself, not
+        # a marker file: reading a file's time back (date -r, stat) differs
+        # between GNU and macOS.
+        echo "COMPILER_CACHE_START=$(date +%s)" >> "${GITHUB_ENV}"
+        # Also for the job's own steps: a cache saved alongside the ccache
+        # (e.g. a third-party install) uses the same condition.
+        echo "SAVE_CCACHE=${SAVE}" >> "${GITHUB_ENV}"
+        # Compress hard only when the cache is kept; a PR's new entries are
+        # discarded at the end of the job.
+        echo "CCACHE_COMPRESSLEVEL=$([ "${SAVE}" = true ] && echo 10 || echo 1)" >> "${GITHUB_ENV}"
+        # A limit that fits any Pele build:
+        # ccache evicts per subdirectory before the total reaches the limit,
+        # and a PR's level 1 entries are larger. save-ccache trims the saved
+        # cache to what the run used, so the headroom costs no cache space.
+        echo "CCACHE_MAXSIZE=2G" >> "${GITHUB_ENV}"
+        # For save-ccache. Not CCACHE_* names: ccache reads those.
+        echo "COMPILER_CACHE_KEY=${KEY}-git-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
+        # The same directories on every runner (ccache's own default differs
+        # on macOS), so that one path restores any of the caches. Both exist,
+        # so a cache without ctcache entries saves too.
+        echo "CCACHE_DIR=${HOME}/.cache/ccache" >> "${GITHUB_ENV}"
+        # The cache's paths, for the restore below and save-ccache (KeepCaches'
+        # default repeats them).
+        { echo "COMPILER_CACHE_PATH<<PATH_EOF"; echo "~/.cache/ccache"
+          echo "~/.cache/ctcache"; echo "PATH_EOF"; } >> "${GITHUB_ENV}"
+        mkdir -p "${HOME}/.cache/ccache" "${HOME}/.cache/ctcache"
+        # Only when wanted: ccache reads CCACHE_DEPEND as true whenever it is
+        # set, and rejects "false".
+        if [ "${DEPEND}" = true ]; then
+          echo "CCACHE_DEPEND=1" >> "${GITHUB_ENV}"
+        fi
+        # Paths under the workspace's parent are hashed relative to the
+        # compile's directory, so a build directory's name (e.g. a reference
+        # build's) does not stop it hitting another's entries.
+        echo "CCACHE_BASEDIR=$(dirname "${GITHUB_WORKSPACE}")" >> "${GITHUB_ENV}"
+        # Every CMake configure after this, the TPLs' (SUNDIALS) included,
+        # compiles through ccache.
+        for lang in C CXX CUDA HIP; do
+          echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache" >> "${GITHUB_ENV}"
+        done
+        # SUNDIALS writes its configure time into sundials_config.h
+        # (SUN_JOB_ID, SUN_JOB_START_TIME) unless these are set, which changes
+        # the header, and every file's ccache and ctcache key with it, on every
+        # run. Non-zero: SUNDIALS tests them with if($ENV{...}), and 0 is false.
+        echo "CI_JOB_ID=1" >> "${GITHUB_ENV}"
+        echo "CI_JOB_STARTED_AT=1" >> "${GITHUB_ENV}"
+        if [ "${RUNNER_OS}" = Linux ]; then
+          if [ -z "${AMREX_DIR}" ]; then
+            AMREX_DIR="${GITHUB_ACTION_PATH}/../../../Submodules/amrex"
+          elif [ "${AMREX_DIR#/}" = "${AMREX_DIR}" ]; then
+            AMREX_DIR="${GITHUB_WORKSPACE}/${AMREX_DIR}"
+          fi
+          # AMReX's script makes one unchecked download, which the release
+          # CDN sometimes refuses (e.g. "618 jwt:expired"); its last command
+          # (the copy) then fails. Retry it, each time in a fresh directory
+          # outside the checkout: it downloads into the current one, and wget
+          # would save a second copy as .1 next to a partial one, which tar
+          # would keep reading. timeout bounds a stalled download (wget
+          # retries network errors itself, for a long time).
+          for attempt in 1 2 3 4; do
+            dir=$(mktemp -d -p "${RUNNER_TEMP}")
+            if (cd "${dir}" && timeout 120 \
+                  "${AMREX_DIR}/.github/workflows/dependencies/dependencies_ccache.sh" > /dev/null); then
+              rm -rf "${dir}"
+              break
+            fi
+            rm -rf "${dir}"
+            echo "::warning::ccache install attempt ${attempt} failed"
+            if [ "${attempt}" -lt 4 ]; then
+              sleep $((attempt * 15))
+            fi
+          done
+        fi
+        # After four failed attempts, or on macOS (ccache from brew): check
+        # it is there.
+        ccache --version | sed -n 1p
+    - name: Restore ccache
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ env.COMPILER_CACHE_PATH }}
+        key: ${{ env.COMPILER_CACHE_KEY }}
+        restore-keys: ${{ inputs.key }}-git-
+    - name: Zero the ccache statistics
+      shell: bash
+      # The restored cache carries earlier runs' counts: report this run's.
+      run: ccache -z
