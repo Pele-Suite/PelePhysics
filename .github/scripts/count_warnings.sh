@@ -4,7 +4,7 @@
 # Print the unique compiler and clang-tidy diagnostics in a build log
 # (file:line:column: warning|error: ..., the lines the gcc problem matcher
 # annotates), leaving out those in third-party code (the submodules and
-# ThirdParty), then a "Warnings: N" line. Fails when N is not zero. Other
+# ThirdParty) and in the generated QSS mechanisms, then a "Warnings: N" line. Fails when N is not zero. Other
 # lines that say warning (CMake's, the linker's, GNU make's recipe overrides,
 # a program's own output) do not have that form and are not counted. The
 # matcher is on only while the filtered list prints, so the annotations match
@@ -22,7 +22,10 @@ if [ ! -r "${log}" ]; then
   echo "count_warnings.sh: cannot read log ${log}" >&2
   exit 2
 fi
-exclude='Submodules/amrex|Submodules/sundials|Submodules/AMReX-Hydro|ThirdParty'
+# Also left out for now: the CEPTR-generated QSS mechanisms (Mechanisms/*_qss),
+# whose generated code still has unused variables and parameters. Drop that
+# entry once CEPTR stops generating them.
+exclude='Submodules/amrex|Submodules/sundials|Submodules/AMReX-Hydro|ThirdParty|Mechanisms/[^/]*_qss/'
 
 # CCACHE_BASEDIR makes the compiler print paths relative to the compile's
 # directory: ../<repo>/Source/X.H from an out-of-tree build, ../../../Source/X.H
