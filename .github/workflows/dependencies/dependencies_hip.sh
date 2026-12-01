@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
 
+# ROCm on a plain ubuntu-24.04 runner: AMReX's dependencies_hip.sh, the
+# script and version AMReX's own HIP CI uses, plus the environment for the
+# CI job's later steps. Also used by PeleC and PeleLMeX through their
+# PelePhysics submodule, from the AMReX in PelePhysics' Submodules/amrex.
+#
+# On ROCm 7, rocsparse depends on rocblas, which depends on hipblaslt (a
+# ~1.5 GB download, ~4.8 GB installed): the install takes a few minutes and
+# about 10 GB of disk, so AMReX's ubuntu_free_disk_space.sh runs first.
+
 set -eu -o pipefail
 
-sudo mkdir --parents --mode=0755 /etc/apt/keyrings
-wget https://repo.radeon.com/rocm/rocm.gpg.key -O - | gpg --dearmor | sudo tee /etc/apt/keyrings/rocm.gpg > /dev/null
-echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/6.2.1 noble main" | sudo tee --append /etc/apt/sources.list.d/rocm.list
-echo -e 'Package: *\nPin: release o=repo.radeon.com\nPin-Priority: 600' | sudo tee /etc/apt/preferences.d/rocm-pin-600
-echo 'export PATH=/opt/rocm/llvm/bin:/opt/rocm/bin:/opt/rocm/profiler/bin:/opt/rocm/opencl/bin:$PATH' | sudo tee -a /etc/profile.d/rocm.sh
-sudo apt-get update
-sudo apt-get install -y rocm-dev rocrand-dev rocprim-dev hiprand-dev rocsparse-dev
+ROCM_VERSION=7.2.4
 
-source /etc/profile.d/rocm.sh
-which hipcc
-which clang
-which clang++
-which flang
-hipcc --version
-hipconfig --full
+AMREX_DEPS=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../Submodules/amrex/.github/workflows/dependencies" && pwd)
+# AMReX's scripts download keys into the current directory: not the checkout.
+cd "$(mktemp -d)"
+"${AMREX_DEPS}/ubuntu_free_disk_space.sh"
+"${AMREX_DEPS}/dependencies_hip.sh" "${ROCM_VERSION}"
+sudo apt-get clean
 
-# Make the toolchain available to the CI job's later steps (each GITHUB_PATH
-# entry is prepended, so add them in reverse to keep rocm.sh's order)
-if [ -n "${GITHUB_PATH:-}" ]; then
-  printf '%s\n' /opt/rocm/opencl/bin /opt/rocm/profiler/bin /opt/rocm/bin /opt/rocm/llvm/bin >> "${GITHUB_PATH}"
+# AMReX's script puts ROCm on PATH in /etc/profile.d/rocm.sh. Add ROCM_PATH
+# (the MAGMA HIP build reads it) there, and both for the CI job's later
+# steps (each GITHUB_PATH entry is prepended, so llvm/bin goes last to come
+# first, as in rocm.sh).
+echo 'export ROCM_PATH=/opt/rocm' | sudo tee -a /etc/profile.d/rocm.sh > /dev/null
+if [ -n "${GITHUB_ENV:-}" ]; then
+  echo "ROCM_PATH=/opt/rocm" >> "${GITHUB_ENV}"
+  printf '%s\n' /opt/rocm/bin /opt/rocm/llvm/bin >> "${GITHUB_PATH}"
 fi

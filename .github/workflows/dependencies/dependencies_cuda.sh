@@ -1,29 +1,25 @@
 #!/usr/bin/env bash
 
+# The CUDA toolkit: AMReX's dependencies_nvcc_2404.sh, plus cuSOLVER and
+# cuBLAS (the CVODE GPU solvers) and the environment for the CI job's later
+# steps. Also used by PeleC and PeleLMeX through their PelePhysics
+# submodule, from the AMReX in PelePhysics' Submodules/amrex.
+
 set -eu -o pipefail
 
-CUDA_VERSION=12-6
+CUDA_VERSION=12.6
 
-wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
-sudo dpkg -i cuda-keyring_1.1-1_all.deb
-sudo apt-get update
-sudo apt-get install -y \
-    cuda-command-line-tools-${CUDA_VERSION} \
-    cuda-compiler-${CUDA_VERSION}           \
-    cuda-cupti-dev-${CUDA_VERSION}          \
-    cuda-minimal-build-${CUDA_VERSION}      \
-    cuda-nvml-dev-${CUDA_VERSION}           \
-    cuda-nvtx-${CUDA_VERSION}               \
-    libcurand-dev-${CUDA_VERSION}           \
-    libcusolver-dev-${CUDA_VERSION}         \
-    libcusparse-dev-${CUDA_VERSION}         \
-    libcublas-dev-${CUDA_VERSION}           \
-    libnvjitlink-${CUDA_VERSION}
+AMREX_DEPS=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../Submodules/amrex/.github/workflows/dependencies" && pwd)
+# AMReX's scripts download keys into the current directory: not the checkout.
+cd "$(mktemp -d)"
+"${AMREX_DEPS}/dependencies_nvcc_2404.sh" "${CUDA_VERSION}"
+sudo apt-get install -y --no-install-recommends \
+    libcusolver-dev-${CUDA_VERSION/./-} \
+    libcublas-dev-${CUDA_VERSION/./-}
+sudo apt-get clean
 
-CUDA_HOME=/usr/local/cuda-${CUDA_VERSION/-/.}
-export PATH=${CUDA_HOME}/bin:${PATH}
-which nvcc
-nvcc --version
+CUDA_HOME=/usr/local/cuda-${CUDA_VERSION}
+"${CUDA_HOME}/bin/nvcc" --version
 
 # Make the toolkit available to the CI job's later steps
 if [ -n "${GITHUB_ENV:-}" ]; then
