@@ -17,7 +17,13 @@
 
 set -u -o pipefail
 
-log=${1:-}
+# One argument only: an extra exclusion (the old second argument) would be
+# ignored, and its warnings counted, without a word.
+if [ $# -ne 1 ]; then
+  echo "Usage: count_warnings.sh LOG" >&2
+  exit 2
+fi
+log=$1
 if [ ! -r "${log}" ]; then
   echo "count_warnings.sh: cannot read log ${log}" >&2
   exit 2

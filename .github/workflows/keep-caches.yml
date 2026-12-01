@@ -83,16 +83,25 @@ jobs:
         with:
           path: ${{ needs.List.outputs.path }}
           key: ${{ matrix.key }}
+      # restore turns a download or network error into a warning and a miss:
+      # try once more before reading a miss as a wrong path.
+      - uses: actions/cache/restore@v5
+        id: retry
+        if: steps.restore.outputs.cache-hit != 'true'
+        with:
+          path: ${{ needs.List.outputs.path }}
+          key: ${{ matrix.key }}
       # A miss is expected if CleanUpCache deleted the cache after List (a
       # development run saved a newer one). If the cache is still there,
       # the path here no longer matches the one it was saved with: fail.
       - name: Check a miss
-        if: steps.restore.outputs.cache-hit != 'true'
+        if: steps.restore.outputs.cache-hit != 'true' && steps.retry.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           KEY: ${{ matrix.key }}
         run: |
+          # A failed gh fails the step (bash -e) rather than reading as "found".
           found=$(gh cache list --ref refs/heads/development --key "${KEY}" --json key --jq "map(select(.key == \"${KEY}\")) | length")
           if [ "${found}" != 0 ]; then
             echo "::error::${KEY} exists but did not restore: its path does not match"

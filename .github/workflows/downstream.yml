@@ -108,7 +108,10 @@ jobs:
 
   clang-tidy:
     needs: [Detect-Changes, Run]
-    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    # Also after a failed Run: a PeleC or PeleLMeX run failure is no reason
+    # to skip clang-tidy, and on the scheduled runs it would stop the
+    # clang-tidy caches being refreshed.
+    if: ${{ !cancelled() && needs['Detect-Changes'].outputs['has-source-changes'] == 'true' }}
     name: ${{ matrix.code }} clang-tidy
     runs-on: ubuntu-24.04
     strategy:

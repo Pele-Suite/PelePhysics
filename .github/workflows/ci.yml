@@ -327,7 +327,14 @@ jobs:
       # failed build step, to list the warnings that came before it.
       - name: Warnings Report
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
+        run: |
+          # No log if the job failed before the first logged make: nothing to
+          # count, and the failed step is the one to look at.
+          if [ ! -f "${BUILD_LOG}" ]; then
+            echo "No build log: the job stopped before the build."
+            exit 0
+          fi
+          ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry
