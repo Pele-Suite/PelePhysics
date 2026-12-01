@@ -208,7 +208,7 @@ jobs:
       # development's cache.
       - name: Set Up Ccache
         id: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
           key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}-git-${{github.sha}}-${{github.run_id}}-${{github.run_attempt}}
@@ -379,7 +379,7 @@ jobs:
           du -hs ${HOME}/.cache/ccache
       - name: Save Ccache
         if: env.SAVE_CCACHE == 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
           key: ${{steps.ccache.outputs.cache-primary-key}}

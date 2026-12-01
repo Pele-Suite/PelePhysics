@@ -137,7 +137,7 @@ jobs:
       # away the cache it just filled.
       - name: Set Up Ccache
         id: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/ccache
@@ -200,7 +200,7 @@ jobs:
       # on warnings.
       - name: Save Ccache
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/ccache
