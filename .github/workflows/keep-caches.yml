@@ -80,7 +80,7 @@ jobs:
     steps:
       - uses: actions/cache/restore@v5
         id: restore
-        with:
+        with: &restore_inputs
           path: ${{ needs.List.outputs.path }}
           key: ${{ matrix.key }}
       # restore turns a download or network error into a warning and a miss:
@@ -88,9 +88,7 @@ jobs:
       - uses: actions/cache/restore@v5
         id: retry
         if: steps.restore.outputs.cache-hit != 'true'
-        with:
-          path: ${{ needs.List.outputs.path }}
-          key: ${{ matrix.key }}
+        with: *restore_inputs
       # A miss is expected if CleanUpCache deleted the cache after List (a
       # development run saved a newer one). If the cache is still there,
       # the path here no longer matches the one it was saved with: fail.

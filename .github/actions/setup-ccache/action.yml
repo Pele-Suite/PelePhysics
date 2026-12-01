@@ -64,6 +64,10 @@ runs:
         # on macOS), so that one path restores any of the caches. Both exist,
         # so a cache without ctcache entries saves too.
         echo "CCACHE_DIR=${HOME}/.cache/ccache" >> "${GITHUB_ENV}"
+        # The cache's paths, for the restore below and save-ccache (KeepCaches'
+        # default repeats them).
+        { echo "COMPILER_CACHE_PATH<<PATH_EOF"; echo "~/.cache/ccache"
+          echo "~/.cache/ctcache"; echo "PATH_EOF"; } >> "${GITHUB_ENV}"
         mkdir -p "${HOME}/.cache/ccache" "${HOME}/.cache/ctcache"
         # Only when wanted: ccache reads CCACHE_DEPEND as true whenever it is
         # set, and rejects "false".
@@ -118,10 +122,7 @@ runs:
     - name: Restore ccache
       uses: actions/cache/restore@v5
       with:
-        # Also in save-ccache and KeepCaches' default.
-        path: |-
-          ~/.cache/ccache
-          ~/.cache/ctcache
+        path: ${{ env.COMPILER_CACHE_PATH }}
         key: ${{ env.COMPILER_CACHE_KEY }}
         restore-keys: ${{ inputs.key }}-git-
     - name: Zero the ccache statistics

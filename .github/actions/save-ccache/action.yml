@@ -23,8 +23,5 @@ runs:
       if: env.SAVE_CCACHE == 'true'
       uses: actions/cache/save@v5
       with:
-        # As setup-ccache's.
-        path: |-
-          ~/.cache/ccache
-          ~/.cache/ctcache
+        path: ${{ env.COMPILER_CACHE_PATH }}
         key: ${{ env.COMPILER_CACHE_KEY }}
