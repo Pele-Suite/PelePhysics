@@ -78,9 +78,9 @@ jobs:
           git submodule update --recursive
           echo "PelePhysics submodule now at $(git rev-parse --short HEAD)"
       - name: System Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
+        # OpenMPI (and the compilers, already on the runner), with AMReX's
+        # script, from the AMReX this PR's PelePhysics pins.
+        run: ${GITHUB_WORKSPACE}/${{ matrix.code }}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/dependencies.sh
       - name: Build
         working-directory: ${{ matrix.code }}/Exec/RegTests/${{ matrix.case }}
         run: |
