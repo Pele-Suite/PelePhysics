@@ -53,10 +53,13 @@ jobs:
           # cache, so one that restores the old key while this run's other
           # jobs are still going would otherwise make the old key win. `gh
           # cache delete` has no ref filter, so delete by id; a failed delete
-          # does not fail the step.
+          # does not fail the step. Tab-separated: a key can hold spaces (a
+          # workflow name such as "PeleLMeX CI", a matrix value), and split on
+          # them, different jobs' keys would group together and lose their
+          # newest caches.
           gh cache list -L 100 --ref $BRANCH --key "ccache-${WORKFLOW_NAME}-" \
-              --sort created_at --order desc --json id,key --jq '.[] | "\(.id) \(.key)"' |
-            awk '{ split($2, k, "-git-") } seen[k[1]]++ { print $1 }' |
+              --sort created_at --order desc --json id,key --jq '.[] | "\(.id)\t\(.key)"' |
+            awk -F'\t' '{ split($2, k, "-git-") } seen[k[1]]++ { print $1 }' |
             while read -r id; do
               gh cache delete "${id}" || true
             done
