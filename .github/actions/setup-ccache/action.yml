@@ -91,12 +91,29 @@ runs:
           elif [ "${AMREX_DIR#/}" = "${AMREX_DIR}" ]; then
             AMREX_DIR="${GITHUB_WORKSPACE}/${AMREX_DIR}"
           fi
-          # Outside the checkout: the script downloads into the current directory.
-          cd "${RUNNER_TEMP}"
-          "${AMREX_DIR}/.github/workflows/dependencies/dependencies_ccache.sh" > /dev/null
+          # AMReX's script makes one unchecked download, which the release
+          # CDN sometimes refuses (e.g. "618 jwt:expired"); its last command
+          # (the copy) then fails. Retry it, each time in a fresh directory
+          # outside the checkout: it downloads into the current one, and wget
+          # would save a second copy as .1 next to a partial one, which tar
+          # would keep reading. timeout bounds a stalled download (wget
+          # retries network errors itself, for a long time).
+          for attempt in 1 2 3 4; do
+            dir=$(mktemp -d -p "${RUNNER_TEMP}")
+            if (cd "${dir}" && timeout 120 \
+                  "${AMREX_DIR}/.github/workflows/dependencies/dependencies_ccache.sh" > /dev/null); then
+              rm -rf "${dir}"
+              break
+            fi
+            rm -rf "${dir}"
+            echo "::warning::ccache install attempt ${attempt} failed"
+            if [ "${attempt}" -lt 4 ]; then
+              sleep $((attempt * 15))
+            fi
+          done
         fi
-        # AMReX's script exits 0 even if the download fails, and on macOS
-        # ccache comes from brew: check it is there.
+        # After four failed attempts, or on macOS (ccache from brew): check
+        # it is there.
         ccache --version | sed -n 1p
     - name: Restore ccache
       uses: actions/cache/restore@v5
