@@ -125,13 +125,13 @@ enum linSolveType {
 enum precondType { denseSimpleAJac, sparseSimpleAJac, customSimpleAJac };
 #endif
 
-// Error function for CVODE
-void cvodeErrHandler(
-  int error_code,
-  const char* /*module*/,
-  const char* /*function*/,
-  char* msg,
-  void* /*eh_data*/);
+// CVode return flag indicating a failed integration. CV_TOO_CLOSE (tout too
+// close to t0, e.g. dt_react = 0) leaves the state unchanged and is not one.
+inline bool
+is_failure(int flag)
+{
+  return flag < 0 && flag != CV_TOO_CLOSE;
+}
 
 #ifdef AMREX_USE_GPU
 AMREX_GPU_DEVICE
