@@ -1,0 +1,108 @@
+name: KeepCaches
+
+# GitHub evicts a cache after 7 days without access, and a restore counts as
+# an access. Twice a week (a margin for late scheduled starts), this restores
+# each of development's caches that nothing has used for 2 days, so PRs still
+# find them when development has had no push for a while; no build runs, and
+# nothing is saved. The ccaches themselves are only saved by runs on
+# development (setup-ccache and save-ccache).
+#
+# PeleC and PeleLMeX call this workflow on their own schedule:
+#   jobs:
+#     KeepCaches:
+#       permissions: {actions: read, contents: read}
+#       uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@<ref>
+# once per kind of cache, with key-prefix and path for caches that are not
+# setup-ccache's (e.g. an install cached with actions/cache).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1,4'
+  workflow_call:
+    inputs:
+      key-prefix:
+        description: The caches to keep alive, by key prefix (default ccache-).
+        type: string
+      path:
+        description: >-
+          The path the caches were saved with: a restore must give the same
+          path, or it misses. The default is setup-ccache's.
+        type: string
+
+permissions:
+  # gh cache list
+  actions: read
+  contents: read
+
+# bash -eo pipefail: a failed gh cache list fails List, rather than leaving
+# an empty list for Restore's matrix.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  List:
+    runs-on: ubuntu-latest
+    outputs:
+      keys: ${{ steps.list.outputs.keys }}
+      path: ${{ steps.list.outputs.path }}
+    steps:
+      - name: List development's caches
+        id: list
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # gh reads the repository from here, so no checkout is needed.
+          GH_REPO: ${{ github.repository }}
+          # Empty when not passed (and on this repository's own schedule):
+          # the defaults below then apply.
+          KEY_PREFIX: ${{ inputs.key-prefix }}
+          CACHE_PATH: ${{ inputs.path }}
+        run: |
+          KEY_PREFIX=${KEY_PREFIX:-ccache-}
+          CACHE_PATH=${CACHE_PATH:-$'~/.cache/ccache\n~/.cache/ctcache'}
+          { echo "path<<PATH_EOF"; echo "${CACHE_PATH}"; echo "PATH_EOF"; } >> "$GITHUB_OUTPUT"
+          # Only those unused for 2 days: with the schedule's gaps of up to 4
+          # days, each is then restored within 6 days of its last use.
+          keys=$(gh cache list -L 100 --ref refs/heads/development --key "${KEY_PREFIX}" --json key,lastAccessedAt |
+            jq -c '[.[] | select((.lastAccessedAt | sub("\\.[0-9]+"; "") | fromdate) < now - 2*86400) | .key]')
+          echo "${keys}" | jq .
+          echo "keys=${keys}" >> "$GITHUB_OUTPUT"
+  Restore:
+    needs: List
+    if: needs.List.outputs.keys != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        key: ${{ fromJSON(needs.List.outputs.keys) }}
+    name: Restore ${{ matrix.key }}
+    # Any runner: setup-ccache saves to the same path on every one.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/cache/restore@v5
+        id: restore
+        with: &restore_inputs
+          path: ${{ needs.List.outputs.path }}
+          key: ${{ matrix.key }}
+      # restore turns a download or network error into a warning and a miss:
+      # try once more before reading a miss as a wrong path.
+      - uses: actions/cache/restore@v5
+        id: retry
+        if: steps.restore.outputs.cache-hit != 'true'
+        with: *restore_inputs
+      # A miss is expected if CleanUpCache deleted the cache after List (a
+      # development run saved a newer one). If the cache is still there,
+      # the path here no longer matches the one it was saved with: fail.
+      - name: Check a miss
+        if: steps.restore.outputs.cache-hit != 'true' && steps.retry.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          KEY: ${{ matrix.key }}
+        run: |
+          # A failed gh fails the step (bash -e) rather than reading as "found".
+          found=$(gh cache list --ref refs/heads/development --key "${KEY}" --json key --jq "map(select(.key == \"${KEY}\")) | length")
+          if [ "${found}" != 0 ]; then
+            echo "::error::${KEY} exists but did not restore: its path does not match"
+            exit 1
+          fi
+          echo "${KEY} was deleted after List"

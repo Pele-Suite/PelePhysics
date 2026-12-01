@@ -5,13 +5,13 @@
 #   make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
 # -Otarget keeps each target's output together under -j, so a warning's
 # lines are not interleaved with another compile's. A GNUmake build in a
-# subdirectory (Testing/Exec/...) names its own sources without a directory;
-# those get the directory's path in the repository put in front, so that the
-# gcc problem matcher annotates the right file and count_warnings.sh's
-# exclusions see the full path; so do the case's headers, reached
-# through -I. (./prob.H). Other paths starting with / or . are left as
-# they are. GNU make 4 or later (-O); not macOS's make 3.81. Also used by PeleC
-# and PeleLMeX through their PelePhysics submodule.
+# subdirectory (Testing/Exec/...) names its own sources, and the headers it
+# finds through -I. (./prob.H), without a directory: those paths get the
+# subdirectory's path in front, so that the gcc problem matcher annotates the
+# right file and count_warnings.sh's exclusions see the full path. Other
+# paths starting with / or . are left as they are. Needs GNU make 4 or later
+# (-O), not macOS's make 3.81. Also used by PeleC and PeleLMeX through their
+# PelePhysics submodule.
 
 set -eu -o pipefail
 

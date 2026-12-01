@@ -3,16 +3,13 @@ name: PelePhysics-Docs
 on:
   push:
     branches: [development]
-    paths:
+    paths: &docs_paths
        - 'Docs/**'
        - 'README.md'
        - '.github/workflows/docs.yml'
   pull_request:
     branches: [development]
-    paths:
-       - 'Docs/**'
-       - 'README.md'
-       - '.github/workflows/docs.yml'
+    paths: *docs_paths
 
 permissions:
   contents: read

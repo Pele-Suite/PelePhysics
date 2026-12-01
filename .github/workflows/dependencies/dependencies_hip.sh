@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 
 # ROCm on a plain ubuntu-24.04 runner: AMReX's dependencies_hip.sh, the
-# script and version AMReX's own HIP CI uses, plus the environment for the
-# CI job's later steps. Also used by PeleC and PeleLMeX through their
+# script and version AMReX's own HIP CI uses, without MPI, rocFFT and the
+# tracer and profiler (no Pele GPU build uses them; gfortran stays, as
+# hip.mak links libgfortran), plus the environment for the CI job's later
+# steps. Also used by PeleC and PeleLMeX through their
 # PelePhysics submodule, from the AMReX in PelePhysics' Submodules/amrex.
 #
 # On ROCm 7, rocsparse depends on rocblas, which depends on hipblaslt (a
@@ -13,11 +15,13 @@ set -eu -o pipefail
 
 ROCM_VERSION=7.2.4
 
+source "$(dirname "${BASH_SOURCE[0]}")/amrex_deps.sh"
 AMREX_DEPS=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../Submodules/amrex/.github/workflows/dependencies" && pwd)
 # AMReX's scripts download keys into the current directory: not the checkout.
 cd "$(mktemp -d)"
 "${AMREX_DEPS}/ubuntu_free_disk_space.sh"
-"${AMREX_DEPS}/dependencies_hip.sh" "${ROCM_VERSION}"
+amrex_deps_without 'libopenmpi-dev|openmpi-bin|rocfft-dev.*|roctracer-dev.*|rocprofiler-dev.*' \
+  "${AMREX_DEPS}/dependencies_hip.sh" "${ROCM_VERSION}"
 sudo apt-get clean
 
 # AMReX's script puts ROCm on PATH in /etc/profile.d/rocm.sh. Add ROCM_PATH
