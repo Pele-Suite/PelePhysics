@@ -32,7 +32,7 @@ jobs:
       - name: Configure
         run: cmake -B${{runner.workspace}}/build-docs ${{github.workspace}}/Docs
       # Annotates Sphinx's warnings on the .rst files.
-      - uses: ammaraskar/sphinx-problem-matcher@d521df655a8af22fcc69e4f4af8b1f25699ee754 # v1.0
+      - uses: ammaraskar/sphinx-problem-matcher@1f74d6599f4a5e89a20d3c99aab4e6a70f7bda0f # v1.1
       # Sphinx runs with -W, so warnings fail the build.
       - name: Build
         working-directory: ${{runner.workspace}}/build-docs
