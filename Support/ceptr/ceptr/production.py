@@ -1,10 +1,49 @@
 """Production functions."""
 
+from math import log
+
 import symengine as sme
 
 import ceptr.constants as cc
 import ceptr.utilities as cu
 import ceptr.writer as cw
+
+LN10 = log(10.0)
+
+
+def troe_fcent(troe):
+    """Return the C++ expression of Fcent for Troe coefficients (a, T3, T1[, T2])."""
+    terms = []
+    if abs(troe[1]) > 1.0e-100 and 1.0 - troe[0] != 0:
+        terms.append(f"{1.0 - troe[0]:.15g} * exp(-T * {1 / troe[1]:.15g})")
+    if abs(troe[2]) > 1.0e-100 and troe[0] != 0:
+        terms.append(f"{troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})")
+    if len(troe) == 4:
+        terms.append(f"exp({-troe[3]:.15g} * invT)")
+    return " + ".join(terms) if terms else "0.0"
+
+
+def write_troe(fstream, troe):
+    """Declare F_troe, the Troe broadening factor, from redP.
+
+    The blending is written in natural logarithms: with c = -0.4 - 0.67
+    log10(Fcent) and n = 0.75 - 1.27 log10(Fcent), multiplying c, n and
+    log10(Pr) by ln(10) leaves troe = (c + log10(Pr)) / (n - 0.14 (c +
+    log10(Pr))) unchanged and turns 10^(log10(Fcent) / (1 + troe^2)) into
+    exp(ln(Fcent) / (1 + troe^2)).
+    """
+    cw.writer(fstream, "const amrex::Real lnPred = log(redP);")
+    cw.writer(fstream, f"const amrex::Real lnFcent = log({troe_fcent(troe)});")
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe_cp = {-0.4 * LN10!r} - 0.67 * lnFcent + lnPred;",
+    )
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe = troe_cp / ({0.75 * LN10!r} - 1.27 * lnFcent"
+        " - 0.14 * troe_cp);",
+    )
+    cw.writer(fstream, "const amrex::Real F_troe = exp(lnFcent / (1.0 + troe * troe));")
 
 
 def production_rate(
@@ -173,12 +212,8 @@ def production_rate(
         # each declared once, for the falloff forms that use it
         if ntroe > 0 or nsri > 0 or nlindemann > 0:
             cw.writer(fstream, "amrex::Real redP, F;")
-        if ntroe > 0 or nsri > 0:
-            cw.writer(fstream, "amrex::Real logPred;")
-        if ntroe > 0:
-            cw.writer(fstream, "amrex::Real logFcent, troe_c, troe_n, troe, F_troe;")
         if nsri > 0:
-            cw.writer(fstream, "amrex::Real X, F_sri;")
+            cw.writer(fstream, "amrex::Real logPred, X, F_sri;")
         cw.writer(fstream)
 
         # Loop like you're going through them in the mech.Linp order
@@ -257,7 +292,6 @@ def production_rate(
                 ).to(aeuc)
                 if is_troe:
                     troe = reaction.rate.falloff_coeffs
-                    ntroe = len(troe)
                 elif is_sri:
                     sri = reaction.rate.falloff_coeffs
                     nsri = len(sri)
@@ -323,49 +357,10 @@ def production_rate(
                     )
                 if is_troe:
                     cw.writer(fstream, "F = redP / (1.0 + redP);")
-                    cw.writer(fstream, "logPred = log10(redP);")
-                    cw.writer(fstream, "logFcent = log10(")
-                    if abs(troe[1]) > 1.0e-100:
-                        if 1.0 - troe[0] != 0:
-                            cw.writer(
-                                fstream,
-                                f"    ({1.0 - troe[0]:.15g})*exp(-T *"
-                                f" {1 / troe[1]:.15g})",
-                            )
-                    else:
-                        cw.writer(fstream, "     0.0 ")
-                    if abs(troe[2]) > 1.0e-100:
-                        if troe[0] == 1:
-                            cw.writer(
-                                fstream,
-                                f"    + exp(-T * {1 / troe[2]:.15g})",
-                            )
-                        else:
-                            cw.writer(
-                                fstream,
-                                f"    + {troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})",
-                            )
-                    else:
-                        cw.writer(fstream, "    + 0.0 ")
-                    if ntroe == 4:
-                        if troe[3] < 0:
-                            cw.writer(fstream, f"    + exp({-troe[3]:.15g} * invT));")
-                        else:
-                            cw.writer(fstream, f"    + exp(-{troe[3]:.15g} * invT));")
-                    else:
-                        cw.writer(fstream, "    + 0.0);")
-                    cw.writer(fstream, "troe_c = -0.4 - 0.67 * logFcent;")
-                    cw.writer(fstream, "troe_n = 0.75 - 1.27 * logFcent;")
-                    cw.writer(
-                        fstream,
-                        "troe = (troe_c + logPred) / (troe_n -"
-                        " 0.14*(troe_c + logPred));",
-                    )
-                    cw.writer(
-                        fstream,
-                        "F_troe = exp(M_LN10 * logFcent / (1.0 + troe*troe));",
-                    )
+                    cw.writer(fstream, "{")
+                    write_troe(fstream, troe)
                     cw.writer(fstream, "Corr = F * F_troe;")
+                    cw.writer(fstream, "}")
                     cw.writer(fstream, f"qf[{idx}] *= Corr * k_f;")
                 elif is_sri:
                     cw.writer(fstream, "F = redP / (1.0 + redP);")
@@ -636,7 +631,6 @@ def production_rate(
                 ).to(aeuc)
                 if is_troe:
                     troe = reaction.rate.falloff_coeffs
-                    ntroe = len(troe)
                 elif is_sri:
                     sri = reaction.rate.falloff_coeffs
                     nsri = len(sri)
@@ -724,71 +718,31 @@ def production_rate(
                 if is_troe:
                     cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
                     f_smp = redp_smp / (1.0 + redp_smp)
-                    cw.writer(fstream, "const amrex::Real logPred = log10(redP);")
+                    write_troe(fstream, troe)
                     logpred_smp = sme.log(redp_smp, 10)
-                    cw.writer(fstream, "const amrex::Real logFcent = log10(")
                     int_smp = 0.0
                     if abs(troe[1]) > 1.0e-100:
                         if 1.0 - troe[0] != 0:
-                            cw.writer(
-                                fstream,
-                                f"    {1.0 - troe[0]:.15g} * exp(-T *"
-                                f" {1 / troe[1]:.15g})",
-                            )
                             first_factor = syms.convert_number_to_int(1.0 - troe[0])
                             second_factor = syms.convert_number_to_int(-1 / troe[1])
                             int_smp += first_factor * sme.exp(
                                 syms.T_smp * second_factor
                             )
-                    else:
-                        cw.writer(fstream, "     0.0 ")
                     if abs(troe[2]) > 1.0e-100:
                         if troe[0] != 0:
-                            cw.writer(
-                                fstream,
-                                f"    + {troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})",
-                            )
                             first_factor = syms.convert_number_to_int(troe[0])
                             second_factor = syms.convert_number_to_int(-1 / troe[2])
                             int_smp += first_factor * sme.exp(
                                 syms.T_smp * second_factor
                             )
-                    else:
-                        cw.writer(fstream, "    + 0.0 ")
-                    if ntroe == 4:
-                        if troe[3] < 0:
-                            cw.writer(fstream, f"    + exp({-troe[3]:.15g} * invT));")
-                            first_factor = syms.convert_number_to_int(-troe[3])
-                            int_smp += sme.exp(first_factor * syms.invT_smp)
-                        else:
-                            cw.writer(fstream, f"    + exp(-{troe[3]:.15g} * invT));")
-                            first_factor = syms.convert_number_to_int(-troe[3])
-                            int_smp += sme.exp(first_factor * syms.invT_smp)
-                    else:
-                        cw.writer(fstream, "    + 0.0);")
+                    if len(troe) == 4:
+                        first_factor = syms.convert_number_to_int(-troe[3])
+                        int_smp += sme.exp(first_factor * syms.invT_smp)
                     logfcent_smp = sme.log(int_smp, 10)
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real troe_c = -0.4 - 0.67 * logFcent;",
-                    )
                     troe_c_smp = -0.4 - 0.67 * logfcent_smp
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real troe_n = 0.75 - 1.27 * logFcent;",
-                    )
                     troe_n_smp = 0.75 - 1.27 * logfcent_smp
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real troe = (troe_c + logPred) /"
-                        " (troe_n - 0.14 * (troe_c + logPred));",
-                    )
                     troe_smp = (troe_c_smp + logpred_smp) / (
                         troe_n_smp - 0.14 * (troe_c_smp + logpred_smp)
-                    )
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real F_troe = exp(M_LN10 *logFcent /"
-                        " (1.0 + troe * troe));",
                     )
                     f_troe_smp = pow(10, logfcent_smp / (1.0 + troe_smp * troe_smp))
                     cw.writer(fstream, "Corr = F * F_troe;")
@@ -1001,14 +955,14 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
 
     assert len(reaction_info.index) == 7
 
-    itroe = reaction_info.index[0:2]
+    # itroe = reaction_info.index[0:2]
     isri = reaction_info.index[1:3]
     ilindemann = reaction_info.index[2:4]
     # i3body = reaction_info.index[3:5]
     # isimple = reaction_info.index[4:6]
     # ispecial = reaction_info.index[5:7]
 
-    ntroe = itroe[1] - itroe[0]
+    # ntroe = itroe[1] - itroe[0]
     nsri = isri[1] - isri[0]
     nlindemann = ilindemann[1] - ilindemann[0]
     # n3body = i3body[1] - i3body[0]
@@ -1182,7 +1136,6 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 ).to(aeuc)
                 if is_troe:
                     troe = reaction.rate.falloff_coeffs
-                    ntroe = len(troe)
                     is_troe = True
                 elif is_sri:
                     sri = reaction.rate.falloff_coeffs
@@ -1234,50 +1187,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 )
                 if is_troe:
                     cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
-                    cw.writer(fstream, "const amrex::Real logPred = log10(redP);")
-                    cw.writer(fstream, "const amrex::Real logFcent = log10(")
-                    if abs(troe[1]) > 1.0e-100:
-                        if 1.0 - troe[0] != 0:
-                            cw.writer(
-                                fstream,
-                                f"    {1.0 - troe[0]:.15g} * exp(-T *"
-                                f" {1 / troe[1]:.15g})",
-                            )
-                    else:
-                        cw.writer(fstream, "     0.0 ")
-                    if abs(troe[2]) > 1.0e-100:
-                        if troe[0] != 0:
-                            cw.writer(
-                                fstream,
-                                f"    + {troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})",
-                            )
-                    else:
-                        cw.writer(fstream, "    + 0.0 ")
-                    if ntroe == 4:
-                        if troe[3] < 0:
-                            cw.writer(fstream, f"    + exp({-troe[3]:.15g} * invT));")
-                        else:
-                            cw.writer(fstream, f"    + exp(-{troe[3]:.15g} * invT));")
-                    else:
-                        cw.writer(fstream, "    + 0.0);")
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real troe_c = -0.4 - 0.67 * logFcent;",
-                    )
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real troe_n = 0.75 - 1.27 * logFcent;",
-                    )
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real troe = (troe_c + logPred) /"
-                        " (troe_n - 0.14 * (troe_c + logPred));",
-                    )
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real F_troe = exp(M_LN10 *logFcent /"
-                        " (1.0 + troe * troe));",
-                    )
+                    write_troe(fstream, troe)
                     cw.writer(fstream, "Corr = F * F_troe;")
                     if not remove_forward:
                         cw.writer(
