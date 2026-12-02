@@ -1,0 +1,26 @@
+# PeleRad::Radiation (PeleLMRad.H) settings, as PeleLMeX's pelerad.*.
+# Every MLMGParam key is given: before #731 the others are uninitialised.
+# lo_bc and hi_bc are set by the test from each mesh: periodic, or cold
+# black walls (Robin) in x.
+# bottom_reltol: the optically thin slab is nearly a pure diffusion
+# problem, and a looser bottom solve stalls MLMG above reltol.
+rad.kppath = kpDB
+rad.verbose = 0
+rad.bottom_verbose = 0
+rad.use_hypre = 0
+rad.max_iter = 100
+rad.max_fmg_iter = 0
+rad.max_bottom_iter = 20
+rad.max_coarsening_level = 10
+rad.reltol = 1.0e-10
+rad.abstol = 0.0
+rad.bottom_reltol = 1.0e-12
+rad.bottom_abstol = 0.0
+rad.linop_maxorder = 2
+rad.agglomeration = 1
+rad.consolidation = 0
+rad.composite_solve = 1
+rad.fine_level_solve_only = 0
+rad.agg_grid_size = -1
+rad.con_grid_size = -1
+rad.ebbc_type = 2
