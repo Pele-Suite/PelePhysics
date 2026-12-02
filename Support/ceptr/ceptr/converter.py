@@ -544,7 +544,7 @@ class Converter:
 
     def mechanism_cpp_includes(self):
         """Write the mechanism cpp includes."""
-        return '#include "mechanism.H"'
+        return '#include "mechanism.H"\n#include <AMReX_Array.H>'
 
     def formatter(self):
         """Format with clang-format."""
@@ -734,8 +734,17 @@ class Converter:
         all_species_list = list(self.species_info.nonqssa_species_list)
 
         cw.writer(fstream)
-        cw.writer(fstream, "#include <AMReX_Gpu.H>")
+        # Only what the generated code uses: AMReX_Gpu.H would bring in the
+        # whole GPU layer for every file that includes the mechanism
+        cw.writer(fstream, "#include <AMReX.H>")  # amrex::Abort
+        cw.writer(fstream, "#include <AMReX_Extension.H>")
+        cw.writer(fstream, "#include <AMReX_GpuQualifiers.H>")
         cw.writer(fstream, "#include <AMReX_REAL.H>")
+        cw.writer(fstream, "#include <AMReX_Vector.H>")
+        cw.writer(fstream)
+        cw.writer(fstream, "#include <algorithm>")
+        cw.writer(fstream, "#include <cmath>")
+        cw.writer(fstream, "#include <string>")
         cw.writer(fstream)
         cw.writer(fstream, "/* Elements")
 

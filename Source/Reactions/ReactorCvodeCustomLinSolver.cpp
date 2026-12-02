@@ -1,4 +1,5 @@
 #include "ReactorCvodeCustomLinSolver.H"
+#include <AMReX_GpuLaunch.H>
 
 namespace pele::physics::reactions::cvode {
 
