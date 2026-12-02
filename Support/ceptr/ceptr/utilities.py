@@ -610,6 +610,46 @@ def enhancement_d(mechanism, species_info, reaction, syms=None):
     )
 
 
+def has_enhancement(reaction):
+    """Return whether the rate of a reaction has a third-body enhancement."""
+    if reaction.rate.type == "falloff":
+        return True
+    if reaction.third_body is None:
+        return False
+    # A single collider with no default efficiency is in the phase space
+    return not (
+        len(reaction.third_body.efficiencies) == 1
+        and isclose(reaction.third_body.default_efficiency, 0.0)
+    )
+
+
+def shared_enhancements(mechanism, reaction_info, enhancement):
+    """Name the enhancements that more than one reaction uses.
+
+    enhancement(reaction) gives the C++ expression of a reaction's
+    enhancement. Returns a dict from each expression used by several
+    reactions to the name of the variable that holds it (write it with
+    write_shared_enhancements).
+    """
+    counts = Counter(
+        enhancement(mechanism.reaction(orig_idx))
+        for orig_idx in reaction_info.idxmap
+        if has_enhancement(mechanism.reaction(orig_idx))
+    )
+    shared = [expr for expr, count in counts.items() if count > 1]
+    return {expr: f"tb{i}" for i, expr in enumerate(shared)}
+
+
+def write_shared_enhancements(fstream, names):
+    """Declare the enhancements that more than one reaction uses."""
+    if not names:
+        return
+    cw.writer(fstream, cw.comment("third-body enhancements used by several reactions"))
+    for expr, name in names.items():
+        cw.writer(fstream, f"const amrex::Real {name} = {expr};")
+    cw.writer(fstream)
+
+
 def evaluate_plog(rates, plog_pressure):
     """Evaluate rate constants for a PLOG reaction."""
     if plog_pressure <= rates[0][0]:

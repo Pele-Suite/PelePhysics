@@ -175,6 +175,13 @@ def ajac(
 
             cw.writer(fstream)
 
+            tb_names = cu.shared_enhancements(
+                mechanism,
+                reaction_info,
+                lambda r: cu.enhancement_d(mechanism, species_info, r),
+            )
+            cu.write_shared_enhancements(fstream, tb_names)
+
             cw.writer(
                 fstream,
                 "[[maybe_unused]] amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor,"
@@ -226,6 +233,7 @@ def ajac(
                     orig_idx,
                     precond=precond,
                     syms=syms,
+                    tb_names=tb_names,
                 )
                 cw.writer(fstream)
 
@@ -569,8 +577,13 @@ def ajac_reaction_d(
     orig_idx,
     precond=False,
     syms=None,
+    tb_names=None,
 ):
-    """Write jacobian of reaction."""
+    """Write jacobian of reaction.
+
+    tb_names maps the enhancements that several reactions share to the
+    variables that hold them (see cu.shared_enhancements).
+    """
     n_species = species_info.n_species
     remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
 
@@ -764,6 +777,8 @@ def ajac_reaction_d(
             reaction,
             syms=None,
         )
+        if tb_names:
+            enhancement_d = tb_names.get(enhancement_d, enhancement_d)
         cu.write_collider(fstream, "alpha", "alpha", enhancement_d, reaction)
 
     # forward
