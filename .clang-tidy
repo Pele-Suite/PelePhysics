@@ -1,0 +1,41 @@
+---
+# The clang-tidy configuration shared by PelePhysics, PeleC and PeleLMeX.
+# PeleC and PeleLMeX link their own .clang-tidy to this file through their
+# PelePhysics submodule (Submodules/PelePhysics/.clang-tidy), so one set of
+# rules checks all three codes, including PelePhysics' headers wherever they
+# are included. clang-tidy finds the file by searching upwards from each
+# source file, so the CI jobs, local runs and editors (clangd) all use it.
+#
+# HeaderFilterRegex covers each repository's own code and PelePhysics' Source
+# and Mechanisms, wherever PelePhysics is checked out; not the third-party
+# submodules (AMReX, SUNDIALS, AMReX-Hydro).
+Checks: 'bugprone-*,
+         -bugprone-easily-swappable-parameters,
+         -bugprone-exception-escape,
+         -bugprone-implicit-widening-of-multiplication-result,
+         -bugprone-multi-level-implicit-pointer-conversion,
+         clang-analyzer-*,
+         clang-diagnostic-*,
+         modernize-*,
+         -modernize-avoid-c-arrays,
+         -modernize-macro-to-enum,
+         -modernize-use-nodiscard,
+         -modernize-use-std-numbers,
+         -modernize-use-trailing-return-type,
+         readability-*,
+         -readability-avoid-const-params-in-decls,
+         -readability-avoid-nested-conditional-operator,
+         -readability-convert-member-functions-to-static,
+         -readability-function-cognitive-complexity,
+         -readability-function-size,
+         -readability-identifier-length,
+         -readability-identifier-naming,
+         -readability-isolate-declaration,
+         -readability-magic-numbers,
+         -readability-make-member-function-const,
+         -readability-math-missing-parentheses,
+         -readability-static-accessed-through-instance'
+WarningsAsErrors: ''
+HeaderFilterRegex: '(PeleC|PeleLMeX)/(Source|Exec)|PelePhysics/(Source|Mechanisms)'
+FormatStyle: none
+...
