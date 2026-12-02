@@ -1,0 +1,36 @@
+name: Set up clang-tidy-cache
+description: >-
+  Installs clang-tidy-cache (ctcache) and sets it up for the rest of the job.
+  Use after setup-ccache, which caches ~/.cache/ctcache; then configure
+  with cmake -C "${CLANG_TIDY_CMAKE}" (clang-tidy.cmake, next to this
+  action), which sets the compilers, flags and CLANG_TIDY_EXE.
+  save-ccache trims the ctcache too.
+runs:
+  using: composite
+  steps:
+    - name: Install clang-tidy-cache
+      shell: bash
+      run: |
+        # ctcache 1.2.0; the module is a self-contained script
+        sudo curl -fsSL https://raw.githubusercontent.com/matus-chochlik/ctcache/e33c063ca6e52b48bcefbc45d46d8c150ffa81ca/src/ctcache/clang_tidy_cache.py -o /usr/local/bin/clang-tidy-cache
+        sudo chmod +x /usr/local/bin/clang-tidy-cache
+        # Keyed on the clang-tidy version, which the ctcache hash does not
+        # include; save-ccache drops the other versions' directories.
+        CTCACHE_DIR="${HOME}/.cache/ctcache/$(clang-tidy --version | sha256sum | cut -c1-12)"
+        mkdir -p "${CTCACHE_DIR}"
+        {
+          echo "CTCACHE_DIR=${CTCACHE_DIR}"
+          # Store each file's diagnostics (clang-tidy's stdout) and exit code
+          # and replay them on a hit; stderr is not replayed. Comments are
+          # kept in the hash so that NOLINT edits invalidate the entry.
+          # ctcache always hashes -P output (no line markers), which collapses
+          # long runs of blank lines: after a whitespace-only change of that
+          # kind, a replayed diagnostic can point at its old line.
+          echo "CTCACHE_SAVE_OUTPUT=1"
+          echo "CTCACHE_SAVE_ALL=1"
+          echo "CTCACHE_KEEP_COMMENTS=1"
+          echo "CLANG_TIDY_CMAKE=${GITHUB_ACTION_PATH}/clang-tidy.cmake"
+        } >> "${GITHUB_ENV}"
+        export CTCACHE_DIR
+        # The restored cache carries earlier runs' counts: report this run's.
+        clang-tidy-cache --zero-stats || true
