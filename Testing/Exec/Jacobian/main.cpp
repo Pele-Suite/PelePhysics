@@ -18,10 +18,6 @@
 #include <ReactorBase.H>
 #include <random>
 
-namespace {
-const std::string level_prefix{"Level_"};
-}
-
 void
 GotoNextLine(std::istream& is)
 {
@@ -54,14 +50,14 @@ amrex::Real
 frobenius(amrex::Real* J, size_t size)
 {
   amrex::Real norm = 0;
-  for (int i = 0; i < size; ++i) {
+  for (size_t i = 0; i < size; ++i) {
     norm += J[i] * J[i];
   }
   return norm;
 }
 
 int
-main(int argc, char* argv[])
+main()
 {
 
   int NUM_JAC_ENTRIES = (NUM_SPECIES + 1) * (NUM_SPECIES + 1);
@@ -72,9 +68,11 @@ main(int argc, char* argv[])
   amrex::Real* wdot_pert1 = new amrex::Real[NUM_SPECIES];
   amrex::Real* wdot_pert2 = new amrex::Real[NUM_SPECIES];
   amrex::Real* J_analytical = new amrex::Real[NUM_JAC_ENTRIES];
-  amrex::Real* J_finite_diff = new amrex::Real[NUM_JAC_ENTRIES];
+  // Zeroed: the loop below fills only the species block, and the norms
+  // cover all the entries.
+  amrex::Real* J_finite_diff = new amrex::Real[NUM_JAC_ENTRIES]();
   amrex::Real pertMag = 1e-4;
-  amrex::Real* error = new amrex::Real[NUM_JAC_ENTRIES];
+  amrex::Real* error = new amrex::Real[NUM_JAC_ENTRIES]();
   int index_sc;
   int index_wdot;
   int index_J;
