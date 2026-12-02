@@ -425,8 +425,8 @@ def production_rate(
         cw.writer(
             fstream,
             "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void "
-            " productionRate(amrex::Real * wdot, const amrex::Real * sc,"
-            " const amrex::Real T)",
+            " productionRate(amrex::Real * AMREX_RESTRICT wdot,"
+            " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T)",
         )
     else:
         cw.writer(

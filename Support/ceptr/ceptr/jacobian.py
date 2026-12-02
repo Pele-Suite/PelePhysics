@@ -34,14 +34,16 @@ def ajac(
         if precond:
             cw.writer(
                 fstream,
-                "void aJacobian_precond(amrex::Real *  J, const"
-                " amrex::Real *  sc, const amrex::Real T, const int HP)",
+                "void aJacobian_precond(amrex::Real * AMREX_RESTRICT J,"
+                " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+                " const int HP)",
             )
         else:
             cw.writer(
                 fstream,
-                "void aJacobian(amrex::Real * J, const amrex::Real * sc,"
-                " const amrex::Real T, const int consP)",
+                "void aJacobian(amrex::Real * AMREX_RESTRICT J,"
+                " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+                " const int consP)",
             )
     else:
         j = "/*J*/" if stub else "J"
@@ -319,8 +321,8 @@ def ajac_symbolic(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void "
-        " aJacobian(amrex::Real * J, amrex::Real * sc, amrex::Real T,"
-        " const int consP)",
+        " aJacobian(amrex::Real * AMREX_RESTRICT J,"
+        " amrex::Real * AMREX_RESTRICT sc, amrex::Real T, const int consP)",
     )
     cw.writer(fstream, "{")
 
