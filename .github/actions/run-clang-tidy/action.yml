@@ -1,0 +1,41 @@
+name: Run clang-tidy
+description: >-
+  Checks the Pele translation units of the build that missed the ccache and
+  are not in the fetched databases (see setup-clang-tidy), and fails on any
+  finding. On success, uploads this run's database for later runs; on
+  failure, lists the findings (annotated) and uploads the ccache log. Use
+  after the build and before save-ccache, so that the cache is saved only
+  when clang-tidy passed: a cache hit counts as passed.
+runs:
+  using: composite
+  steps:
+    - name: Check
+      shell: bash
+      run: |
+        set -o pipefail
+        python3 "${PELE_CLANG_TIDY_SCRIPT:?run setup-clang-tidy first}" run 2>&1 \
+          | tee "${PELE_CLANG_TIDY_DB}/clang-tidy-report.txt"
+    - name: Findings
+      if: failure()
+      shell: bash
+      run: ${GITHUB_ACTION_PATH}/../../scripts/count_warnings.sh "${PELE_CLANG_TIDY_DB}/clang-tidy-report.txt"
+    - name: Save the database
+      if: success()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ env.PELE_CLANG_TIDY_ARTIFACT }}
+        path: ${{ env.PELE_CLANG_TIDY_DB }}/out
+        # development's (push or schedule; AMReX's push only) for every
+        # later run; a PR's only for its own next run
+        retention-days: ${{ github.event_name == 'pull_request' && 7 || 90 }}
+        if-no-files-found: ignore
+        overwrite: true  # a re-run of the job
+    - name: Save the ccache log
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ccache-log-${{ env.PELE_CLANG_TIDY_ARTIFACT }}
+        path: ${{ env.PELE_CLANG_TIDY_DB }}/ccache.log.txt
+        retention-days: 2
+        if-no-files-found: ignore
+        overwrite: true

@@ -114,6 +114,9 @@ jobs:
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     name: ${{ matrix.code }} clang-tidy
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read  # the clang-tidy databases of earlier runs
     strategy:
       fail-fast: false
       matrix:
@@ -127,40 +130,37 @@ jobs:
       - *checkout_pr
       - *clone_code
       - *setup_ccache
-      - name: Set Up Ctcache
-        uses: ./pelephysics-pr/.github/actions/ctcache
+      # AMReX's checks plus Support/clang-tidy/pele-checks.txt, from the PR's
+      # PelePhysics in the code's submodules (with the AMReX it pins).
+      - name: Set Up Clang-Tidy
+        uses: ./pelephysics-pr/.github/actions/setup-clang-tidy
+        with:
+          name: ${{ matrix.code }}
+          pelephysics-dir: ${{ matrix.code }}/Submodules/PelePhysics
       - name: Configure
-        # The shared clang-tidy configure (the ctcache action's clang-tidy.cmake).
         run: |
-          cmake -C "${CLANG_TIDY_CMAKE}" -B${BUILD_DIR} \
+          cmake -C ${{ matrix.code }}/Submodules/PelePhysics/Support/clang-tidy/build.cmake \
+          -B${BUILD_DIR} \
           -DPELE_ENABLE_EB:BOOL=OFF \
           ${{ matrix.cmake_args }} \
           ${{ github.workspace }}/${{ matrix.code }}
-      - name: Check
-        working-directory: ${{ env.BUILD_DIR }}
-        # pipefail fails the step on a failed build: a replayed cache hit
-        # restores the exit code but not clang-tidy's stderr, so the warning
-        # count alone can miss it.
-        run: cmake --build . --parallel $(nproc) 2>&1 | tee clang-tidy-full-report.txt
+      - name: Build
+        run: cmake --build ${BUILD_DIR} --parallel $(nproc)
       - name: Ccache Report
         if: ${{ !cancelled() }}
         run: |
-          du -hs ~/.cache/ccache ~/.cache/ctcache
-          # Entries are named by the rest of their sha1 digest (38 hex
-          # characters); the per-directory stats files are not counted.
-          echo "ctcache entries: $(find ${CTCACHE_DIR} -type f -regextype posix-extended -regex '.*/[0-9a-f]{38}' | wc -l)"
-          clang-tidy-cache --show-stats || true
+          du -hs ~/.cache/ccache
           ccache -s
-      # Trims and saves both caches, from development only, whenever Check
-      # completed the build (before Short report can fail on warnings). PRs
-      # restore development's cache and miss on the files they change, and
-      # on what PeleC or PeleLMeX changed since development's last run.
+      # The translation units that missed the cache and are not in the
+      # databases of development's last run and this PR's last run.
+      - name: Check
+        uses: ./pelephysics-pr/.github/actions/run-clang-tidy
+      # Trims and saves the cache, from development only, when Check passed:
+      # a cache hit counts as passed. PRs restore development's cache and
+      # miss on the files they change, and on what PeleC or PeleLMeX changed
+      # since development's last run.
       - name: Save Ccache
         uses: ./pelephysics-pr/.github/actions/save-ccache
-      - name: Short report
-        if: ${{ !cancelled() }}
-        working-directory: ${{ env.BUILD_DIR }}
-        run: ${{ github.workspace }}/pelephysics-pr/.github/scripts/count_warnings.sh clang-tidy-full-report.txt
 
   # The one check for branch protection to require in Downstream-CI. A job
   # skipped by its own `if:` (docs-only changes) does not expand its matrix,

@@ -1,0 +1,35 @@
+# The Pele changes to AMReX's clang-tidy checks (Submodules/amrex/.clang-tidy),
+# for PelePhysics, PeleC and PeleLMeX. pele_clang_tidy.py appends them, in
+# order, to AMReX's Checks (clang-tidy --checks): a later entry wins, and a
+# leading '-' turns a check off. One per line; '#' starts a comment.
+#
+# AMReX's own choices hold unless listed here, so an AMReX submodule update
+# can change the checks. The counts are the findings in PeleC, PeleLMeX and
+# PelePhysics' Source and Mechanisms with clang-tidy 21, when added.
+
+# --- AMReX's checks that Pele turns off ---
+
+# Pele declares value parameters const, as in the definition (657 findings)
+-readability-avoid-const-params-in-decls
+# Literal constants, as in the generated mechanisms, rather than std::numbers
+# in device code (46, 33 of them in mechanisms)
+-modernize-use-std-numbers
+# The PeleLMeX functors keep references to their data (34)
+-cppcoreguidelines-avoid-const-or-ref-data-members
+# Pele does not mark return values [[nodiscard]] (98)
+-modernize-use-nodiscard
+
+# --- Checks AMReX turns off that Pele keeps (no findings: they hold the
+# style the Pele code already follows) ---
+
+bugprone-branch-clone
+bugprone-casting-through-void
+bugprone-multi-level-implicit-pointer-conversion
+readability-avoid-unconditional-preprocessor-if
+readability-else-after-return
+readability-implicit-bool-conversion
+readability-named-parameter
+readability-qualified-auto
+readability-redundant-casting
+readability-redundant-member-init
+readability-simplify-boolean-expr

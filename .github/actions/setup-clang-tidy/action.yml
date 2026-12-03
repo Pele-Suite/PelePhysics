@@ -1,0 +1,45 @@
+name: Set up clang-tidy
+description: >-
+  Installs clang-tidy and sets up the job for run-clang-tidy, which checks
+  the translation units that missed the ccache, except those in a database
+  of units that passed (development's last run and this PR's last run), as
+  AMReX's clang-tidy jobs. The checks are AMReX's plus PelePhysics'
+  Support/clang-tidy/pele-checks.txt. Use after setup-ccache and before the
+  build (CMake with -C <pelephysics-dir>/Support/clang-tidy/build.cmake):
+  this sets CCACHE_LOGFILE and puts the checks in the ccache key, so a cache
+  hit means that the unit passed. The job needs the actions: read permission
+  for the databases. Shared by PelePhysics, PeleC and PeleLMeX (through their
+  PelePhysics submodule).
+inputs:
+  name:
+    description: >-
+      The job's database name, unique among its matrix entries (e.g. the
+      matrix code); the workflow and job names are added.
+    required: true
+  pelephysics-dir:
+    description: >-
+      The PelePhysics checkout with its submodules, whose AMReX gives the
+      checks and the scripts: relative to the workspace, or absolute.
+    default: Submodules/PelePhysics
+  version:
+    description: The LLVM version of clang-tidy, from apt.llvm.org.
+    default: '21'
+runs:
+  using: composite
+  steps:
+    - name: Install clang-tidy and set up the database
+      shell: bash
+      env:
+        PP: ${{ inputs.pelephysics-dir }}
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        cd "${GITHUB_WORKSPACE}"
+        "${PP}/Submodules/amrex/.github/workflows/dependencies/dependencies_clang-tidy-apt-llvm.sh" "${VERSION}"
+        python3 "${PP}/Support/clang-tidy/pele_clang_tidy.py" setup \
+          --clang-tidy "clang-tidy-${VERSION}" --name "${NAME}"
+    - name: Fetch the databases
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: ${GITHUB_ACTION_PATH}/fetch.sh
