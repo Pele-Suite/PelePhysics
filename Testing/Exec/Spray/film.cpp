@@ -42,6 +42,9 @@ testFilm(Checker& check, Env& env)
   }
 
   amrex::Print() << "\nFilm 2. Saturated gas\n";
+  // The film now heats up in saturated gas; its height is kept at the old
+  // temperature's density, so its mass drifts until the height is stored at
+  // the new temperature (#735)
   {
     const Gas sat{.T = 400., .X_fuel = 0.2};
     const Real dt = 1.e-5;
@@ -51,7 +54,7 @@ testFilm(Checker& check, Env& env)
       rs.gpv.fluid_mass_src == 0. &&
         relErr(filmMass(fdh, rs.p, rs.cBoilT), filmMass(fdh, f, rs.cBoilT)) <=
           tol,
-      "no film mass transfer in saturated gas; the film mass is kept");
+      "no film mass transfer in saturated gas; the film mass is kept", "#735");
     check(
       rs.p.rdata(SC::pstateT) > 300. && rs.gpv.fluid_eng_src > 0.,
       "the film still heats up in saturated gas");
