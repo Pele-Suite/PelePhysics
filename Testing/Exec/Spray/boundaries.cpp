@@ -72,8 +72,7 @@ checkBoundsFlags(Checker& check)
   check(
     flags_ok,
     "check_bounds flags inside, next to and outside a wall, reset on each "
-    "call",
-    "#733");
+    "call");
   check(out_ok, "check_bounds returns true only outside an outflow");
 
   // Temperature linear in x: interpolated exactly inside, from the interior
@@ -240,7 +239,7 @@ testBoundaries(Checker& check, Env& env)
     check(
       out.size() == 1 && q.pos(1) > plo[1] && q.pos(1) < plo[1] + dx &&
         vq[1] > 0. && vq[1] <= u,
-      "with subcycles, a particle bounces off the wall within a step", "#733");
+      "with subcycles, a particle bounces off the wall within a step");
     // A small droplet, which the gas carries back to the wall after each
     // bounce
     PType small = p;

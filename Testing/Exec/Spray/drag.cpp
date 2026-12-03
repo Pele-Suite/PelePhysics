@@ -162,7 +162,7 @@ testDrag(Checker& check, Env& env)
     const Result r = advance(env, hot, no_mass, d, dt);
     check(
       r.gpv.fluid_mass_src == 0. && r.gpv.fluid_Y_dot[fuel] == 0.,
-      "no mass or species source", "#733");
+      "no mass or species source");
     check(
       r.p.rdata(SC::pstateDia) == d.rdata(SC::pstateDia) &&
         r.p.rdata(SC::pstateT) == d.rdata(SC::pstateT),

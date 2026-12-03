@@ -54,7 +54,7 @@ testFilm(Checker& check, Env& env)
       "no film mass transfer in saturated gas; the film mass is kept");
     check(
       rs.p.rdata(SC::pstateT) > 300. && rs.gpv.fluid_eng_src > 0.,
-      "the film still heats up in saturated gas", "#733");
+      "the film still heats up in saturated gas");
   }
 
   amrex::Print() << "\nFilm 3. Large time step\n";

@@ -167,7 +167,7 @@ testDeposition(Checker& check, Env& env)
     "the mesh mass source is the particles' loss of mass");
   check(
     mom_err <= 1.e-6,
-    "the mesh momentum source is the particles' loss of momentum", "#733");
+    "the mesh momentum source is the particles' loss of momentum");
   check(
     eng_err <= 1.e-2,
     "the mesh energy source is the particles' loss of energy, to first order");
@@ -456,9 +456,7 @@ testTimestep(Checker& check, Env& env)
     RealVect(1.e6), 300., 1.e-3, 1.);
   dead.id() = -1;
   insertParticle(m, dead);
-  check(
-    m.pc->estTimestep(0) == est, "a removed particle (id < 0) is ignored",
-    "#733");
+  check(m.pc->estTimestep(0) == est, "a removed particle (id < 0) is ignored");
   SprayData sd = env.base;
   sd.fixed_parts = true;
   {

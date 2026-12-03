@@ -217,8 +217,7 @@ testUniformInit(Checker& check)
       static_cast<int>(lattice.size()) == expect,
     "uniformSprayInit makes one parcel per lattice point");
   check(
-    vals_ok, "the parcels are at plo + (i + 1/2) L / n with the given state",
-    "#733");
+    vals_ok, "the parcels are at plo + (i + 1/2) L / n with the given state");
 }
 
 } // namespace
