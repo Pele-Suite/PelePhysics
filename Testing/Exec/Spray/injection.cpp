@@ -55,6 +55,14 @@ testTransforms(Checker& check, const Real tol)
     ok_pos = ok_pos && std::abs(x[dir] - xexp[dir] - shift[dir]) <= tol;
   }
   check(ok_pos, "a position is rotated and translated");
+  // A velocity, as DPM file injection gives it, is rotated only
+  Real v[AMREX_SPACEDIM] = {AMREX_D_DECL(3., 4., 12.)};
+  jet.rotate_to_new_cs(v);
+  bool ok_vel = true;
+  for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
+    ok_vel = ok_vel && std::abs(v[dir] - xexp[dir]) <= tol;
+  }
+  check(ok_vel, "a velocity is rotated, not translated");
 
   // Injection velocity and location in the jet coordinates
   const RealVect n = norm / norm.vectorLength();
