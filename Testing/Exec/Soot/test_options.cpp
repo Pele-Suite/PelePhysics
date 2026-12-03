@@ -91,7 +91,7 @@ checkConserveMass(const SootModel& soot, Checker& check)
     "conserve_mass only changes the H2 source among species and moments");
   check(
     err_shift <= tol * imbalance && err_eng <= tol * ref_eng,
-    "conserve_mass adds the imbalance to H2, rho and energy", "#732");
+    "conserve_mass adds the imbalance to H2, rho and energy");
   sf.cleanup();
 }
 
@@ -294,9 +294,7 @@ checkSubcycling(const SootModel& soot, Checker& check)
     check(
       worst >= -1.e-12 && !f.s.contains_nan<amrex::RunOn::Host>(),
       what + " on a step of estSootDt: species >= 0");
-    check(
-      err <= 1.e-10 * ref, what + " on a step of estSootDt: mass balanced",
-      "#732");
+    check(err <= 1.e-10 * ref, what + " on a step of estSootDt: mass balanced");
   };
   positive(soot, "inputs subcycling");
   SootModel sm;

@@ -73,11 +73,10 @@ testReactor(const SootModel& soot, Checker& check)
                  << ", relative change of gas + soot mass = " << (m1 - m0) / m0
                  << "\n";
   check(finite, "reactor: the sources are finite");
-  check(balanced, "reactor: every call balances gas and soot mass", "#732");
+  check(balanced, "reactor: every call balances gas and soot mass");
   check((soot1 - soot0) * sc.SootDensity / m0 > 1.e-6, "reactor: soot forms");
   check(
-    std::abs(m1 - m0) <= 1.e-10 * m0, "reactor: gas + soot mass is conserved",
-    "#732");
+    std::abs(m1 - m0) <= 1.e-10 * m0, "reactor: gas + soot mass is conserved");
 
   // Realizable moments (mol of C)
   bool ok_moments = true;

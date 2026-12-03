@@ -37,8 +37,7 @@ testSource(const SootModel& soot, Checker& check)
       amrex::max(err_add, std::abs(s(i, j, k, c) - 2. * s1(i, j, k, c)));
     ref_add = amrex::max(ref_add, std::abs(s1(i, j, k, c)));
   });
-  check(
-    err_add <= tol * ref_add, "the source adds into its destination", "#732");
+  check(err_add <= tol * ref_add, "the source adds into its destination");
 
   // Finite; mass balance; species sum; soot forms in the fresh cells
   sourceOn(soot, f.q, f.mu, f.s, dt);
@@ -60,8 +59,7 @@ testSource(const SootModel& soot, Checker& check)
                  << "), max |sum S_k - S_rho| = " << err_spec << "\n";
   check(
     err_soot <= tol * ref_soot,
-    "conserve_mass: the gas density source balances the soot mass source",
-    "#732");
+    "conserve_mass: the gas density source balances the soot mass source");
   check(err_spec <= tol * ref_spec, "the species sources sum to S_rho");
   check(forms, "fresh states nucleate soot (S_fv > 0, S_N0 > 0)");
 
@@ -145,7 +143,7 @@ testSource(const SootModel& soot, Checker& check)
   }
   check(
     err_clip <= tol * ref_clip,
-    "the source is measured from the clipped incoming moments", "#732");
+    "the source is measured from the clipped incoming moments");
 
   // No source below soot.temp_cutoff
   q2(0, 0, 0, qTemp) = TEMP_CUTOFF - 10.;
