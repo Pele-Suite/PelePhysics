@@ -11,7 +11,7 @@ def test_identical():
 
 
 def test_last_digit_tolerated():
-    """A change of up to two units in the last digit of a %.8E literal is tolerated."""
+    """Up to two units in the last digit of a fitted transport coefficient pass."""
     old = "  COFD[6263] = 1.93525132E-06;\n"
     assert compare("m.H", old, old.replace("132E", "133E")) == []
     assert compare("m.H", old, old.replace("132E", "134E")) == []
@@ -22,8 +22,41 @@ def test_last_digit_tolerated():
 def test_last_digit_across_power_of_ten():
     """Literals on either side of a power of ten compare by value, not mantissa."""
     assert last_digit_units("9.99999999E-03", "1.00000000E-02") < 1
-    assert compare("m.H", "x = 9.99999999E-03;\n", "x = 1.00000000E-02;\n") == []
-    assert compare("m.H", "x = 9.99999970E-03;\n", "x = 1.00000000E-02;\n") != []
+    old = "  COFLAM[7] = 1.00000000E-02;\n"
+    assert compare("m.H", old, old.replace("1.00000000E-02", "9.99999999E-03")) == []
+    assert compare("m.H", old, old.replace("1.00000000E-02", "9.99999970E-03")) != []
+
+
+def test_only_fitted_coefficients_tolerated():
+    """Other %.8E lines (molecular weights, LJ parameters, ...) must match exactly.
+
+    transport.py also writes WT, EPS, SIG, DIP, POL and ZROT with %.8E, but these
+    copy input values, so a last-digit change there is a real change.
+    """
+    for array in ("WT", "EPS", "SIG", "DIP", "POL", "ZROT"):
+        old = f"  {array}[3] = 3.19980000E+01;\n"
+        assert compare("m.H", old, old.replace("3.19980000E", "3.19980001E")) != [], (
+            array
+        )
+    for array in ("COFETA", "COFLAM", "COFD", "COFTD"):
+        old = f"  {array}[3] = 3.19980000E+01;\n"
+        assert compare("m.H", old, old.replace("3.19980000E", "3.19980001E")) == [], (
+            array
+        )
+    # a %.8E literal anywhere else is not a fitted coefficient either
+    assert compare("m.H", "x = 1.00000000E+00;\n", "x = 1.00000001E+00;\n") != []
+    # the same tolerance does not apply across two different entries
+    assert (
+        compare("m.H", "  COFD[3] = 1.00000000E+00;\n", "  COFD[4] = 1.00000001E+00;\n")
+        != []
+    )
+
+
+def test_zero_only_matches_zero():
+    """An exact zero of a fitted coefficient (e.g. in COFTD) must stay zero."""
+    old = "  COFTD[0] = 0.00000000E+00;\n"
+    assert compare("m.H", old, "  COFTD[0] = 1.50000000E-08;\n") != []
+    assert compare("m.H", old, "  COFTD[0] = -0.00000000E+00;\n") == []
 
 
 def test_gas_constant_change_detected():
@@ -79,10 +112,27 @@ def test_line_count_change_reports_location():
     assert "+ x;" in problem
 
 
+def test_line_count_change_skips_tolerated_lines():
+    """The reported location is the real change, not an earlier tolerated flip."""
+    old = "  COFD[0] = 1.00000000E+00;\nb;\n"
+    new = "  COFD[0] = 1.00000001E+00;\nb;\nc;\n"
+    (problem,) = compare("m.H", old, new)
+    assert "first difference at line 3" in problem
+    assert "+ c;" in problem
+
+
 def test_line_endings_and_final_newline_detected():
     """CRLF line endings and a missing final newline are reported."""
     assert compare("m.H", "a;\nb;\n", "a;\r\nb;\r\n") != []
     assert compare("m.H", "a;\nb;\n", "a;\nb;") != []
+
+
+def test_report_shows_terminators():
+    """A missing final newline or CRLF is visible in the report."""
+    (problem,) = compare("m.H", "a;\nb;\n", "a;\nb;")
+    assert "- b;" in problem and "+ 'b;'" in problem
+    (problem,) = compare("m.H", "a;\n", "a;\r\n")
+    assert "+ 'a;\\r\\n'" in problem
 
 
 def test_qssa_yaml_header_ignored():
@@ -93,9 +143,21 @@ def test_qssa_yaml_header_ignored():
     assert compare("qssa.yaml", old, new.replace("x: 1", "x: 2")) != []
 
 
+def test_qssa_yaml_line_numbers():
+    """Reported line numbers count the ignored header lines."""
+    old = "cantera-version: 3.1.0\ngit-commit: x\ndate: d\nx: 1\ny: 2\n"
+    new = "cantera-version: 3.2.0\ngit-commit: y\ndate: e\nx: 1\ny: 3\n"
+    (problem,) = compare("qssa.yaml", old, new)
+    assert problem.startswith("qssa.yaml:5:")
+
+
 def git(repo, *args):
-    """Run git in a test repository."""
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    """Run git in a test repository, independent of the user's git configuration."""
+    config = [
+        "-c", "user.name=t", "-c", "user.email=t@t",
+        "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+    ]  # fmt: skip
+    subprocess.run(["git", *config, *args], cwd=repo, check=True, capture_output=True)
 
 
 def make_repo(tmp_path):
@@ -107,8 +169,8 @@ def make_repo(tmp_path):
     )
     (repo / "Mechanisms" / "m" / "mechanism.cpp").write_text("int x = 1;\n")
     git(repo, "init", "-q")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", ".")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "init")
     return repo
 
 

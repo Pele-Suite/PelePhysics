@@ -4,9 +4,11 @@ Run after regenerating mechanisms in a git checkout. Every file under the
 checked paths that differs from HEAD is reported, except for these tolerated
 differences in files that git reports as modified:
 
-- literals printed as ``%.8E`` (``d.ddddddddE+dd``, the fitted transport
-  coefficients) may differ by a few units in their last digit, because their
-  rounding (numpy/LAPACK) can depend on the CPU the generator runs on;
+- the fitted transport coefficients, lines ``COFETA[i] = ...;``,
+  ``COFLAM[i] = ...;``, ``COFD[i] = ...;`` and ``COFTD[i] = ...;`` printed as
+  ``%.8E``, may differ by a few units in their last digit, because their
+  rounding (numpy/LAPACK) can depend on the CPU the generator runs on; an
+  exact zero must stay zero;
 - the ``cantera-version``, ``git-commit`` and ``date`` header lines that
   Cantera writes into ``qssa.yaml`` are ignored.
 
@@ -23,8 +25,11 @@ import subprocess
 import sys
 from decimal import Decimal
 
-NUMBER = re.compile(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
-TRANSPORT_LITERAL = re.compile(r"[-+]?\d\.\d{8}E[-+]\d{2}")
+# Only the polynomial fits of transport.py depend on numpy/LAPACK rounding; the
+# other %.8E lines it writes (WT, EPS, SIG, DIP, POL, ZROT) copy input values
+FITTED_LINE = re.compile(
+    r"\s*(?:COFETA|COFLAM|COFD|COFTD)\[\d+\] = ([-+]?\d\.\d{8}E[-+]\d{2});\s*"
+)
 VOLATILE_YAML_KEYS = ("cantera-version:", "git-commit:", "date:")
 
 
@@ -46,13 +51,11 @@ def last_digit_units(a, b):
     return abs(Decimal(a) - Decimal(b)) / unit
 
 
-def literals_match(a, b, max_units):
-    """Compare two numeric literals: %.8E ones within max_units, others exactly."""
-    if a == b:
-        return True
-    if TRANSPORT_LITERAL.fullmatch(a) and TRANSPORT_LITERAL.fullmatch(b):
-        return last_digit_units(a, b) <= max_units
-    return False
+def fitted_values_match(a, b, max_units):
+    """Compare two fitted-coefficient literals within max_units; zero only matches zero."""
+    if Decimal(a) == 0 or Decimal(b) == 0:
+        return Decimal(a) == Decimal(b)
+    return last_digit_units(a, b) <= max_units
 
 
 def line_ending(line):
@@ -61,51 +64,71 @@ def line_ending(line):
 
 
 def lines_match(a, b, max_units):
-    """Compare two lines, terminators included, with the literal tolerance."""
+    """Compare two lines, terminators included, with the fitted-coefficient tolerance."""
     if a == b:
         return True
     if line_ending(a) != line_ending(b):
         return False
-    num_a, num_b = NUMBER.findall(a), NUMBER.findall(b)
-    return (
-        NUMBER.sub("#", a) == NUMBER.sub("#", b)
-        and len(num_a) == len(num_b)
-        and all(
-            literals_match(x, y, max_units) for x, y in zip(num_a, num_b, strict=True)
-        )
+    fit_a, fit_b = FITTED_LINE.fullmatch(a), FITTED_LINE.fullmatch(b)
+    if not (fit_a and fit_b):
+        return False
+    # Same array and index (the text around the value), values within tolerance
+    skeleton_a = a[: fit_a.start(1)] + a[fit_a.end(1) :]
+    skeleton_b = b[: fit_b.start(1)] + b[fit_b.end(1) :]
+    return skeleton_a == skeleton_b and fitted_values_match(
+        fit_a.group(1), fit_b.group(1), max_units
     )
 
 
 def show(line):
-    """Return a line for a report, with its terminator made visible."""
-    return repr(line) if line_ending(line) not in ("\n", "") else line.rstrip("\n")
+    """Return a line for a report; repr() unless it ends with a plain newline."""
+    return line.rstrip("\n") if line_ending(line) == "\n" else repr(line)
+
+
+def first_real_difference(old, new, max_units):
+    """Return (old index, new index) of the first change that is not tolerated.
+
+    Blocks that only replace lines one for one with tolerated differences are
+    skipped, so a line-count mismatch is reported where it really starts.
+    """
+    matcher = difflib.SequenceMatcher(
+        None, [x[1] for x in old], [x[1] for x in new], autojunk=False
+    )
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "replace" and i2 - i1 == j2 - j1:
+            for k in range(i2 - i1):
+                if not lines_match(old[i1 + k][1], new[j1 + k][1], max_units):
+                    return i1 + k, j1 + k
+            continue
+        return i1, j1
+    return None
 
 
 def compare(path, committed, regenerated, max_units=2):
-    """Return a list of the differences between two versions that are not tolerated."""
-    old = committed.splitlines(keepends=True)
-    new = regenerated.splitlines(keepends=True)
+    """Return a list of the differences between two versions that are not tolerated.
+
+    Line numbers in the report refer to the committed file.
+    """
+    old = list(enumerate(committed.splitlines(keepends=True), start=1))
+    new = list(enumerate(regenerated.splitlines(keepends=True), start=1))
     if path.endswith(".yaml"):
-        old = [x for x in old if not x.startswith(VOLATILE_YAML_KEYS)]
-        new = [x for x in new if not x.startswith(VOLATILE_YAML_KEYS)]
+        old = [x for x in old if not x[1].startswith(VOLATILE_YAML_KEYS)]
+        new = [x for x in new if not x[1].startswith(VOLATILE_YAML_KEYS)]
     if len(old) != len(new):
-        # Report where the files start to differ
-        matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
-        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-            if tag != "equal":
-                committed_lines = "".join(
-                    f"  - {show(x)}\n" for x in old[i1 : min(i2, i1 + 3)]
-                )
-                regenerated_lines = "".join(
-                    f"  + {show(x)}\n" for x in new[j1 : min(j2, j1 + 3)]
-                )
-                return [
-                    f"{path}: {len(old)} lines committed, {len(new)} regenerated;"
-                    f" first difference at line {i1 + 1}:\n"
-                    f"{committed_lines}{regenerated_lines}".rstrip("\n")
-                ]
+        found = first_real_difference(old, new, max_units)
+        i, j = found if found else (0, 0)
+        committed_lines = "".join(f"  - {show(x[1])}\n" for x in old[i : i + 3])
+        regenerated_lines = "".join(f"  + {show(x[1])}\n" for x in new[j : j + 3])
+        where = old[i][0] if i < len(old) else (old[-1][0] + 1 if old else 1)
+        return [
+            f"{path}: {len(old)} lines committed, {len(new)} regenerated;"
+            f" first difference at line {where}:\n"
+            f"{committed_lines}{regenerated_lines}".rstrip("\n")
+        ]
     problems = []
-    for lineno, (a, b) in enumerate(zip(old, new, strict=True), start=1):
+    for (lineno, a), (_, b) in zip(old, new, strict=True):
         if not lines_match(a, b, max_units):
             problems.append(f"{path}:{lineno}:\n  - {show(a)}\n  + {show(b)}")
     return problems
@@ -137,7 +160,8 @@ def main(argv=None):
         "--max-units",
         type=int,
         default=2,
-        help="units in the last digit a %%.8E literal may differ by (default: 2)",
+        help="units in the last digit a fitted transport coefficient may differ by"
+        " (default: 2)",
     )
     parser.add_argument(
         "--restore-tolerated",
