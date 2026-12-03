@@ -10,7 +10,7 @@
 //    source.
 // 3. Gas varying across the boundaries of a periodic domain: the source
 //    integrates to zero (no energy leaves; needs 1/kappa filled across the
-//    periodic boundary, #731), and 4 sigma T^4 bounds G between its extremes.
+//    periodic boundary), and 4 sigma T^4 bounds G between its extremes.
 // 4. Uniform gas between cold black walls (Robin BCs, the Marshak condition):
 //    the 1D P1 solution G = Eb (1 - C cosh(sqrt(3) kappa x)), with
 //    1/C = cosh(a) + 2/sqrt(3) sinh(a), a = sqrt(3) kappa L, for optically
@@ -22,8 +22,7 @@
 // 6. Two AMR levels, the fine one at a wall: the composite solve matches the
 //    slab solution on both levels.
 // 7. Tiling: updateSpecProp and calcRadSource over small tiles give the
-//    untiled G and source, for gas varying across boxes and walls (#731).
-// Checks tagged #731 are expected failures until that PR's fixes land.
+//    untiled G and source, for gas varying across boxes and walls.
 
 #include <AMReX.H>
 #include <AMReX_Math.H>
@@ -313,10 +312,8 @@ check_nonuniform_periodic()
     "4 sigma T^4 at the coldest and hottest points bounds G");
   Real const imb = std::abs(r.src[0].sum(0)) / r.src[0].norm1();
   check(
-    imb < 1e-8,
-    "the source integrates to zero (" + num(imb) +
-      " of its integrated magnitude)",
-    "#731");
+    imb < 1e-8, "the source integrates to zero (" + num(imb) +
+                  " of its integrated magnitude)");
   check(
     r.src[0].min(0) < 0.0 && r.src[0].max(0) > 0.0,
     "the hot gas cools and the cold gas heats");
@@ -462,11 +459,9 @@ check_tiling()
   Real const dG = r1.G[0].norm0() / r0.G[0].norm0();
   Real const ds = r1.src[0].norm0() / r0.src[0].norm0();
   check(
-    dG < 1e-12 && ds < 1e-12,
-    "8x8 tiles give the untiled G and source "
-    "(relative differences " +
-      num(dG) + ", " + num(ds) + ")",
-    "#731");
+    dG < 1e-12 && ds < 1e-12, "8x8 tiles give the untiled G and source "
+                              "(relative differences " +
+                                num(dG) + ", " + num(ds) + ")");
 }
 
 int

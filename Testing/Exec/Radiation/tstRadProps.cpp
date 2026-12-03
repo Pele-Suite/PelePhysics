@@ -7,7 +7,7 @@
 // 3. interpT/interpk: the table values at the nodes, values between the
 //    neighbours elsewhere, continuity at the nodes, and clamping outside
 //    [300 K, 2800 K], including T = 2800 K exactly, and a NaN T gives a NaN
-//    kp (both #731: checks tagged #731 are expected failures until it lands).
+//    kp.
 // 4. getRadPropGas: kappa = P/1e5 * sum_i X_i kp_i(T) in cm^-1, with X_i the
 //    mole fractions, so it is linear in each species' X and in P, the species
 //    contributions add up, and with no radiating species it is the 0.001
@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -227,17 +228,14 @@ check_interp(PeleRad::PlanckMean const& pm)
   for (auto const& [name, tab] : tables(pm)) {
     exact = exact && PeleRad::RadProp::interpk(iL, w, *tab) == (*tab)[nT - 1];
   }
-  check(exact, "T = 2800 K gives the last table entry", "#731");
+  check(exact, "T = 2800 K gives the last table entry");
 
-  // Before #731, interpT(NaN) converts NaN to int, which is undefined: the
-  // result depends on the platform (e.g. 0 on aarch64, so the check would
-  // pass), and a DEBUG build aborts on interpT's assert. Run it with #731:
-  //   iL = -1;
-  //   PeleRad::RadProp::interpT(std::numeric_limits<Real>::quiet_NaN(), iL, w);
-  //   check(iL >= 0 && iL <= nT - 2 &&
-  //         std::isnan(PeleRad::RadProp::interpk(iL, w, pm.kph2o())),
-  //         "a NaN temperature gives a NaN kp");
-  check.skip("a NaN temperature gives a NaN kp", "#731");
+  iL = -1;
+  PeleRad::RadProp::interpT(std::numeric_limits<Real>::quiet_NaN(), iL, w);
+  check(
+    iL >= 0 && iL <= nT - 2 &&
+      std::isnan(PeleRad::RadProp::interpk(iL, w, pm.kph2o())),
+    "a NaN temperature gives a NaN kp");
 }
 
 void

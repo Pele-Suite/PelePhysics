@@ -1,5 +1,5 @@
 # PeleRad::Radiation (PeleLMRad.H) settings, as PeleLMeX's pelerad.*.
-# Every MLMGParam key is given: before #731 the others are uninitialised.
+# Every MLMGParam key is given.
 # lo_bc and hi_bc are set by the test from each mesh: periodic, or cold
 # black walls (Robin) in x.
 # bottom_reltol: the optically thin slab is nearly a pure diffusion
