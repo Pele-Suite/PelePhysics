@@ -390,7 +390,8 @@ SprayParticleContainer::updateParticles(
             }
             IntVect cur_indx = ijkc;
             Real cvol = inv_vol;
-            if (p.id() > 0 && do_breakup) {
+            // Wall films do not break up
+            if (p.id() > 0 && do_breakup && !is_film) {
               // Update breakup variables and determine if breakup occurs
               if (fdat->do_breakup == 1) {
                 Utan_total += updateBreakupTAB(
