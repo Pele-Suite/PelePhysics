@@ -682,12 +682,16 @@ def run_with_hash_seed(script, mech_name, inputs, out_dir, seed):
     out_dir.mkdir()
     for name in inputs:
         (out_dir / name).write_bytes((mechanism_path(mech_name) / name).read_bytes())
-    subprocess.run(
+    result = subprocess.run(
         [sys.executable, "-c", script, str(out_dir)],
         env=dict(os.environ, PYTHONHASHSEED=str(seed)),
-        check=True,
         capture_output=True,
+        text=True,
     )
+    if result.returncode != 0:
+        pytest.fail(
+            f"generating {mech_name} with PYTHONHASHSEED={seed} failed:\n{result.stderr}"
+        )
     outputs = ["mechanism.H", "mechanism.cpp"] + (
         ["qssa.yaml"] if "skeletal.yaml" in inputs else []
     )
