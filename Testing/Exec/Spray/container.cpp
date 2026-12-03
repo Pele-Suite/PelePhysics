@@ -345,6 +345,55 @@ testDeposition(Checker& check, Env& env)
 void
 testLayout(Checker& check, Env& env)
 {
+  amrex::Print() << "\nContainer 2b. Derived masses of liquid above its "
+                    "boiling temperature\n";
+  {
+    // At 400 K, above the boiling temperature at 1 atm: the particle updates
+    // take the liquid density at the boiling temperature
+    MeshSpec spec;
+    Mesh mb = makeMesh(spec, Gas());
+    const Real dx = spec.dx();
+    const Real T = 400.;
+    const PType d = makeDrop(
+      RealVect(AMREX_D_DECL(spec.plo[0] + 0.5, spec.plo[1] + 0.5, 0.)),
+      RealVect::TheZeroVector(), T, 5.e-3, 10.);
+    PType f = makeDrop(
+      RealVect(AMREX_D_DECL(spec.plo[0] + 0.3, spec.plo[1] + 0.2 * dx, 0.)),
+      RealVect::TheZeroVector(), T, 0.05, 1.);
+    f.rdata(SC::pstateFilmHght) = 1.e-3;
+    addParticles(mb, {d, f});
+    const int nvar = SprayParticleContainer::NumDeriveVars();
+    amrex::MultiFab dv(
+      mb.amr->boxArray(0), mb.amr->DistributionMap(0), nvar, 0);
+    dv.setVal(0.);
+    mb.pc->computeDerivedVars(dv, 0, 0, &mb.state[0]);
+    const Real rho_b = liqRho(env.base, T, env.cBoilT);
+    const Real drop_mass = d.rdata(SC::pstateNumDens) * rho_b *
+                           amrex::Math::pi<amrex::Real>() / 6. *
+                           std::pow(d.rdata(SC::pstateDia), 3);
+    // computeDerivedVars' film volume
+    const Real r = 0.5 * f.rdata(SC::pstateDia);
+    const Real h = f.rdata(SC::pstateFilmHght);
+    const Real film_mass =
+      rho_b * amrex::Math::pi<amrex::Real>() / 6. * h * (3. * r * r + h * h);
+    const Real s_m = dv.sum(deriveIndex("spray_mass"));
+    const Real s_f = dv.sum(deriveIndex("wall_film_mass"));
+    dv.setVal(0.);
+    mb.pc->computeDerivedVars(dv, 0, 0);
+    const Real s_m0 = dv.sum(deriveIndex("spray_mass"));
+    amrex::Print() << "spray_mass " << s_m << " (" << drop_mass
+                   << " at the boiling temperature, " << s_m0
+                   << " without the gas state), wall_film_mass " << s_f << " ("
+                   << film_mass << ")\n";
+    check(
+      relErr(s_m, drop_mass) <= env.tol && relErr(s_f, film_mass) <= env.tol,
+      "with the gas state, the derived masses use the liquid density at the "
+      "boiling temperature, as the particle updates do");
+    check(
+      relErr(s_m0, drop_mass) > 1.e-3,
+      "without it they use the particle temperature as it is");
+  }
+
   amrex::Print() << "\nContainer 3. Subcycled step across boxes and the "
                     "periodic side\n";
   const Real tol = env.tol;
