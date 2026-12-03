@@ -74,11 +74,11 @@ testDerive(const SootModel& soot, Checker& check)
   check(
     relErr(l(0, 0, 0, 0), NL) <= tol && relErr(l(0, 0, 0, 1), VL) <= tol &&
       relErr(l(0, 0, 0, 2), SL) <= tol,
-    "large-particle derive of the bimodal state: N_L, mean V and S", "#732");
+    "large-particle derive of the bimodal state: N_L, mean V and S");
   check(
     relErr(l(1, 0, 0, 0), N_L) <= tol && relErr(l(1, 0, 0, 1), V_L) <= tol &&
       relErr(l(1, 0, 0, 2), S_L) <= tol,
-    "large-particle derive subtracts the nuclei", "#732");
+    "large-particle derive subtracts the nuclei");
   check(
     relErr(l(2, 0, 0, 0), 0.5) <= 1.e-6 && l(2, 0, 0, 1) == 0. &&
       l(2, 0, 0, 2) == 0.,

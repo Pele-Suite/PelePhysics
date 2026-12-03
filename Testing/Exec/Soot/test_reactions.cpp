@@ -182,7 +182,9 @@ testReactions(const SootModel& soot, Checker& check)
     amrex::Real k_o2 = 0.;
     amrex::Real om[NG] = {0.};
     auto xin = xi;
-    sr_d->chemicalSrc(T, surf, xin.data(), m.data(), k_sg, k_ox, k_o2, om);
+    sr_d->chemicalSrc(
+      T, surf, xin.data(), m.data(), k_sg, k_ox, k_o2, om,
+      sd_d->surfaceActive(m.data()));
     r[kSG] = k_sg;
     r[kOx] = k_ox;
     r[kO2] = k_o2;
@@ -274,7 +276,7 @@ testReactions(const SootModel& soot, Checker& check)
     "the dimer concentration solves the dimer balance");
   check(
     r[dimerCond] > 0. && std::abs(r[dimerResidualCond]) <= 1.e-10,
-    "the dimer balance where condensation dominates", "#732");
+    "the dimer balance where condensation dominates");
   check(
     relErr(r[nuclN0], r[nuclN0Expect]) <= tol && r[nuclShape] <= tol &&
       relErr(r[nuclScale], 4.) <= tol,
@@ -308,7 +310,7 @@ testReactions(const SootModel& soot, Checker& check)
     "fragmentation conserves volume and adds particles");
   check(
     relErr(r[noSurfPAH], -2. * r[dimerRate]) <= tol && r[noSurfOther] == 0.,
-    "nuclei only: only the dimerization consumes gas", "#732");
+    "nuclei only: only the dimerization consumes gas");
   check(r[piecesErr] <= tol, "computeSrcTerms is the sum of the source pieces");
   check(
     std::abs(r[carbonSoot] - r[carbonGas]) <= tol * r[carbonScale],
