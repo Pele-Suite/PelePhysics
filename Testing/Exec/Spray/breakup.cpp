@@ -166,6 +166,48 @@ testBreakupSplash(Checker& check, Env& env)
       (model == 2) ? "#735" : "");
   }
 
+  // A wall film under fast gas, with each breakup model on: breakup is for
+  // droplets, so the film keeps its diameter and number density
+  for (const int model : {1, 2}) {
+    const std::string name = (model == 1) ? "TAB" : "KH-RT";
+    amrex::Print() << "\nBreakup " << model + 2 << ". " << name
+                   << " on, a wall film under fast gas\n";
+    SprayData sf = sd;
+    sf.do_breakup = model;
+    sf.wall_T = 300.;
+    const ScopedSprayData scoped(env, sf);
+    MeshSpec spec;
+    Gas gas;
+    gas.vel[0] = rel_u;
+    Mesh m = makeMesh(spec, gas);
+    const Real dx = spec.dx();
+    const RealVect x(
+      AMREX_D_DECL(spec.plo[0] + 0.5, spec.plo[1] + 0.2 * dx, 0.));
+    PType f = makeDrop(x, RealVect::TheZeroVector(), 300., 0.1, 1.);
+    f.rdata(SC::pstateFilmHght) = 1.e-3;
+    addParticles(m, {f});
+    const Real dt = 0.4 * dx / rel_u;
+    for (int n = 0; n < 20; ++n) {
+      sprayStep(m, env, dt, true);
+      m.pc->Redistribute();
+    }
+    const auto parts = collect(m);
+    bool kept = parts.size() == 1;
+    for (const auto& kv : parts) {
+      const PType& p = kv.second;
+      amrex::Print() << "film diameter " << f.rdata(SC::pstateDia) << " -> "
+                     << p.rdata(SC::pstateDia) << ", number density "
+                     << f.rdata(SC::pstateNumDens) << " -> "
+                     << p.rdata(SC::pstateNumDens) << "\n";
+      kept = kept && p.rdata(SC::pstateFilmHght) > 0. &&
+             p.rdata(SC::pstateDia) == f.rdata(SC::pstateDia) &&
+             p.rdata(SC::pstateNumDens) == f.rdata(SC::pstateNumDens);
+    }
+    check(
+      kept, "a wall film does not break up: one film, with its diameter and "
+            "number density");
+  }
+
   const RealVect slow(AMREX_D_DECL(30., -100., 0.));
   const RealVect fast(AMREX_D_DECL(900., -3000., 0.));
   amrex::Print() << "\nSplash 1. Slow droplet on a cool wall: deposits\n";
