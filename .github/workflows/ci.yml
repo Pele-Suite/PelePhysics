@@ -328,13 +328,131 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
+  # Soot, spray and radiation need an AMReX library with particles and linear
+  # solvers, which the other unit tests do not, so they have their own.
+  Soot-Spray-Radiation:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        comp: [gnu, llvm, cuda, hip, sycl]
+        include:
+          # As in Transport-EOS-Reactions: the host builds are run, with
+          # strict warnings counted, and the GPU backends are only compiled.
+          - comp: gnu
+            host: true
+            amrex_build_args: 'COMP=gnu'
+            amrex_build_flags: '--comp=gnu'
+          - comp: llvm
+            host: true
+            amrex_build_args: 'COMP=llvm'
+            amrex_build_flags: '--comp=llvm'
+          - comp: cuda
+            amrex_build_args: 'COMP=gnu USE_CUDA=TRUE'
+            amrex_build_flags: '--comp=gnu --with-cuda=yes'
+            dependency_cmds: '.github/workflows/dependencies/dependencies_cuda.sh'
+          - comp: hip
+            amrex_build_args: 'USE_HIP=TRUE AMD_ARCH=gfx90a LIBRARY_LOCATIONS=/opt/rocm/lib'
+            amrex_build_flags: '--with-hip=yes'
+            dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
+          - comp: sycl
+            # One device image per link, as in Transport-EOS-Reactions.
+            amrex_build_args: 'USE_SYCL=TRUE SYCL_SPLIT_KERNEL=FALSE SYCL_PARALLEL_LINK_JOBS=4'
+            amrex_build_flags: '--with-sycl=yes'
+            dependency_cmds: '.github/workflows/dependencies/dependencies_dpcpp.sh'
+            ccache_depend: true
+    env:
+      PELE_PHYSICS_HOME: ${{github.workspace}}
+      MAKE_ARGS: TINY_PROFILE=TRUE USE_CCACHE=TRUE USE_AMREX_LIB=TRUE ${{matrix.amrex_build_args}}
+      EXE: ./Pele2d.${{matrix.comp}}.TPROF.ex
+      HOST_BUILD: ${{matrix.host == true}}
+      # The GPU backends are only compiled, so one soot variant (6 moments)
+      # is enough there
+      SOOT_MOMENTS: ${{matrix.host && '3 6' || '6'}}
+      # Likewise for radiation: RadProps and POneSingleAF add no headers to
+      # the other tests' coverage, so the GPU backends skip them
+      RAD_TESTS: ${{matrix.host && 'RadProps RadCoupling POneSingle POneSingleAF POneMultiAF' || 'RadCoupling POneSingle POneMultiAF'}}
+      # Strict warnings for the host builds, as in Transport-EOS-Reactions.
+      XTRA_CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
+      BUILD_LOG: ${{github.workspace}}/build-output.txt
+    steps:
+      - name: Clone PelePhysics
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Set Up Ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}
+          depend: ${{matrix.ccache_depend == true}}
+      - name: Compiler Dependencies
+        if: matrix.dependency_cmds
+        run: ${{matrix.dependency_cmds}}
+      - name: SUNDIALS and AMReX
+        working-directory: Testing/Exec/Soot
+        run: |
+          # Not logged for Warnings Report, as in Transport-EOS-Reactions.
+          make TPL ${{matrix.amrex_build_args}}
+          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
+          ./configure --dim=2 --with-mpi=no --enable-particle=yes --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./ --enable-tiny-profile=yes ${{matrix.amrex_build_flags}}
+          make -j $(nproc) ${{matrix.amrex_build_args}} USE_CCACHE=TRUE USE_SUNDIALS=TRUE SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
+          make install
+      - name: Test Soot
+        working-directory: Testing/Exec/Soot
+        run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
+          for NMOM in ${SOOT_MOMENTS}; do
+            printf "\n-------- ${NMOM} moments --------\n"
+            make -j $(nproc) NUM_SOOT_MOMENTS=${NMOM} ${MAKE_ARGS}
+            if [ ${HOST_BUILD} = true ]; then ${EXE} inputs; fi
+            make realclean
+          done
+      - name: Test Spray
+        working-directory: Testing/Exec/Spray
+        run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
+          make -j $(nproc) ${MAKE_ARGS}
+          if [ ${HOST_BUILD} = true ]; then ${EXE} inputs; fi
+          make realclean
+      - name: Test Radiation
+        working-directory: Testing/Exec/Radiation
+        run: |
+          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
+          # The EB tests and POneMulti are 3D only
+          for TEST in ${RAD_TESTS}; do
+            printf "\n-------- ${TEST} --------\n"
+            # The AMReX library above is built with SUNDIALS
+            make -j $(nproc) TEST=${TEST} USE_SUNDIALS=TRUE ${MAKE_ARGS}
+            if [ ${HOST_BUILD} = true ]; then
+              # Each test has its own executable, tst<TEST>2d.<...>.ex
+              RAD_EXE=${EXE/Pele/tst${TEST}}
+              ${RAD_EXE} inputs/inputs.tst${TEST}
+              if [ ${TEST} = POneMultiAF ]; then
+                ${RAD_EXE} inputs/inputs.tst${TEST}LevbyLev
+              fi
+            fi
+          done
+          make realclean
+      - name: Ccache Report
+        if: always()
+        run: |
+          ccache -s
+          du -hs ${HOME}/.cache/ccache
+      - name: Save Ccache
+        uses: ./.github/actions/save-ccache
+      - name: Warnings Report
+        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
+        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
+
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry
   # checks never report and a PR requiring them waits forever; skipped jobs
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, CEPTR, Transport-EOS-Reactions]
+    needs: [Detect-Changes, Formatting, Codespell, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
     if: always()
     runs-on: ubuntu-latest
     steps:

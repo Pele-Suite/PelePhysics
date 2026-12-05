@@ -106,8 +106,15 @@ public:
     const int level, const bool is_checkpoint, const std::string& dir);
 
   /// \brief Derive grid variables related to sprays
+  /// \param state Optional gas state on the same grids. With it, the liquid
+  /// density uses the temperature limited at the boiling temperature at the
+  /// cell's gas pressure, as the particle updates do; without it, the
+  /// particle's temperature as it is.
   void computeDerivedVars(
-    amrex::MultiFab& mf_var, const int level, const int start_indx);
+    amrex::MultiFab& mf_var,
+    const int level,
+    const int start_indx,
+    const amrex::MultiFab* state = nullptr);
 
   /// \brief Compute a maximum time step based on the particle velocities and a
   /// particle CFL number
