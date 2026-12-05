@@ -1,9 +1,9 @@
 name: Run clang-tidy
 description: >-
   Checks the Pele translation units of a configured build that are not in
-  the fetched databases (see setup-clang-tidy), and fails on any finding. On
-  success, uploads this run's database for later runs; on failure, lists the
-  findings (annotated).
+  the fetched databases (see setup-clang-tidy), and fails on any finding.
+  Uploads this run's database (the units that passed, findings or not) for
+  later runs, and on failure lists the findings (annotated).
 inputs:
   build-dir:
     description: >-
@@ -27,8 +27,9 @@ runs:
       if: failure()
       shell: bash
       run: ${GITHUB_ACTION_PATH}/../../scripts/count_warnings.sh "${PELE_CLANG_TIDY_DB}/clang-tidy-report.txt"
+    # Also after findings: the database holds only the units that passed.
     - name: Save the database
-      if: success()
+      if: success() || failure()
       uses: actions/upload-artifact@v7
       with:
         name: ${{ env.PELE_CLANG_TIDY_ARTIFACT }}

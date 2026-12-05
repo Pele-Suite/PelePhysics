@@ -156,12 +156,23 @@ def cmd_run(opts):
     # decides what to check.
     pele_dirs = re.compile(PELE_DIRS)
     not_pele = re.compile(NOT_PELE)
+    #
+    # A code's Source files are compiled once per executable (27 times for
+    # PeleC's Advance.cpp), mostly with the same macros and a different
+    # mechanism's headers. Check each source once per set of macros (the
+    # EOS, transport, soot, spray... choices), not per mechanism: 2-3 times
+    # fewer units, missing only code that a mechanism's own macros switch.
     compilations = []
+    seen = set()
     for e in entries:
         src = os.path.realpath(os.path.join(e["directory"], e["file"]))
         if not pele_dirs.search(src) or not_pele.search(src):
             continue
         tokens = e.get("arguments") or shlex.split(e["command"])
+        key = (src, frozenset(t for t in tokens if t.startswith("-D")))
+        if key in seen:
+            continue
+        seen.add(key)
         while tokens and os.path.basename(tokens[0]).startswith("ccache"):
             tokens = tokens[1:]  # a compiler launcher
         parsed = mmclt.split_command(tokens)
@@ -175,6 +186,8 @@ def cmd_run(opts):
     mmclt.read_compilations = lambda logfile, identifier: (compilations, 0, len(compilations))
 
     makefile = os.path.join(db, "clang-tidy.mak")
+    db_out = os.path.join(db, "out", artifact + ".txt")
+    db_dir = os.path.join(db, "hashes")
     db_in = [os.path.join(root, f)
              for root, _, files in os.walk(os.path.join(db, "in"))
              for f in files if f.endswith(".txt")]
@@ -183,8 +196,8 @@ def cmd_run(opts):
         f"--input={commands}",
         "--ccache=",  # no ccache statistics to check
         f"--output={makefile}",
-        f"--db-out={os.path.join(db, 'out', artifact + '.txt')}",
-        f"--db-dir={os.path.join(db, 'hashes')}",
+        f"--db-out={db_out}",
+        f"--db-dir={db_dir}",
         f"--clang-tidy={clang_tidy}",
         f"--clang-tidy-args={shlex.join(ci_args())}",
     ]
@@ -195,7 +208,17 @@ def cmd_run(opts):
     sys.argv = argv
     mmclt.mmclt(argv)
     # -k: report every failing unit, not just the first
-    return subprocess.run(["make", "-k", f"-j{os.cpu_count()}", "-f", makefile]).returncode
+    rc = subprocess.run(["make", "-k", f"-j{os.cpu_count()}", "-f", makefile]).returncode
+    if rc:
+        # mmclt lists the database only when every unit passes. The units
+        # that passed are in db_dir all the same (a unit's hash is written
+        # only after clang-tidy passes it, and the known ones up front):
+        # keep them, so that a run with findings does not leave the next run
+        # to check every unit again.
+        with open(db_out, "w") as f:
+            f.writelines(h + "\n" for h in sorted(os.listdir(db_dir)))
+        print(f"pele_clang_tidy: findings; {len(os.listdir(db_dir))} units that passed kept in {db_out}")
+    return rc
 
 
 def main():
