@@ -10,16 +10,18 @@ it builds with.
       Pele header filter. CMake builds use them (PeleClangTidy.cmake).
 
   pele_clang_tidy.py setup --clang-tidy EXE --name NAME
-  pele_clang_tidy.py run
-      CI, as AMReX's own clang-tidy jobs (Tools/C_scripts/mmclt.py): build
-      with ccache after `setup`, then `run` checks only the translation units
-      that missed the cache and are not in a database of units that already
-      passed. See .github/actions/setup-clang-tidy and run-clang-tidy.
+  pele_clang_tidy.py run --build-dir DIR
+      CI, with AMReX's database of units that passed (Tools/C_scripts/mmclt.py):
+      after `setup`, configure (no build) with build.cmake, which exports the
+      compile commands; `run` hashes every Pele translation unit in them as
+      clang sees it and checks only those whose hash is not in the database.
+      See .github/actions/setup-clang-tidy and run-clang-tidy.
 """
 
 import argparse
 import contextlib
 import importlib.util
+import json
 import os
 import re
 import shlex
@@ -30,7 +32,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 AMREX = os.path.join(HERE, "..", "..", "Submodules", "amrex")
 CONFIG = os.path.join(AMREX, ".clang-tidy")
 CHECKS = os.path.join(HERE, "pele-checks.txt")
-LOG = "ccache.log.txt"  # in the database directory
 
 
 def pele_roots():
@@ -101,30 +102,20 @@ def cmd_setup(opts):
     db = os.path.join(temp, "clang-tidy-db")
     os.makedirs(db, exist_ok=True)
     try:
-        version = subprocess.run([opts.clang_tidy, "--version"], check=True,
-                                 capture_output=True, text=True).stdout
+        subprocess.run([opts.clang_tidy, "--version"], check=True, capture_output=True)
     except (OSError, subprocess.CalledProcessError) as e:
         sys.exit(f"pele_clang_tidy: cannot run {opts.clang_tidy}: {e}")
-    # A ccache hit counts as passed, so whatever decides clang-tidy's result
-    # must be in the ccache key: the version, the arguments and the files
-    # they name. mmclt hashes the same into each database entry.
-    # The comments too (CCACHE_COMMENTS), as mmclt's hash: ccache drops them
-    # from the preprocessed source, so a NOLINT edit would hit the cache.
-    key = os.path.join(db, "key.txt")
-    with open(key, "w") as f:
-        f.write(version + "\n".join(ci_args()) + "\n")
-        for name in (CONFIG, CHECKS):
-            with open(name) as g:
-                f.write(g.read())
-    extra = os.environ.get("CCACHE_EXTRAFILES")
     # Artifact names cannot hold every character of a workflow's name.
     artifact = re.sub(r"[^A-Za-z0-9._-]+", "-", "clang-tidy-db-{}-{}-{}".format(
         os.environ.get("GITHUB_WORKFLOW", "local"),
         os.environ.get("GITHUB_JOB", "local"), opts.name))
     github_env(
-        CCACHE_COMMENTS="true",
-        CCACHE_EXTRAFILES=f"{extra}:{key}" if extra else key,
-        CCACHE_LOGFILE=os.path.join(db, LOG),
+        # SUNDIALS writes its configure time into sundials_config.h
+        # (SUN_JOB_ID, SUN_JOB_START_TIME) unless these are set, which would
+        # change every unit's hash on every run. Non-zero: SUNDIALS tests
+        # them with if($ENV{...}), and 0 is false.
+        CI_JOB_ID="1",
+        CI_JOB_STARTED_AT="1",
         PELE_CLANG_TIDY=opts.clang_tidy,
         PELE_CLANG_TIDY_DB=db,
         PELE_CLANG_TIDY_ARTIFACT=artifact,
@@ -150,28 +141,38 @@ def cmd_run(opts):
     except KeyError as e:
         sys.exit(f"pele_clang_tidy: {e.args[0]} is not set: run setup first")
     mmclt = load_mmclt()
+    commands = os.path.join(opts.build_dir, "compile_commands.json")
+    try:
+        with open(commands) as f:
+            entries = json.load(f)
+    except (OSError, ValueError) as e:
+        sys.exit(f"pele_clang_tidy: cannot read {commands} (configure with build.cmake, "
+                 f"which exports it): {e}")
 
-    # mmclt picks the compilations by a substring of the whole command line,
-    # include paths and all, which would also pick AMReX's SUNDIALS bindings
-    # (compiled into the PelePhysics library, with its include paths). Pick
-    # them by the source's own path instead; the hit and miss counts, which
-    # mmclt checks against ccache's statistics, stay those of the whole log.
-    # Until mmclt can filter by source path itself: fail on a change of
-    # read_compilations' form rather than check the wrong units.
-    read_compilations = mmclt.read_compilations
+    # The Pele translation units of the build, by the source's own path (not
+    # its include paths, which AMReX's SUNDIALS bindings, compiled into the
+    # PelePhysics library, share), as mmclt's (cwd, compiler, arguments,
+    # source, miss) compilations, every one a miss: the database alone
+    # decides what to check.
     pele_dirs = re.compile(PELE_DIRS)
     not_pele = re.compile(NOT_PELE)
-
-    def pele_compilations(logfile, identifier):
-        compilations, nhits, nmisses = read_compilations(logfile, identifier)
-        if any(len(c) != 5 for c in compilations):
-            sys.exit("pele_clang_tidy: mmclt.read_compilations has changed")
-        pele = [c for c in compilations  # (cwd, compiler, args, source, miss)
-                if pele_dirs.search(src := os.path.realpath(os.path.join(c[0] or ".", c[3])))
-                and not not_pele.search(src)]
-        return pele, nhits, nmisses
-
-    mmclt.read_compilations = pele_compilations
+    compilations = []
+    for e in entries:
+        src = os.path.realpath(os.path.join(e["directory"], e["file"]))
+        if not pele_dirs.search(src) or not_pele.search(src):
+            continue
+        tokens = e.get("arguments") or shlex.split(e["command"])
+        while tokens and os.path.basename(tokens[0]).startswith("ccache"):
+            tokens = tokens[1:]  # a compiler launcher
+        parsed = mmclt.split_command(tokens)
+        if parsed is None or len(parsed) != 3:
+            sys.exit(f"pele_clang_tidy: cannot parse the compile command of {e['file']}")
+        compilations.append((e["directory"], *parsed, True))
+    if not compilations:
+        sys.exit(f"pele_clang_tidy: no Pele translation units in {commands}")
+    # mmclt reads its compilations from a ccache log; hand it these instead.
+    # Until mmclt can read a compile_commands.json itself.
+    mmclt.read_compilations = lambda logfile, identifier: (compilations, 0, len(compilations))
 
     makefile = os.path.join(db, "clang-tidy.mak")
     db_in = [os.path.join(root, f)
@@ -179,8 +180,8 @@ def cmd_run(opts):
              for f in files if f.endswith(".txt")]
     argv = [
         "mmclt.py",
-        "--identifier=",  # every compilation; pele_compilations selects
-        f"--input={os.path.join(db, LOG)}",
+        f"--input={commands}",
+        "--ccache=",  # no ccache statistics to check
         f"--output={makefile}",
         f"--db-out={os.path.join(db, 'out', artifact + '.txt')}",
         f"--db-dir={os.path.join(db, 'hashes')}",
@@ -203,12 +204,14 @@ def main():
     p = sub.add_parser("args", help="print the clang-tidy arguments")
     p.add_argument("--format", choices=("shell", "cmake"), default="shell")
     p.set_defaults(func=cmd_args)
-    p = sub.add_parser("setup", help="CI: set up ccache and the database names")
+    p = sub.add_parser("setup", help="CI: set up the database names")
     p.add_argument("--clang-tidy", required=True, help="clang-tidy executable")
     p.add_argument("--name", required=True,
                    help="this job's database name, unique among the job's matrix entries")
     p.set_defaults(func=cmd_setup)
-    p = sub.add_parser("run", help="CI: check the ccache misses not in the databases")
+    p = sub.add_parser("run", help="CI: check the units not in the databases")
+    p.add_argument("--build-dir", required=True,
+                   help="the configured build (with build.cmake), for its compile_commands.json")
     p.add_argument("--clang", help="clang++ for hashing (default: that of the clang-tidy version)")
     p.set_defaults(func=cmd_run)
     opts = parser.parse_args()

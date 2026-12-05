@@ -1,15 +1,15 @@
 name: Set up clang-tidy
 description: >-
   Installs clang-tidy and sets up the job for run-clang-tidy, which checks
-  the translation units that missed the ccache, except those in a database
-  of units that passed (development's last run and this PR's last run), as
-  AMReX's clang-tidy jobs. The checks are AMReX's plus PelePhysics'
-  Support/clang-tidy/pele-checks.txt. Use after setup-ccache and before the
-  build (CMake with -C <pelephysics-dir>/Support/clang-tidy/build.cmake):
-  this sets CCACHE_LOGFILE and puts the checks in the ccache key, so a cache
-  hit means that the unit passed. The job needs the actions: read permission
-  for the databases. Shared by PelePhysics, PeleC and PeleLMeX (through their
-  PelePhysics submodule).
+  the Pele translation units of a configured build, except those in a
+  database of units that passed (development's last run and this PR's last
+  run), with AMReX's database script (Tools/C_scripts/mmclt.py). The checks
+  are AMReX's plus PelePhysics' Support/clang-tidy/pele-checks.txt. Use
+  before configuring (CMake with -C
+  <pelephysics-dir>/Support/clang-tidy/build.cmake; nothing is built): this
+  pins SUNDIALS' configure time, which is in every unit's hash. The job
+  needs the actions: read permission for the databases. Shared by
+  PelePhysics, PeleC and PeleLMeX (through their PelePhysics submodule).
 inputs:
   name:
     description: >-

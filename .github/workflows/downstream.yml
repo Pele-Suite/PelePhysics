@@ -7,8 +7,9 @@ on:
    pull_request:
      branches: [development]
    # PeleC and PeleLMeX change without a PelePhysics push: rebuild against
-   # their development twice a week, so the clang-tidy caches that this
-   # run saves stay close to what PRs build (and catch their breakages).
+   # their development twice a week, so the ccaches and clang-tidy databases
+   # that this run saves stay close to what PRs build (and catch their
+   # breakages).
    schedule:
      - cron: '0 3 * * 1,4'
 
@@ -81,9 +82,8 @@ jobs:
           echo "PelePhysics submodule now at $(git rev-parse --short HEAD)"
       # Saved from development only. This PR's actions; AMReX's ccache
       # script from the code's submodules (the PelePhysics checkout has
-      # none). Reused (*setup_ccache) by clang-tidy.
-      - &setup_ccache
-        name: Set Up Ccache
+      # none).
+      - name: Set Up Ccache
         uses: ./pelephysics-pr/.github/actions/setup-ccache
         with:
           key: ccache-${{ github.workflow }}-${{ github.job }}-${{ matrix.code }}
@@ -129,7 +129,6 @@ jobs:
     steps:
       - *checkout_pr
       - *clone_code
-      - *setup_ccache
       # AMReX's checks plus Support/clang-tidy/pele-checks.txt, from the PR's
       # PelePhysics in the code's submodules (with the AMReX it pins).
       - name: Set Up Clang-Tidy
@@ -137,6 +136,7 @@ jobs:
         with:
           name: ${{ matrix.code }}
           pelephysics-dir: ${{ matrix.code }}/Submodules/PelePhysics
+      # Configure only: clang-tidy runs on the exported compile commands.
       - name: Configure
         run: |
           cmake -C ${{ matrix.code }}/Submodules/PelePhysics/Support/clang-tidy/build.cmake \
@@ -144,23 +144,12 @@ jobs:
           -DPELE_ENABLE_EB:BOOL=OFF \
           ${{ matrix.cmake_args }} \
           ${{ github.workspace }}/${{ matrix.code }}
-      - name: Build
-        run: cmake --build ${BUILD_DIR} --parallel $(nproc)
-      - name: Ccache Report
-        if: ${{ !cancelled() }}
-        run: |
-          du -hs ~/.cache/ccache
-          ccache -s
-      # The translation units that missed the cache and are not in the
-      # databases of development's last run and this PR's last run.
+      # The translation units that are not in the databases of
+      # development's last run and this PR's last run.
       - name: Check
         uses: ./pelephysics-pr/.github/actions/run-clang-tidy
-      # Trims and saves the cache, from development only, when Check passed:
-      # a cache hit counts as passed. PRs restore development's cache and
-      # miss on the files they change, and on what PeleC or PeleLMeX changed
-      # since development's last run.
-      - name: Save Ccache
-        uses: ./pelephysics-pr/.github/actions/save-ccache
+        with:
+          build-dir: ${{ env.BUILD_DIR }}
 
   # The one check for branch protection to require in Downstream-CI. A job
   # skipped by its own `if:` (docs-only changes) does not expand its matrix,
