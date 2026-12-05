@@ -1,0 +1,367 @@
+# Regression and verification tests for the Pele codes, shared by PeleC and
+# PeleLMeX through their PelePhysics submodule. A code describes how its
+# runs are driven once (pele_testing_setup) and then lists its cases
+# (pele_add_case); the checks on each case come from its CHECKS.
+#
+#   include(${PELE_PHYSICS_HOME}/Support/testing/PeleTesting.cmake)
+#   pele_testing_setup(MAX_STEP_KEY amr.max_step ...)
+#   pele_add_case(NAME covo-2d EXE_DIR PeriodicCases
+#                 CHECKS conservation bounds DOMAIN closed)
+#
+# Every case runs its input (Exec/<EXEC_GROUP>/<EXE_DIR>/<NAME>.inp) with
+# the executable <PROJECT_NAME>-<EXE_DIR> for STEPS steps, on PELE_NP ranks,
+# saving or comparing gold plot files as PELE_SAVE_GOLDS and
+# PELE_ENABLE_FCOMPARE_FOR_TESTS say. Checks (pele_checks.py next to this
+# file, or fcompare):
+#
+#   conservation  totals constant (DOMAIN closed) or budgets closed (DOMAIN
+#                 open), from the code's totals (CONSERVATION_SOURCE)
+#   bounds        no NaN or Inf, T and density positive, mass fractions in
+#                 [0, 1], from the code's extrema (BOUNDS_SOURCE)
+#   restart       a run restarted at RESTART_STEP matches an unbroken one
+#                 exactly
+#   ranks         a run on one rank matches the PELE_NP-rank run to RANKS_TOL
+#                 (default 1e-10), except RANKS_IGNORE: the box layouts
+#                 differ, as AMReX splits boxes among ranks
+#   order         observed order of accuracy over RESOLUTIONS (ORDER_*)
+#   script        CHECK_SCRIPT (in the case's directory) passes
+#
+# restart and ranks compare plot files with fcompare (PELE_TESTING_FCOMPARE),
+# through pele_checks.py compare.
+
+set(PELE_TESTING_DIR ${CMAKE_CURRENT_LIST_DIR})
+
+# The code's adapter. Options:
+#   MAX_STEP_KEY          the run-time key for the number of steps
+#   STEPS                 steps per run (default 10)
+#   RUNTIME_OPTIONS       run-time options for every run
+#   PLOT_OPTIONS          options that write a plot file every step count of
+#                         <STEPS> named <prefix><5 digits>: @PREFIX@ and
+#                         @INT@ are replaced
+#   NO_PLOT_OPTIONS       options that turn plot files off
+#   CHECKPOINT_OPTIONS    options that write a checkpoint at step @STEP@,
+#                         named chk<5 digits>
+#   RESTART_OPTIONS       options that restart from @CHECKPOINT@
+#   CONSERVATION_SOURCE   temporals (PeleLMeX) or datlog (PeleC)
+#   CONSERVATION_OPTIONS  options that write the totals (and, for open
+#                         domains, the boundary fluxes) every step
+#   BOUNDS_SOURCE         temporals (extrema per step) or plotfile (fextrema)
+#   BOUNDS_OPTIONS        options that write the extrema every step
+#   NCELL_KEY             the run-time key for the cells per direction
+#   RANKS_IGNORE          variables the ranks check does not compare, as they
+#                         depend on the box layout (e.g. a pressure's constant)
+#   ORDER_SOURCE          mmslog (errors against a manufactured solution,
+#                         <n>/mmslog) or fcompare (first against last plot file)
+function(pele_testing_setup)
+  set(one MAX_STEP_KEY STEPS CONSERVATION_SOURCE BOUNDS_SOURCE NCELL_KEY ORDER_SOURCE)
+  set(multi RUNTIME_OPTIONS PLOT_OPTIONS NO_PLOT_OPTIONS CHECKPOINT_OPTIONS RESTART_OPTIONS
+            CONSERVATION_OPTIONS BOUNDS_OPTIONS RANKS_IGNORE)
+  cmake_parse_arguments(PTS "" "${one}" "${multi}" ${ARGN})
+  if(NOT PTS_MAX_STEP_KEY)
+    message(FATAL_ERROR "pele_testing_setup: MAX_STEP_KEY is required")
+  endif()
+  if(NOT PTS_STEPS)
+    set(PTS_STEPS 10)
+  endif()
+  if(NOT PTS_NCELL_KEY)
+    set(PTS_NCELL_KEY amr.n_cell)
+  endif()
+  foreach(v IN LISTS one multi)
+    set(PELE_TESTING_${v} "${PTS_${v}}" PARENT_SCOPE)
+  endforeach()
+  set(PELE_TESTING_STEPS ${PTS_STEPS} PARENT_SCOPE)
+  set(PELE_TESTING_NCELL_KEY ${PTS_NCELL_KEY} PARENT_SCOPE)
+
+  # Gold files, as both codes had them.
+  if(PELE_ENABLE_FCOMPARE_FOR_TESTS)
+    if(NOT EXISTS "${PELE_REFERENCE_GOLDS_DIRECTORY}")
+      message(FATAL_ERROR "To compare with gold files, PELE_REFERENCE_GOLDS_DIRECTORY must be set and exist")
+    endif()
+    set(PELE_TESTING_GOLDS_IN
+        ${PELE_REFERENCE_GOLDS_DIRECTORY}/${CMAKE_SYSTEM_NAME}/${CMAKE_CXX_COMPILER_ID}/${CMAKE_CXX_COMPILER_VERSION}
+        PARENT_SCOPE)
+  endif()
+  if(PELE_SAVE_GOLDS)
+    if(NOT EXISTS "${PELE_SAVED_GOLDS_DIRECTORY}")
+      message(FATAL_ERROR "To save gold files, PELE_SAVED_GOLDS_DIRECTORY must be set and exist")
+    endif()
+    set(PELE_TESTING_GOLDS_OUT
+        ${PELE_SAVED_GOLDS_DIRECTORY}/${CMAKE_SYSTEM_NAME}/${CMAKE_CXX_COMPILER_ID}/${CMAKE_CXX_COMPILER_VERSION}
+        PARENT_SCOPE)
+  endif()
+  if(NOT PELE_TESTING_FCOMPARE)
+    set(PELE_TESTING_FCOMPARE
+        ${CMAKE_BINARY_DIR}/Submodules/PelePhysics/Submodules/amrex/Tools/Plotfile/amrex_fcompare
+        PARENT_SCOPE)
+  endif()
+  if(NOT PELE_TESTING_FEXTREMA)
+    set(PELE_TESTING_FEXTREMA
+        ${CMAKE_BINARY_DIR}/Submodules/PelePhysics/Submodules/amrex/Tools/Plotfile/amrex_fextrema
+        PARENT_SCOPE)
+  endif()
+
+  if(PELE_ENABLE_MPI)
+    if(PELE_ENABLE_CUDA OR PELE_ENABLE_HIP OR PELE_ENABLE_SYCL)
+      set(np 2)
+    else()
+      set(np 4)
+    endif()
+    set(PELE_NP ${np} PARENT_SCOPE)
+    set(PELE_TESTING_MPI "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np} ${MPIEXEC_PREFLAGS}" PARENT_SCOPE)
+    set(PELE_TESTING_MPI1 "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${MPIEXEC_PREFLAGS}" PARENT_SCOPE)
+  else()
+    set(PELE_NP 1 PARENT_SCOPE)
+    set(PELE_TESTING_MPI "" PARENT_SCOPE)
+    set(PELE_TESTING_MPI1 "" PARENT_SCOPE)
+  endif()
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  set(PELE_TESTING_PYTHON ${Python3_EXECUTABLE} PARENT_SCOPE)
+endfunction()
+
+# @KEY@ substitution in an adapter option list, as one string.
+function(_pele_subst out template)
+  set(s "${template}")
+  string(REPLACE ";" " " s "${s}")
+  set(i 2)
+  while(i LESS ARGC)
+    math(EXPR j "${i} + 1")
+    string(REPLACE "@${ARGV${i}}@" "${ARGV${j}}" s "${s}")
+    math(EXPR i "${i} + 2")
+  endwhile()
+  set(${out} "${s}" PARENT_SCOPE)
+endfunction()
+
+# pele_add_case(NAME <name> EXE_DIR <dir>
+#   [EXEC_GROUP RegTests] [INPUT <file>]  default <NAME>.inp
+#   [CHECKS conservation bounds restart ranks order script]
+#   [DOMAIN closed|open] [QUANTITIES ...] [RTOL <x>] [ATOL <x>]
+#   [RESTART_STEP <n>] [RANKS_TOL <x>]
+#   [RESOLUTIONS <n>...] [ORDER_EXPECTED <p>] [ORDER_TOL <t>] [ORDER_VARS ...]
+#   [ORDER_OPTIONS ...]   run-time options for the order runs
+#   [CHECK_SCRIPT <file>] [OPTIONS ...]  extra run-time options
+#   [EXTRA_FILES ...] [LABELS ...] [COST <s>] [NO_CI] [WILL_FAIL])
+function(pele_add_case)
+  set(flags NO_CI WILL_FAIL)
+  set(one NAME EXE_DIR EXEC_GROUP INPUT DOMAIN RTOL ATOL RESTART_STEP RANKS_TOL
+          ORDER_EXPECTED ORDER_TOL CHECK_SCRIPT COST)
+  set(multi CHECKS QUANTITIES RESOLUTIONS ORDER_VARS ORDER_OPTIONS OPTIONS EXTRA_FILES LABELS)
+  cmake_parse_arguments(C "${flags}" "${one}" "${multi}" ${ARGN})
+  if(NOT C_NAME OR NOT C_EXE_DIR)
+    message(FATAL_ERROR "pele_add_case: NAME and EXE_DIR are required")
+  endif()
+  if(NOT C_EXEC_GROUP)
+    set(C_EXEC_GROUP RegTests)
+  endif()
+  if(NOT C_INPUT)
+    set(C_INPUT ${C_NAME}.inp)
+  endif()
+  if(NOT C_DOMAIN)
+    set(C_DOMAIN closed)
+  endif()
+  set(src ${CMAKE_SOURCE_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR})
+  set(dir ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${C_NAME})
+  set(exe ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${PROJECT_NAME}-${C_EXE_DIR})
+  set(checks_py "${PELE_TESTING_PYTHON} ${PELE_TESTING_DIR}/pele_checks.py")
+  set(N ${PELE_TESTING_STEPS})
+  string(LENGTH "0000${N}" len)
+  math(EXPR start "${len} - 5")
+  string(SUBSTRING "0000${N}" ${start} 5 N5)
+
+  # The case's files: its input, *.dat and *.py, and EXTRA_FILES (linked).
+  file(MAKE_DIRECTORY ${dir})
+  if(NOT EXISTS ${src}/${C_INPUT})
+    message(FATAL_ERROR "pele_add_case(${C_NAME}): no input ${src}/${C_INPUT}")
+  endif()
+  file(GLOB case_files "${src}/*.dat" "${src}/*.py" "${src}/*.stl")
+  file(COPY ${src}/${C_INPUT} ${case_files} DESTINATION ${dir})
+  foreach(f IN LISTS C_EXTRA_FILES)
+    if(NOT EXISTS ${src}/${f})
+      message(FATAL_ERROR "pele_add_case(${C_NAME}): EXTRA_FILES entry ${src}/${f} not found")
+    endif()
+    get_filename_component(d ${dir}/${f} DIRECTORY)
+    file(MAKE_DIRECTORY ${d})
+    file(REMOVE_RECURSE ${dir}/${f})
+    file(CREATE_LINK ${src}/${f} ${dir}/${f} SYMBOLIC RESULT rc)
+    if(NOT IS_SYMLINK ${dir}/${f})
+      file(COPY ${src}/${f} DESTINATION ${d})
+    endif()
+  endforeach()
+
+  # Run-time options. The case's own OPTIONS last: ParmParse keeps the last.
+  set(opts "${PELE_TESTING_RUNTIME_OPTIONS}")
+  if(PELE_ENABLE_FPE_TRAP_FOR_TESTS AND NOT APPLE)
+    list(APPEND opts amrex.signal_handling=1 amrex.fpe_trap_invalid=1 amrex.fpe_trap_zero=1
+                     amrex.fpe_trap_overflow=1)
+  else()
+    list(APPEND opts amrex.signal_handling=0)
+  endif()
+  set(golds OFF)
+  if(PELE_ENABLE_FCOMPARE_FOR_TESTS OR PELE_SAVE_GOLDS)
+    set(golds ON)
+  endif()
+  set(plotting OFF)
+  if(golds OR "restart" IN_LIST C_CHECKS OR "ranks" IN_LIST C_CHECKS
+     OR ("bounds" IN_LIST C_CHECKS AND PELE_TESTING_BOUNDS_SOURCE STREQUAL "plotfile"))
+    set(plotting ON)
+    _pele_subst(plot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX plt INT ${N})
+  else()
+    _pele_subst(plot "${PELE_TESTING_NO_PLOT_OPTIONS}")
+  endif()
+  if("conservation" IN_LIST C_CHECKS)
+    list(APPEND opts ${PELE_TESTING_CONSERVATION_OPTIONS})
+  endif()
+  if("bounds" IN_LIST C_CHECKS AND PELE_TESTING_BOUNDS_SOURCE STREQUAL "temporals")
+    list(APPEND opts ${PELE_TESTING_BOUNDS_OPTIONS})
+  endif()
+  string(REPLACE ";" " " opts "${opts}")
+  string(REPLACE ";" " " case_opts "${C_OPTIONS}")
+  set(run "${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${plot} ${case_opts}")
+  set(cmd "set -o pipefail && rm -rf temporals datlog plt* chk* && ${PELE_TESTING_MPI} ${run} 2>&1 | tee ${C_NAME}.log")
+  set(logs ${dir}/${C_NAME}.log)
+
+  # Gold files of the final plot file.
+  if(PELE_SAVE_GOLDS)
+    file(MAKE_DIRECTORY ${PELE_TESTING_GOLDS_OUT}/${C_EXE_DIR}/${C_NAME})
+    string(APPEND cmd " && cp -R plt${N5} ${PELE_TESTING_GOLDS_OUT}/${C_EXE_DIR}/${C_NAME}/")
+  endif()
+  if(PELE_ENABLE_FCOMPARE_FOR_TESTS AND NOT C_NAME MATCHES "hdf5")
+    set(tol "")
+    if(PELE_ENABLE_CUDA)
+      set(tol "-r 1e-12 --abs_tol 1.0e-12")
+    endif()
+    string(APPEND cmd " && ${PELE_TESTING_MPI} ${PELE_TESTING_FCOMPARE} ${tol} plt${N5} "
+                      "${PELE_TESTING_GOLDS_IN}/${C_EXE_DIR}/${C_NAME}/plt${N5}")
+  endif()
+
+  set(labels regression ${C_LABELS})
+  foreach(check IN LISTS C_CHECKS)
+    if(check STREQUAL "conservation")
+      if(NOT C_QUANTITIES)
+        set(C_QUANTITIES mass)
+      endif()
+      if(PELE_TESTING_CONSERVATION_SOURCE STREQUAL "temporals")
+        set(from "--temporals temporals")
+      else()
+        set(from "--datlog datlog")
+      endif()
+      set(tolopts "")
+      if(C_RTOL)
+        string(APPEND tolopts " --rtol ${C_RTOL}")
+      endif()
+      if(C_ATOL)
+        string(APPEND tolopts " --atol ${C_ATOL}")
+      endif()
+      string(REPLACE ";" " " q "${C_QUANTITIES}")
+      string(APPEND cmd " && ${checks_py} conservation ${from} --domain ${C_DOMAIN} --quantities ${q}${tolopts}")
+      list(APPEND labels verification)
+    elseif(check STREQUAL "bounds")
+      if(PELE_TESTING_BOUNDS_SOURCE STREQUAL "temporals")
+        string(APPEND cmd " && ${checks_py} bounds --temporals temporals")
+      else()
+        string(APPEND cmd " && ${checks_py} bounds --plotfile plt${N5} --fextrema ${PELE_TESTING_FEXTREMA}")
+      endif()
+    elseif(check STREQUAL "restart")
+      if(NOT C_RESTART_STEP)
+        message(FATAL_ERROR "pele_add_case(${C_NAME}): the restart check needs RESTART_STEP")
+      endif()
+      string(LENGTH "0000${C_RESTART_STEP}" len)
+      math(EXPR start "${len} - 5")
+      string(SUBSTRING "0000${C_RESTART_STEP}" ${start} 5 R5)
+      _pele_subst(chk "${PELE_TESTING_CHECKPOINT_OPTIONS}" STEP ${C_RESTART_STEP})
+      _pele_subst(noplot "${PELE_TESTING_NO_PLOT_OPTIONS}")
+      _pele_subst(rst "${PELE_TESTING_RESTART_OPTIONS}" CHECKPOINT chk${R5})
+      _pele_subst(rplot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX rst INT ${N})
+      set(base "${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${opts} ${case_opts}")
+      string(APPEND cmd
+        " && ${PELE_TESTING_MPI} ${base} ${PELE_TESTING_MAX_STEP_KEY}=${C_RESTART_STEP} ${noplot} ${chk} 2>&1 | tee ${C_NAME}.restart1.log"
+        " && ${PELE_TESTING_MPI} ${base} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${rst} ${rplot} 2>&1 | tee ${C_NAME}.restart2.log"
+        " && ${checks_py} compare plt${N5} rst${N5} --fcompare ${PELE_TESTING_FCOMPARE}")
+      list(APPEND logs ${dir}/${C_NAME}.restart1.log ${dir}/${C_NAME}.restart2.log)
+    elseif(check STREQUAL "ranks")
+      if(PELE_NP GREATER 1)
+        if(NOT C_RANKS_TOL)
+          set(C_RANKS_TOL 1e-10)
+        endif()
+        _pele_subst(oplot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX one INT ${N})
+        set(ignore "")
+        if(PELE_TESTING_RANKS_IGNORE)
+          string(REPLACE ";" " " ignore " --ignore ${PELE_TESTING_RANKS_IGNORE}")
+        endif()
+        string(APPEND cmd
+          " && ${PELE_TESTING_MPI1} ${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${oplot} ${case_opts} 2>&1 | tee ${C_NAME}.ranks.log"
+          " && ${checks_py} compare plt${N5} one${N5} --fcompare ${PELE_TESTING_FCOMPARE} --rtol ${C_RANKS_TOL}${ignore}")
+        list(APPEND logs ${dir}/${C_NAME}.ranks.log)
+      endif()
+    elseif(check STREQUAL "script")
+      if(NOT C_CHECK_SCRIPT)
+        message(FATAL_ERROR "pele_add_case(${C_NAME}): the script check needs CHECK_SCRIPT")
+      endif()
+      string(APPEND cmd " && ${PELE_TESTING_PYTHON} -m pytest -q ${dir}/${C_CHECK_SCRIPT}")
+      list(APPEND labels verification)
+    elseif(NOT check STREQUAL "order")
+      message(FATAL_ERROR "pele_add_case(${C_NAME}): unknown check ${check}")
+    endif()
+  endforeach()
+
+  # Order of accuracy: one run per resolution, in <n>/, instead of the
+  # regression run.
+  if("order" IN_LIST C_CHECKS)
+    list(LENGTH C_RESOLUTIONS nres)
+    if(nres LESS 2)
+      message(FATAL_ERROR "pele_add_case(${C_NAME}): the order check needs two or more RESOLUTIONS")
+    endif()
+    string(REPLACE ";" " " order_opts "${C_ORDER_OPTIONS}")
+    set(cmd "set -o pipefail")
+    set(logs "")
+    foreach(n IN LISTS C_RESOLUTIONS)
+      set(cells "${n}")
+      foreach(d RANGE 2 ${PELE_DIM})
+        string(APPEND cells " ${n}")
+      endforeach()
+      file(MAKE_DIRECTORY ${dir}/${n})
+      # fcompare: the run's last plot file (written at the end of the run).
+      if(PELE_TESTING_ORDER_SOURCE STREQUAL "fcompare")
+        _pele_subst(rplot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX ../plt_${n}_ INT 100000000)
+      else()
+        _pele_subst(rplot "${PELE_TESTING_NO_PLOT_OPTIONS}")
+      endif()
+      string(APPEND cmd " && (cd ${n} && rm -rf mmslog datlog && ${PELE_TESTING_MPI} ${exe} ${MPIEXEC_POSTFLAGS} ../${C_INPUT} "
+                        "${opts} ${PELE_TESTING_NCELL_KEY}='${cells}' ${rplot} ${order_opts} ${case_opts} "
+                        "> ${C_NAME}-${n}.log 2>&1)")
+      list(APPEND logs ${dir}/${n}/${C_NAME}-${n}.log)
+    endforeach()
+    set(oopts "")
+    if(C_ORDER_EXPECTED)
+      string(APPEND oopts " --expected ${C_ORDER_EXPECTED}")
+    endif()
+    if(C_ORDER_TOL)
+      string(APPEND oopts " --tol ${C_ORDER_TOL}")
+    endif()
+    if(C_ORDER_VARS)
+      string(REPLACE ";" " " v "${C_ORDER_VARS}")
+      string(APPEND oopts " --vars ${v}")
+    endif()
+    if(PELE_TESTING_ORDER_SOURCE STREQUAL "fcompare")
+      string(REPLACE ";" " " r "${C_RESOLUTIONS}")
+      string(APPEND cmd " && ${checks_py} order --fcompare ${PELE_TESTING_FCOMPARE} --plotfiles plt_{n}_ --resolutions ${r}${oopts}")
+    else()
+      string(APPEND cmd " && ${checks_py} order --mmslog-root .${oopts}")
+    endif()
+    set(labels verification ${C_LABELS})
+  endif()
+
+  if(C_NO_CI)
+    list(APPEND labels no-ci)
+  endif()
+  list(REMOVE_DUPLICATES labels)
+  add_test(NAME ${C_NAME} COMMAND bash -c "${cmd}")
+  set_tests_properties(${C_NAME} PROPERTIES
+    TIMEOUT 18000 PROCESSORS ${PELE_NP} WORKING_DIRECTORY ${dir}
+    LABELS "${labels}" ATTACHED_FILES "${logs}")
+  if(C_COST)
+    set_tests_properties(${C_NAME} PROPERTIES COST ${C_COST})
+  endif()
+  if(C_WILL_FAIL)
+    set_tests_properties(${C_NAME} PROPERTIES WILL_FAIL TRUE)
+  endif()
+endfunction()
