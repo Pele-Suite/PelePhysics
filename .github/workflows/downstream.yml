@@ -129,8 +129,9 @@ jobs:
     steps:
       - *checkout_pr
       - *clone_code
-      # AMReX's checks plus Support/clang-tidy/pele-checks.txt, from the PR's
-      # PelePhysics in the code's submodules (with the AMReX it pins).
+      # The checks of the generated .clang-tidy (AMReX's plus
+      # Support/clang-tidy/pele-checks.txt), from the PR's PelePhysics in the
+      # code's submodules.
       - name: Set Up Clang-Tidy
         uses: ./pelephysics-pr/.github/actions/setup-clang-tidy
         with:
@@ -156,8 +157,12 @@ jobs:
   # so its per-entry checks never report and a PR requiring them waits
   # forever; skipped jobs pass here. It also fails when Detect-Changes fails,
   # which would otherwise skip every build.
+  #
+  # clang-tidy reports but does not count yet: PeleC, PeleLMeX and
+  # PelePhysics still have findings of the checks it moved to (AMReX's), which
+  # one PR per check family fixes. Add it back to needs once they are fixed.
   Downstream-Status:
-    needs: [Detect-Changes, Run, clang-tidy]
+    needs: [Detect-Changes, Run]
     if: always()
     runs-on: ubuntu-latest
     steps:

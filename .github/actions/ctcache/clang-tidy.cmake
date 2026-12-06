@@ -1,7 +1,7 @@
 # The clang-tidy builds' configure, shared by PelePhysics' Downstream-CI and
 # PeleC's and PeleLMeX's CI: cmake -C "${CLANG_TIDY_CMAKE}" (set by the ctcache
 # action) -B... <source>, plus any options of the caller's own. A -D on the
-# command line overrides a value here.
+# command line overrides a value here. Deprecated, with the ctcache action.
 
 set(CMAKE_C_COMPILER clang CACHE STRING "")
 set(CMAKE_CXX_COMPILER clang++ CACHE STRING "")
