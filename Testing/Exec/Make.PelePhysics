@@ -140,6 +140,10 @@ include $(UTILITY_HOME)/PltFileManager/Make.package
 include $(UTILITY_HOME)/TurbInflow/Make.package
 include $(UTILITY_HOME)/BlackBoxFunction/Make.package
 include $(UTILITY_HOME)/Utilities/Make.package
+# 3D only (TurbForcing asserts AMREX_SPACEDIM == 3)
+ifeq ($(DIM), 3)
+  include $(UTILITY_HOME)/TurbForcing/Make.package
+endif
 
 ifeq ($(USE_AMREX_LIB), TRUE)
   AMREX_LIBRARY_HOME ?= $(AMREX_HOME)

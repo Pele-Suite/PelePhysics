@@ -21,6 +21,12 @@ inputs:
       line, e.g. -**/Submodules/PelePhysics/**.
     required: false
     default: ''
+  category:
+    description: >-
+      The code scanning category of the results: one per analysis, so that
+      several (e.g. 2D and 3D builds) do not replace one another's.
+    required: false
+    default: /language:cpp
 runs:
   using: composite
   steps:
@@ -46,7 +52,7 @@ runs:
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
       with:
-        category: "/language:cpp"
+        category: ${{ inputs.category }}
         upload: False
         output: sarif-results
     - name: Filter CodeQL sarif

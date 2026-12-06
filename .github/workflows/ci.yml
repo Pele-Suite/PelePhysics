@@ -460,19 +460,28 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
-  # CodeQL over the test builds, which between them compile all of Source
-  # (each EOS, transport model and reactor, soot, spray and radiation).
-  # PeleC and PeleLMeX leave PelePhysics out of their own analyses, so this
-  # is the one of its code. Mechanisms are left out until the CEPTR overhaul,
-  # as for clang-tidy.
+  # CodeQL over the test builds (.github/scripts/codeql_builds.sh), with a
+  # 2D and a 3D EB AMReX library: PeleC and PeleLMeX leave PelePhysics out of
+  # their own analyses, so this is the one of its code. Report-only, as
+  # clang-tidy downstream: not in CI-Status, so that a CodeQL or upload
+  # outage does not block a PR. The builds are those of the other jobs.
   Lint-codeql:
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     permissions:
       actions: read
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - config: 2d
+            amrex_flags: '--dim=2'
+          - config: 3d-eb
+            amrex_flags: '--dim=3 --enable-eb=yes'
     env:
       PELE_PHYSICS_HOME: ${{github.workspace}}
     steps:
@@ -487,31 +496,15 @@ jobs:
         run: |
           make TPL COMP=gnu
           cd ${PELE_PHYSICS_HOME}/Submodules/amrex
-          ./configure --dim=2 --with-mpi=no --enable-particle=yes --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./ --comp=gnu
+          ./configure ${{matrix.amrex_flags}} --with-mpi=no --enable-particle=yes --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./ --comp=gnu
           make -j $(nproc) COMP=gnu USE_SUNDIALS=TRUE SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
           make install
       - name: CodeQL
         uses: ./.github/actions/codeql
         with:
           # No ccache: CodeQL sees only the compiles that run
-          build: |
-            build() {
-              (cd "Testing/Exec/$1" && shift &&
-               make -j $(nproc) COMP=gnu USE_AMREX_LIB=TRUE "$@" && make realclean)
-            }
-            build UtilityUnitTest
-            for TYPE in Constant Simple Sutherland; do
-              build TranEval Eos_Model=Fuego Chemistry_Model=air Transport_Model=${TYPE}
-            done
-            build TranEval Eos_Model=Manifold Chemistry_Model=Null Transport_Model=Manifold
-            build EosEval Eos_Model=GammaLaw Chemistry_Model=Null Transport_Model=Constant
-            build EosEval Eos_Model=Soave-Redlich-Kwong Chemistry_Model=LiDryer Transport_Model=Simple
-            build ReactEval Eos_Model=Fuego Chemistry_Model=drm19
-            build Soot NUM_SOOT_MOMENTS=6
-            build Spray
-            for TEST in RadCoupling POneSingle POneMultiAF; do
-              build Radiation TEST=${TEST} USE_SUNDIALS=TRUE
-            done
+          build: .github/scripts/codeql_builds.sh ${{matrix.config}}
+          category: /language:cpp/config:${{matrix.config}}
           exclude: |
             -**/Mechanisms/**
 
@@ -521,7 +514,7 @@ jobs:
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation, Lint-codeql]
+    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
     if: always()
     runs-on: ubuntu-latest
     steps:
