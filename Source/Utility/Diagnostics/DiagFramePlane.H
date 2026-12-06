@@ -40,7 +40,7 @@ public:
     const amrex::Vector<amrex::IntVect>& a_rref,
     int nOutFiles);
 
-  // MPI_Comm, which builds without MPI define in amrex::mpidatatypes
+  // MPI_Comm, or amrex::mpidatatypes::MPI_Comm without MPI
   using Comm = decltype(amrex::ParallelDescriptor::Communicator());
 
   static void VisMF2D(
