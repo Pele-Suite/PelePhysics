@@ -7,9 +7,9 @@
 #include <AMReX_MLMG.H>
 #include <AMReX_MultiFabUtil.H>
 #include <AMReX_ParmParse.H>
+#include <MLMGParam.H>
 
 #include <utility>
-#include <MLMGParam.H>
 
 namespace PeleRad {
 

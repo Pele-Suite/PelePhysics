@@ -73,8 +73,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
   {
     std::ifstream fi(tablefile, std::ios::binary | std::ios::in);
     if (!fi.is_open()) {
-      // AMREX ABORT
-      std::cout << ("Unable to open input file " + tablefile) << "\n";
+      amrex::Abort("Unable to open input file " + tablefile);
     }
     fi.seekg(0, std::ios::beg);
 
@@ -162,7 +161,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
         amrex::Print() << m_h_tf_data.grids[jj] << " ";
       }
       start += m_h_tf_data.dimLengths[ii];
-      amrex::Print() << "\n" << "\n";
+      amrex::Print() << "\n\n";
     }
     amrex::Print() << "Model name: " << m_h_tf_data.model_name << "\n";
 

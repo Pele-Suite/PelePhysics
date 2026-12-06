@@ -281,6 +281,7 @@ main(int argc, char* argv[])
         eps_max = eps;
       }
     }
+    eps = eps_max; // pass or fail on the worst level
 
     if (write) {
       amrex::Vector<amrex::MultiFab> plotmf(nlevels);

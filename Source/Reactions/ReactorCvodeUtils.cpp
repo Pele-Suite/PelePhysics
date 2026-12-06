@@ -12,7 +12,7 @@ cvodeErrHandler(
   void* /*eh_data*/)
 {
   if (error_code != CV_WARNING) {
-    std::cout << "From CVODE: " << msg << "\n";
+    std::cout << "From CVODE: " << msg << "\n" << std::flush;
     amrex::Abort("Aborting from CVODE");
   }
 }
