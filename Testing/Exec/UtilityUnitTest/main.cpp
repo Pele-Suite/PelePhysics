@@ -245,7 +245,7 @@ main(int argc, char* argv[])
   amrex::Print() << "Intersection Area Tests Passed\n";
 
   testDiagSummary();
-  amrex::Print() << "DiagSummary Tests Passed" << std::endl;
+  amrex::Print() << "DiagSummary Tests Passed\n";
 
   amrex::Finalize();
   return 0;
