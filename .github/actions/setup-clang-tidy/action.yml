@@ -5,10 +5,8 @@ description: >-
   database of units that passed (development's last run and this PR's last
   run), with AMReX's database script (Tools/C_scripts/mmclt.py). The checks
   are those of PelePhysics' generated .clang-tidy (AMReX's plus
-  Support/clang-tidy/pele-checks.txt). Use
-  before configuring (CMake with -C
-  <pelephysics-dir>/Support/clang-tidy/build.cmake; nothing is built): this
-  pins SUNDIALS' configure time, which is in every unit's hash. The job
+  Support/clang-tidy/pele-checks.txt). Then configure (CMake with -C
+  <pelephysics-dir>/Support/clang-tidy/build.cmake; nothing is built). The job
   needs the actions: read permission for the databases. Shared by
   PelePhysics, PeleC and PeleLMeX (through their PelePhysics submodule).
 inputs:

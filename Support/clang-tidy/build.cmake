@@ -16,9 +16,17 @@ set(CMAKE_CXX_FLAGS_DEBUG "-O0" CACHE STRING "")
 # -C, with the compile's arguments), in which a macro definition leaves no
 # trace unless it is used: a new or changed but unused macro (a
 # bugprone-macro-parentheses case) would match an old entry. -dD keeps the
-# #define lines in the -E output. It relies on setup-clang-tidy pinning
-# SUNDIALS' configure time, which would otherwise change every unit's hash.
+# #define lines in the -E output. (It belongs in mmclt's hashing, which
+# AMReX's own database lacks too: drop it here once mmclt has it.)
 set(CMAKE_CXX_FLAGS "-dD" CACHE STRING "")
+# SUNDIALS writes its configure time into sundials_config.h (SUN_JOB_ID,
+# SUN_JOB_START_TIME) unless these are set, which would change every unit's
+# hash on every configure. Set here, they hold for this configure (SUNDIALS is
+# a subdirectory of the PeleC and PeleLMeX builds); a later re-configure
+# without -C needs them in the environment. Non-zero: SUNDIALS tests them
+# with if($ENV{...}), and 0 is false.
+set(ENV{CI_JOB_ID} 1)
+set(ENV{CI_JOB_STARTED_AT} 1)
 # PeleC and PeleLMeX write their git hashes into a generated header
 # (CMake/SetGitHashInfo.cmake), which would change the hash of every unit
 # that includes it on every commit. With a Git that fails, it holds

@@ -76,11 +76,9 @@ NOT_PELE = r"/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$|/Mechanisms/"
 # The same for the generated .clang-tidy, which editors and plain clang-tidy
 # runs read wherever the code is checked out, so not anchored: any Source or
 # Exec directory, except those of the third-party submodules and the
-# installed third-party libraries.
+# installed third-party libraries, and NOT_PELE.
 CONFIG_HEADER_FILTER = r"/(Source|Exec)/"
-CONFIG_EXCLUDE_HEADER_FILTER = (
-    r"/Submodules/(amrex|sundials|AMReX-Hydro)/|/ThirdParty/|/Mechanisms/"
-    r"|/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$")
+CONFIG_EXCLUDE_HEADER_FILTER = r"/Submodules/(amrex|sundials|AMReX-Hydro)/|/ThirdParty/|" + NOT_PELE
 
 
 CHECK_GLOB = re.compile(r"-?[A-Za-z0-9.*-]+")
@@ -204,11 +202,6 @@ def clang_tidy_args():
     ]
 
 
-def ci_args():
-    """clang-tidy_args, failing on any finding: a database entry means passed."""
-    return clang_tidy_args() + ["--warnings-as-errors=*"]
-
-
 def cmd_args(opts):
     args = clang_tidy_args()
     print(";".join(args) if opts.format == "cmake" else shlex.join(args))
@@ -235,12 +228,6 @@ def cmd_setup(opts):
         os.environ.get("GITHUB_WORKFLOW", "local"),
         os.environ.get("GITHUB_JOB", "local"), opts.name))
     github_env(
-        # SUNDIALS writes its configure time into sundials_config.h
-        # (SUN_JOB_ID, SUN_JOB_START_TIME) unless these are set, which would
-        # change every unit's hash on every run. Non-zero: SUNDIALS tests
-        # them with if($ENV{...}), and 0 is false.
-        CI_JOB_ID="1",
-        CI_JOB_STARTED_AT="1",
         PELE_CLANG_TIDY=opts.clang_tidy,
         PELE_CLANG_TIDY_DB=db,
         PELE_CLANG_TIDY_ARTIFACT=artifact,
@@ -279,8 +266,6 @@ def cmd_run(opts):
     # PelePhysics library, share), as mmclt's (cwd, compiler, arguments,
     # source, miss) compilations, every one a miss: the database alone
     # decides what to check.
-    pele_dirs = re.compile(PELE_DIRS)
-    not_pele = re.compile(NOT_PELE)
     #
     # A code's Source files are compiled once per executable (27 times for
     # PeleC's Advance.cpp), mostly with the same macros and a different
@@ -292,6 +277,8 @@ def cmd_run(opts):
     # the include path of every source), such as a template instantiated
     # with a case's types. Those headers themselves are still checked, in
     # their case's own units.
+    pele_dirs = re.compile(PELE_DIRS)
+    not_pele = re.compile(NOT_PELE)
     compilations = []
     seen = set()
     for e in entries:
@@ -329,12 +316,12 @@ def cmd_run(opts):
         f"--db-out={db_out}",
         f"--db-dir={db_dir}",
         f"--clang-tidy={clang_tidy}",
-        f"--clang-tidy-args={shlex.join(ci_args())}",
+        # Failing on any finding: a database entry means passed
+        f"--clang-tidy-args={shlex.join(clang_tidy_args() + ['--warnings-as-errors=*'])}",
     ]
-    if opts.clang:
-        argv.append(f"--clang={opts.clang}")
     if db_in:
         argv += ["--db-in"] + db_in
+    # mmclt(argv) parses sys.argv, not its argument (until AMReX fixes it)
     sys.argv = argv
     mmclt.mmclt(argv)
     # mmclt's summary before clang-tidy's output, which make writes straight
@@ -348,9 +335,10 @@ def cmd_run(opts):
         # only after clang-tidy passes it, and the known ones up front):
         # keep them, so that a run with findings does not leave the next run
         # to check every unit again.
+        passed = sorted(os.listdir(db_dir))
         with open(db_out, "w") as f:
-            f.writelines(h + "\n" for h in sorted(os.listdir(db_dir)))
-        print(f"pele_clang_tidy: findings; {len(os.listdir(db_dir))} units that passed kept in {db_out}")
+            f.writelines(h + "\n" for h in passed)
+        print(f"pele_clang_tidy: findings; {len(passed)} units that passed kept in {db_out}")
     return rc
 
 
@@ -372,7 +360,6 @@ def main():
     p = sub.add_parser("run", help="CI: check the units not in the databases")
     p.add_argument("--build-dir", required=True,
                    help="the configured build (with build.cmake), for its compile_commands.json")
-    p.add_argument("--clang", help="clang++ for hashing (default: that of the clang-tidy version)")
     p.set_defaults(func=cmd_run)
     opts = parser.parse_args()
     sys.exit(opts.func(opts))
