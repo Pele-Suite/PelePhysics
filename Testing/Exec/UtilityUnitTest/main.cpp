@@ -73,12 +73,11 @@ testDiagSummary()
   const std::string file = "summary_test";
   std::remove((file + ".csv").c_str());
 
-  auto diag = DiagBase::create("DiagSummary");
-  diag->init("summary_test", file);
-  diag->prepare(2, geoms, grids, dmaps, vars);
-  const auto* summary = dynamic_cast<const DiagSummary*>(diag.get());
-  AMREX_ALWAYS_ASSERT(summary != nullptr);
-  const auto s = summary->compute(statePtrs, vars);
+  AMREX_ALWAYS_ASSERT(DiagBase::create("DiagSummary") != nullptr);
+  DiagSummary summary;
+  summary.init("summary_test", file);
+  summary.prepare(2, geoms, grids, dmaps, vars);
+  const auto s = summary.compute(statePtrs, vars);
 
   // The midpoint rule integrates x + 2 exactly; the extrema are at the
   // centres of the outermost coarse cells.
@@ -101,7 +100,7 @@ testDiagSummary()
   AMREX_ALWAYS_ASSERT(close(s.norms[1][2], 3.0 - 0.5 * h0));
 
   // The file: a header, then the row, at full precision
-  diag->processDiag(3, 0.5, statePtrs, vars);
+  summary.processDiag(3, 0.5, statePtrs, vars);
   if (amrex::ParallelDescriptor::IOProcessor()) {
     std::ifstream in(file + ".csv");
     std::string header;
@@ -135,11 +134,10 @@ testDiagSummary()
     amrex::ParmParse ppf("summary_empty.positive");
     ppf.add("field_name", std::string("g"));
     ppf.add("value_greater", 0.0);
-    auto empty = DiagBase::create("DiagSummary");
-    empty->init("summary_empty", "summary_empty");
-    empty->prepare(2, geoms, grids, dmaps, vars);
-    const auto e =
-      dynamic_cast<const DiagSummary*>(empty.get())->compute(statePtrs, vars);
+    DiagSummary empty;
+    empty.init("summary_empty", "summary_empty");
+    empty.prepare(2, geoms, grids, dmaps, vars);
+    const auto e = empty.compute(statePtrs, vars);
     AMREX_ALWAYS_ASSERT(e.integrals[0] == 0.0);
     AMREX_ALWAYS_ASSERT(std::isnan(e.extrema[0].first));
     AMREX_ALWAYS_ASSERT(std::isnan(e.extrema[0].second));
@@ -156,7 +154,7 @@ testDiagSummary()
         sizeof(amrex::Real));
     }
   }
-  const auto n = summary->compute(statePtrs, vars);
+  const auto n = summary.compute(statePtrs, vars);
   AMREX_ALWAYS_ASSERT(std::isnan(n.integrals[0]));
   AMREX_ALWAYS_ASSERT(close(n.integrals[1], -3.0));
   AMREX_ALWAYS_ASSERT(std::isnan(n.extrema[0].first));

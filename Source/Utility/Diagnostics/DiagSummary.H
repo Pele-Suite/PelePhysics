@@ -18,8 +18,9 @@
 //                           fluid volume) and Linf
 //
 // A '*' in a field name stands for each species name of the mechanism:
-// Y(*) for every mass fraction. The columns are iter, time, then
-// int_<field>, min_<field>, max_<field>, L1_<field>, L2_<field> and
+// Y(*) for every mass fraction. (The mechanism's names, CKSYMS_STR: not
+// those of a Manifold EOS, which come from its EosParm.) The columns are iter,
+// time, then int_<field>, min_<field>, max_<field>, L1_<field>, L2_<field> and
 // Linf_<field>. A field that is not finite in some cell gives NaN in all of
 // its columns, and no cells (all filtered out) NaN extrema and norms, so that
 // a check on them fails. The file is appended to, with a header line at the
@@ -41,14 +42,6 @@ public:
   void addVars(amrex::Vector<std::string>& a_varList) override;
 
   void close() override {}
-
-  // The fields, with the '*' names expanded
-  const amrex::Vector<std::string>& integralFields() const
-  {
-    return m_integrals;
-  }
-  const amrex::Vector<std::string>& extremaFields() const { return m_extrema; }
-  const amrex::Vector<std::string>& normFields() const { return m_norms; }
 
   struct Summary
   {

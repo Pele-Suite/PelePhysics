@@ -29,14 +29,12 @@ amrex::Vector<std::string>
 DiagSummary::expandSpecies(const amrex::Vector<std::string>& a_names)
 {
   amrex::Vector<std::string> species;
+  CKSYMS_STR(species);
   amrex::Vector<std::string> out;
   for (const auto& name : a_names) {
     if (name.find('*') == std::string::npos) {
       out.push_back(name);
       continue;
-    }
-    if (species.empty()) {
-      CKSYMS_STR(species);
     }
     for (const auto& sp : species) {
       std::string expanded = name;
@@ -60,32 +58,30 @@ DiagSummary::addVars(amrex::Vector<std::string>& a_varList)
 }
 
 namespace {
-// Over the cells kept by the masks, for component a_comp: the fluid volume,
-// the sums of v V, |v| V and v^2 V, the max of |v|, the min and max of v,
-// and the number of cells where v is not finite (NaN or Inf), which the
-// other values leave out: amrex::min and max drop a NaN.
-struct Moments
-{
-  amrex::Real volume{0.0};
-  amrex::Real sum{0.0};
-  amrex::Real sumAbs{0.0};
-  amrex::Real sumSq{0.0};
-  amrex::Real maxAbs{0.0};
-  amrex::Real min{std::numeric_limits<amrex::Real>::max()};
-  amrex::Real max{std::numeric_limits<amrex::Real>::lowest()};
-  amrex::Long nonFinite{0};
-};
+// Over the cells kept by the masks, for one field: the fluid volume, the
+// sums of v V, |v| V and v^2 V, the number of cells where v is not finite
+// (NaN or Inf), which the other values leave out (amrex::min and max drop a
+// NaN), and the min and max of v. Each MPI rank's own cells, as five sums
+// and two maxima (-min, max), so that every field's are reduced together.
+constexpr int nSums = 5;
+constexpr int nMaxes = 2;
 
-Moments
-maskedMoments(
+void
+localMoments(
   const amrex::Vector<const amrex::MultiFab*>& a_state,
   const amrex::Vector<DiagBase::LevelCells>& a_cells,
-  int a_comp)
+  int a_comp,
+  amrex::Real* a_sums,
+  amrex::Real* a_maxes)
 {
   using amrex::Real;
   constexpr Real big = std::numeric_limits<Real>::max();
   constexpr Real lowest = std::numeric_limits<Real>::lowest();
-  Moments m;
+  for (int n = 0; n < nSums; ++n) {
+    a_sums[n] = 0.0;
+  }
+  a_maxes[0] = lowest;
+  a_maxes[1] = lowest;
   for (int lev = 0; lev < static_cast<int>(a_state.size()); ++lev) {
     auto const& sarrs = a_state[lev]->const_arrays();
     auto const& marrs = a_cells[lev].mask.const_arrays();
@@ -93,46 +89,30 @@ maskedMoments(
     const auto r = amrex::ParReduce(
       amrex::TypeList<
         amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum,
-        amrex::ReduceOpSum, amrex::ReduceOpMax, amrex::ReduceOpMin,
-        amrex::ReduceOpMax, amrex::ReduceOpSum>{},
-      amrex::TypeList<Real, Real, Real, Real, Real, Real, Real, amrex::Long>{},
+        amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpMin,
+        amrex::ReduceOpMax>{},
+      amrex::TypeList<Real, Real, Real, Real, Real, Real, Real>{},
       *a_state[lev], amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box_no, int i, int j, int k) noexcept
-        -> amrex::GpuTuple<
-          Real, Real, Real, Real, Real, Real, Real, amrex::Long> {
+        -> amrex::GpuTuple<Real, Real, Real, Real, Real, Real, Real> {
         if (marrs[box_no](i, j, k) == 0) {
-          return {0.0, 0.0, 0.0, 0.0, 0.0, big, lowest, 0};
+          return {0.0, 0.0, 0.0, 0.0, 0.0, big, lowest};
         }
         const Real vol = varrs[box_no](i, j, k);
         const Real v = sarrs[box_no](i, j, k, a_comp);
         if (!std::isfinite(v)) {
-          return {vol, 0.0, 0.0, 0.0, 0.0, big, lowest, 1};
+          return {vol, 0.0, 0.0, 0.0, 1.0, big, lowest};
         }
-        return {vol, v * vol, std::abs(v) * vol, v * v * vol, std::abs(v), v,
-                v,   0};
+        return {vol, v * vol, std::abs(v) * vol, v * v * vol, 0.0, v, v};
       });
-    m.volume += amrex::get<0>(r);
-    m.sum += amrex::get<1>(r);
-    m.sumAbs += amrex::get<2>(r);
-    m.sumSq += amrex::get<3>(r);
-    m.maxAbs = amrex::max(m.maxAbs, amrex::get<4>(r));
-    m.min = amrex::min(m.min, amrex::get<5>(r));
-    m.max = amrex::max(m.max, amrex::get<6>(r));
-    m.nonFinite += amrex::get<7>(r);
+    a_sums[0] += amrex::get<0>(r);
+    a_sums[1] += amrex::get<1>(r);
+    a_sums[2] += amrex::get<2>(r);
+    a_sums[3] += amrex::get<3>(r);
+    a_sums[4] += amrex::get<4>(r);
+    a_maxes[0] = amrex::max(a_maxes[0], -amrex::get<5>(r));
+    a_maxes[1] = amrex::max(a_maxes[1], amrex::get<6>(r));
   }
-  Real sums[4] = {m.volume, m.sum, m.sumAbs, m.sumSq};
-  amrex::ParallelDescriptor::ReduceRealSum(sums, 4);
-  Real maxes[3] = {m.maxAbs, -m.min, m.max};
-  amrex::ParallelDescriptor::ReduceRealMax(maxes, 3);
-  amrex::ParallelDescriptor::ReduceLongSum(m.nonFinite);
-  m.volume = sums[0];
-  m.sum = sums[1];
-  m.sumAbs = sums[2];
-  m.sumSq = sums[3];
-  m.maxAbs = maxes[0];
-  m.min = -maxes[1];
-  m.max = maxes[2];
-  return m;
 }
 } // namespace
 
@@ -141,43 +121,58 @@ DiagSummary::compute(
   const amrex::Vector<const amrex::MultiFab*>& a_state,
   const amrex::Vector<std::string>& a_stateVar) const
 {
-  const auto cells = levelCells(a_state);
-  // One pass per field, also when it is in several lists
-  std::map<std::string, Moments> moments;
-  auto get = [&](const std::string& a_field) -> const Moments& {
-    auto it = moments.find(a_field);
-    if (it == moments.end()) {
-      it =
-        moments
-          .emplace(
-            a_field,
-            maskedMoments(a_state, cells, getFieldIndex(a_field, a_stateVar)))
-          .first;
+  // Each field once, also when it is in several lists, and every field's
+  // moments in one MPI reduction of sums and one of maxima
+  std::map<std::string, int> slot;
+  for (const auto* fields : {&m_integrals, &m_extrema, &m_norms}) {
+    for (const auto& f : *fields) {
+      slot.emplace(f, static_cast<int>(slot.size()));
     }
-    return it->second;
-  };
+  }
+  const auto cells = levelCells(a_state);
+  amrex::Vector<amrex::Real> sums(nSums * slot.size());
+  amrex::Vector<amrex::Real> maxes(nMaxes * slot.size());
+  for (const auto& [f, n] : slot) {
+    localMoments(
+      a_state, cells, getFieldIndex(f, a_stateVar), &sums[nSums * n],
+      &maxes[nMaxes * n]);
+  }
+  amrex::ParallelDescriptor::ReduceRealSum(
+    sums.data(), static_cast<int>(sums.size()));
+  amrex::ParallelDescriptor::ReduceRealMax(
+    maxes.data(), static_cast<int>(maxes.size()));
+
   // A field that is not finite somewhere, or no cells at all (every one
   // filtered out), gives NaN extrema and norms, so that a check on them
   // fails rather than passing on what is left; the integral of a NaN is NaN
   // too, and over no cells 0.
   const amrex::Real nan = std::numeric_limits<amrex::Real>::quiet_NaN();
+  auto sumsOf = [&](const std::string& f) { return &sums[nSums * slot.at(f)]; };
+  auto maxesOf = [&](const std::string& f) {
+    return &maxes[nMaxes * slot.at(f)];
+  };
+  auto undefined = [](const amrex::Real* a_s) {
+    return a_s[4] > 0.0 || a_s[0] <= 0.0;
+  };
   Summary s;
   for (const auto& f : m_integrals) {
-    const Moments& m = get(f);
-    s.integrals.push_back(m.nonFinite > 0 ? nan : m.sum);
+    const amrex::Real* m = sumsOf(f);
+    s.integrals.push_back(m[4] > 0.0 ? nan : m[1]);
   }
   for (const auto& f : m_extrema) {
-    const Moments& m = get(f);
-    const bool undefined = m.nonFinite > 0 || m.volume <= 0.0;
-    s.extrema.emplace_back(undefined ? nan : m.min, undefined ? nan : m.max);
+    const amrex::Real* m = sumsOf(f);
+    const amrex::Real* x = maxesOf(f);
+    s.extrema.emplace_back(
+      undefined(m) ? nan : -x[0], undefined(m) ? nan : x[1]);
   }
   for (const auto& f : m_norms) {
-    const Moments& m = get(f);
-    if (m.nonFinite > 0 || m.volume <= 0.0) {
+    const amrex::Real* m = sumsOf(f);
+    const amrex::Real* x = maxesOf(f);
+    if (undefined(m)) {
       s.norms.push_back({nan, nan, nan});
     } else {
       s.norms.push_back(
-        {m.sumAbs / m.volume, std::sqrt(m.sumSq / m.volume), m.maxAbs});
+        {m[2] / m[0], std::sqrt(m[3] / m[0]), amrex::max(x[0], x[1])});
     }
   }
   return s;
