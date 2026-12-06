@@ -129,16 +129,17 @@ struct Factory
   };
 
   virtual ~Factory() = default;
-  friend Base;
 
-protected:
-  // For the derived classes only: no slicing through a base reference
+private:
+  // For Base (and through it its derived classes) only: no slicing through
+  // a base reference, nor a Factory that is not Base's
+  friend Base;
+  Factory() = default;
   Factory(const Factory&) = default;
   Factory& operator=(const Factory&) = default;
   Factory(Factory&&) = default;
   Factory& operator=(Factory&&) = default;
 
-private:
   using CreatorFunc = std::unique_ptr<Base> (*)(Args...);
   using LookupTable = std::unordered_map<std::string, CreatorFunc>;
 
@@ -168,8 +169,6 @@ private:
     static auto* tbl = new LookupTable;
     return *tbl;
   }
-
-  Factory() = default;
 };
 
 template <class Base, class... Args>
