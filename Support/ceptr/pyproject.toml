@@ -30,7 +30,7 @@ pep8-naming = "^0.12.1"
 flake8-docstrings = "^1.7.0"
 flake8-use-fstring = "^1.4"
 flynt = "^0.77"
-clang-format = "==20.1.5"
+clang-format = "==22.1.8"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]

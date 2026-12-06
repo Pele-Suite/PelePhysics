@@ -350,8 +350,9 @@ SprayParticleContainer::updateParticles(
             if (at_bounds) {
               // Flags for the current position: outside a reflective wall or
               // wall adjacent
-              if (check_bounds(
-                    p.pos(), plo, phi, dx, bndry_lo, bndry_hi, bflags)) {
+              if (
+                check_bounds(
+                  p.pos(), plo, phi, dx, bndry_lo, bndry_hi, bflags)) {
                 Abort("Particle has incorrectly left the domain");
               }
             }

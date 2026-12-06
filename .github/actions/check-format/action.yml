@@ -1,0 +1,44 @@
+name: Check formatting
+description: >-
+  Runs clang-format on the tracked C++ sources (*.H, *.h, *.cpp) under the
+  given top-level directories, and fails on any difference. The style is
+  PelePhysics' .clang-format (PeleC and PeleLMeX link theirs to it), and the
+  version is the one CEPTR formats the generated mechanisms with
+  (Support/ceptr/pyproject.toml), so there is one pin for all three codes.
+  Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
+  submodule): run after checking out the code.
+inputs:
+  dirs:
+    description: The top-level directories to check, separated by spaces or new lines (e.g. "Source Exec").
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check formatting
+      # -eo pipefail: a failed git ls-files fails the step
+      shell: bash
+      env:
+        DIRS: ${{ inputs.dirs }}
+      run: |
+        pp="${GITHUB_ACTION_PATH}/../../.."
+        version=$(sed -n 's/^clang-format = "==\(.*\)"$/\1/p' "${pp}/Support/ceptr/pyproject.toml")
+        if [ -z "${version}" ]; then
+          echo "check-format: no clang-format pin (clang-format = \"==X\") in Support/ceptr/pyproject.toml"
+          exit 1
+        fi
+        # --force: replace a clang-format that pipx already has, of
+        # another version
+        pipx install --force "clang-format==${version}"
+        # The tracked C++ files under the directories (pathspecs, not a
+        # regex, so a directory name is taken as it is)
+        read -ra dirs <<< "$(tr -s '[:space:]' ' ' <<< "${DIRS}")"
+        pathspecs=()
+        for d in "${dirs[@]}"; do
+          pathspecs+=("${d}/*.[Hh]" "${d}/*.cpp")
+        done
+        if [ -z "$(git ls-files -- "${pathspecs[@]}")" ]; then
+          echo "check-format: no tracked C++ files under: ${dirs[*]}"
+          exit 1
+        fi
+        git ls-files -z -- "${pathspecs[@]}" |
+          xargs -0 -P "$(nproc)" -n 8 clang-format --style="file:${pp}/.clang-format" --dry-run --Werror

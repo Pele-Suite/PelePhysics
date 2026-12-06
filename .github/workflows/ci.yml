@@ -36,14 +36,12 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v7
+      # Shared with PeleC and PeleLMeX: the version is CEPTR's
+      # (Support/ceptr/pyproject.toml), so the generated mechanisms agree
       - name: Check formatting
-        shell: bash  # -eo pipefail: a failed git ls-files fails the step
-        run: |
-          # The version CEPTR formats the generated mechanisms with
-          # (Support/ceptr/pyproject.toml), so the two always agree
-          pipx install clang-format==20.1.5
-          git ls-files -z -- '*.[Hh]' '*.cpp' | grep -zE '^(Source|Testing|Mechanisms)/' |
-            xargs -0 -P "$(nproc)" -n 8 clang-format --dry-run --Werror
+        uses: ./.github/actions/check-format
+        with:
+          dirs: Source Testing Mechanisms
 
   Codespell:
     runs-on: ubuntu-latest

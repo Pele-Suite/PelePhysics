@@ -78,8 +78,9 @@ ReactorCvode::initCvode(
 #ifdef PELE_CVODE_FORCE_YCORDER
     a_NLS = SUNNonlinSol_FixedPoint(
       a_y, max_fp_accel, *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0)) {
+    if (
+      utils::check_flag(
+        static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0)) {
       return (1);
     }
 
@@ -95,8 +96,9 @@ ReactorCvode::initCvode(
     a_LS = SUNLinSol_cuSolverSp_batchQR(
       a_y, a_A, a_udata->cusolverHandle,
       *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_LS), "SUNLinSol_cuSolverSp_batchQR", 0)) {
+    if (
+      utils::check_flag(
+        static_cast<void*>(a_LS), "SUNLinSol_cuSolverSp_batchQR", 0)) {
       return (1);
     }
     flag = CVodeSetLinearSolver(a_cvode_mem, a_LS, a_A);
@@ -111,8 +113,9 @@ ReactorCvode::initCvode(
 #if defined(AMREX_USE_CUDA) && defined(PELE_CVODE_FORCE_YCORDER)
     a_LS = cvode::SUNLinSol_dense_custom(
       a_y, a_A, stream, *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_LS), "SUNLinSol_dense_custom", 0)) {
+    if (
+      utils::check_flag(
+        static_cast<void*>(a_LS), "SUNLinSol_dense_custom", 0)) {
       return (1);
     }
     flag = CVodeSetLinearSolver(a_cvode_mem, a_LS, a_A);
@@ -131,8 +134,8 @@ ReactorCvode::initCvode(
 #if defined(PELE_USE_MAGMA) && defined(PELE_CVODE_FORCE_YCORDER)
     a_LS =
       SUNLinSol_MagmaDense(a_y, a_A, *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_LS), "SUNLinSol_MagmaDense", 0)) {
+    if (
+      utils::check_flag(static_cast<void*>(a_LS), "SUNLinSol_MagmaDense", 0)) {
       return (1);
     }
     flag = CVodeSetLinearSolver(a_cvode_mem, a_LS, a_A);
@@ -271,14 +274,16 @@ ReactorCvode::initCvode(
 #ifdef PELE_CVODE_FORCE_YCORDER
     a_NLS = SUNNonlinSol_FixedPoint(
       a_y, max_fp_accel, *amrex::sundials::The_Sundials_Context());
-    if (static_cast<bool>(utils::check_flag(
-          static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0))) {
+    if (
+      static_cast<bool>(utils::check_flag(
+        static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0))) {
       return (1);
     }
 
     flag = CVodeSetNonlinearSolver(a_cvode_mem, a_NLS);
-    if (static_cast<bool>(
-          utils::check_flag(&flag, "CVodeSetNonlinearSolver", 1))) {
+    if (
+      static_cast<bool>(
+        utils::check_flag(&flag, "CVodeSetNonlinearSolver", 1))) {
       return (1);
     }
 #else
