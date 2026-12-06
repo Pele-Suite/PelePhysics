@@ -145,7 +145,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
       for (int n = 0; n < mani_data->Nvar; n++) {
         std::string nametmp = std::string(
           &(mani_data->varnames)[n * mani_data->len_str], mani_data->len_str);
-        if (nametmp.substr(0, 2) == "Y-") {
+        if (nametmp.starts_with("Y-")) {
           // A bit of a hack - if doing spray we only take the species involved
           // in spray phase change
 #ifdef PELE_USE_SPRAY
@@ -194,7 +194,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
       if (verbose > 0) {
         amrex::Print()
           << "Manifold EOS: Using linear density lookups : index = "
-          << parm_in->m_h_parm.idx_density << std::endl;
+          << parm_in->m_h_parm.idx_density << "\n";
       }
     } else if (density_lookup_type_string == "log") {
       parm_in->m_h_parm.dens_lookup = eos::density_lookup_type::log;
@@ -206,7 +206,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
       if (verbose > 0) {
         amrex::Print()
           << "Manifold EOS: Using logarithmic density lookups : index = "
-          << parm_in->m_h_parm.idx_density << std::endl;
+          << parm_in->m_h_parm.idx_density << "\n";
       }
     } else if (density_lookup_type_string == "inverse") {
       parm_in->m_h_parm.dens_lookup = eos::density_lookup_type::inverse;
@@ -214,7 +214,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
       if (verbose > 0) {
         amrex::Print()
           << "Manifold EOS: Using inverse density lookups : index = "
-          << parm_in->m_h_parm.idx_density << std::endl;
+          << parm_in->m_h_parm.idx_density << "\n";
       }
     } else {
       amrex::Abort("Invalid density lookup type supplied");
@@ -246,7 +246,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
           amrex::Print() << "Manifold EOS: Warning: No source term found for "
                             "manifold parameter "
                          << amrex::trim(dimname) << ", assuming SRC_"
-                         << amrex::trim(dimname) << " = 0" << std::endl;
+                         << amrex::trim(dimname) << " = 0\n";
         }
       }
     } else {
@@ -281,15 +281,17 @@ struct InitParm<eos::EosParm<eos::Manifold>>
             parm_in->m_h_parm.is_variance_of[idim] = jdim;
             if (verbose > 0) {
               amrex::Print() << "Manifold EOS: using " << dimname
-                             << " as variance of " << variance_of << std::endl;
+                             << " as variance of " << variance_of << "\n";
             }
             break;
           }
         }
         if (jdim == h_manf_data_in->Ndim) {
-          amrex::Abort(
-            "Manifold EOS: variance " + dimname + " is used but " +
-            variance_of + "does not exist");
+          std::string msg = "Manifold EOS: variance " + dimname;
+          msg += " is used but ";
+          msg += variance_of;
+          msg += " does not exist";
+          amrex::Abort(msg);
         }
       } else {
         parm_in->m_h_parm.is_variance_of[idim] = -1;

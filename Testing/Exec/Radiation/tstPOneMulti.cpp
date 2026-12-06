@@ -218,7 +218,7 @@ check_norm(amrex::MultiFab const& phi, amrex::MultiFab const& exact)
 
   amrex::Real L0norm = mf.norm0();
   amrex::Real L1norm = mf.norm1();
-  std::cout << " L0 norm:" << L0norm << ", L1 norm:" << L1norm << std::endl;
+  std::cout << " L0 norm:" << L0norm << ", L1 norm:" << L1norm << "\n";
 
   return L1norm;
 }
@@ -255,7 +255,7 @@ main(int argc, char* argv[])
     initMeshandData(
       amrpp, geom, grids, dmap, solution, rhs, exact_solution, acoef, bcoef,
       robin_a, robin_b, robin_f);
-    if (composite_solve) {
+    if (composite_solve != 0) {
 
       std::cout << "composite solve ... \n";
       PeleRad::POneMulti rte(
@@ -272,14 +272,14 @@ main(int argc, char* argv[])
 
     amrex::Real eps = 0.0;
     for (int ilev = 0; ilev < nlevels; ++ilev) {
-      auto dx = geom[ilev].CellSize();
+      const auto* dx = geom[ilev].CellSize();
       amrex::Real dvol = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
       eps = check_norm(solution[ilev], exact_solution[ilev]);
       eps *= dvol;
-      std::cout << "Level=" << ilev << ", normalized L1 norm:" << eps
-                << std::endl;
-      if (eps > eps_max)
+      std::cout << "Level=" << ilev << ", normalized L1 norm:" << eps << "\n";
+      if (eps > eps_max) {
         eps_max = eps;
+      }
     }
 
     // plot results
@@ -307,7 +307,6 @@ main(int argc, char* argv[])
 
   if (eps_max < 1e-2) {
     return (0);
-  } else {
-    return (-1);
   }
+  return (-1);
 }

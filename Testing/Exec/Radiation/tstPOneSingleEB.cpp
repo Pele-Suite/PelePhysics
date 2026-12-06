@@ -120,7 +120,7 @@ check_norm(
 
   amrex::Real L0norm = mf.norm0();
   amrex::Real L1norm = mf.norm1();
-  std::cout << " L0 norm:" << L0norm << ", L1 norm:" << L1norm << std::endl;
+  std::cout << " L0 norm:" << L0norm << ", L1 norm:" << L1norm << "\n";
 
   return L1norm;
 }
@@ -224,8 +224,7 @@ main(int argc, char* argv[])
 
     eps = check_norm(solution, exact_solution, vfrc);
     eps /= static_cast<amrex::Real>(n_cell * n_cell * n_cell);
-    std::cout << "n_cell=" << n_cell << ", normalized L1 norm:" << eps
-              << std::endl;
+    std::cout << "n_cell=" << n_cell << ", normalized L1 norm:" << eps << "\n";
 
     if (write) {
       std::cout << "write the results ... \n";
@@ -247,7 +246,6 @@ main(int argc, char* argv[])
 
   if (eps < 5e-3) {
     return (0);
-  } else {
-    return (-1);
   }
+  return (-1);
 }

@@ -4,6 +4,7 @@
 #include "../MeshMap/MeshMapEvaluatorInputs.H"
 #include <AMReX_FPC.H>
 #include <AMReX_PlotFileUtil.H>
+#include <utility>
 
 void
 printLowerDimIntVect(
@@ -235,8 +236,7 @@ DiagFramePlane::prepare(
         amrex::Print() << "DiagFramePlane: Dumping ghost cells because "
                           "requested location is "
                           "of bounds (" +
-                            m_diagfile + ")"
-                       << std::endl;
+                            m_diagfile + ")\n";
       }
       k0 = below ? domain.smallEnd(m_normal) : domain.bigEnd(m_normal);
       m_intwgt[lev][0] = below ? 1.0 : 0.0;
@@ -564,7 +564,7 @@ DiagFramePlane::VisMF2D(
   for (int i : pmap) {
     procsWithData.insert(i);
   }
-  if (static_cast<int>(procsWithData.size()) < nOutFiles) {
+  if (std::cmp_less(procsWithData.size(), nOutFiles)) {
     useSparseFPP = true;
     for (int it : procsWithData) {
       procsWithDataVector.push_back(it);

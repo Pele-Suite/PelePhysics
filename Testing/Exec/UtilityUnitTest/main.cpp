@@ -195,14 +195,14 @@ main(int argc, char* argv[])
   tabfunc.get_value(idxT, invals.data(), outval);
   AMREX_ALWAYS_ASSERT(amrex::almostEqual(outval, 3.60));
   tabfunc_par.deallocate();
-  amrex::Print() << "TabulatedFunction Tests passed" << std::endl;
+  amrex::Print() << "TabulatedFunction Tests passed\n";
 
   // Test Unit Conversions
   AMREX_ALWAYS_ASSERT(m2c::Length(1.0) == 100.0);
   AMREX_ALWAYS_ASSERT(c2m::Length(1.0, 2) == 1.0e-4);
   AMREX_ALWAYS_ASSERT(m2c::Mass(c2m::Mass(1.0)) == 1.0);
   AMREX_ALWAYS_ASSERT(m2c::Mu(1.0) == m2c::Mass(1.0) / m2c::Length(1.0));
-  amrex::Print() << "Unit Conversion Tests Passed" << std::endl;
+  amrex::Print() << "Unit Conversion Tests Passed\n";
 
   // Test locate function
   amrex::Array<amrex::Real, 5> sorted_data{0.0, 0.2, 0.5, 0.9, 1.0};
@@ -217,7 +217,7 @@ main(int argc, char* argv[])
   x = 0.25;
   pele::physics::utilities::locate(sorted_data.data(), length, x, idxlo);
   AMREX_ALWAYS_ASSERT(idxlo == 1);
-  amrex::Print() << "Locate Tests Passed" << std::endl;
+  amrex::Print() << "Locate Tests Passed\n";
 
   // Test rectangle circle intersection area
   // Quarter circle intersection
@@ -242,10 +242,10 @@ main(int argc, char* argv[])
   amrex::Real A3 = pele::physics::utilities::rectangle_circle_intersection_area(
     x0, x1, y0, y1, cx, cy, r);
   AMREX_ALWAYS_ASSERT(std::abs(A3 - 1.0) < 1e-14);
-  amrex::Print() << "Intersection Area Tests Passed" << std::endl;
+  amrex::Print() << "Intersection Area Tests Passed\n";
 
   testDiagSummary();
-  amrex::Print() << "DiagSummary Tests Passed" << std::endl;
+  amrex::Print() << "DiagSummary Tests Passed\n";
 
   amrex::Finalize();
   return 0;

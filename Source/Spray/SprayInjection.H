@@ -82,7 +82,7 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
       // If at the last dpm time
       if (m_verbose > 0) {
         amrex::Print() << "\nCollecting particle data at DPM time "
-                       << dummy_time << std::endl;
+                       << dummy_time << "\n";
       }
       if (
         dummy_time == spray_jet->m_cur_inj_dpm_time &&

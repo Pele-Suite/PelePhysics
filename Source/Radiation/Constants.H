@@ -26,7 +26,7 @@ struct RadComps
     for (auto const& [name, indx] : species) {
       if (indx >= 0) {
         std::cout << " include radiative gas: " << name << ", the index is "
-                  << indx << std::endl;
+                  << indx << "\n";
       }
     }
   }

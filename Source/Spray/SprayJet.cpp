@@ -3,9 +3,10 @@
 #include <AMReX_ParmParse.H>
 #include "SprayParticles.H"
 #include <list>
+#include <utility>
 
 // Constructor where parameters are set from input file
-SprayJet::SprayJet(const std::string& jet_name, const amrex::Geometry& geom)
+SprayJet::SprayJet(std::string jet_name, const amrex::Geometry& geom)
   : m_jetName(std::move(jet_name))
 {
   std::string ppspray = "spray." + m_jetName;
@@ -182,7 +183,7 @@ SprayJet::SprayJet(const std::string& jet_name, const amrex::Geometry& geom)
 
 // Constructor for assigning parameters directly
 SprayJet::SprayJet(
-  const std::string& jet_name,
+  std::string jet_name,
   const amrex::Geometry& geom,
   const amrex::RealVect jet_cent,
   const amrex::RealVect jet_norm,
@@ -295,7 +296,7 @@ read_inject_file(std::ifstream& in)
 
 void
 SprayJet::readROI(
-  const std::string roi_file, const amrex::Real rho_part, const amrex::Real cd)
+  const std::string& roi_file, const amrex::Real rho_part, const amrex::Real cd)
 {
   amrex::Real jet_area = 0.25 * M_PI * std::pow(m_jetDia, 2);
   std::string firstline, remaininglines;
@@ -321,10 +322,10 @@ SprayJet::readROI(
   amrex::Real prev_time = 0.;
   while (std::getline(iss, remaininglines)) {
     // Replace any semi-colons with spaces
-    std::size_t pos = remaininglines.find(";");
+    std::size_t pos = remaininglines.find(';');
     while (pos != std::string::npos) {
       remaininglines.replace(pos, 1, " ");
-      pos = remaininglines.find(";");
+      pos = remaininglines.find(';');
     }
     std::istringstream sinput(remaininglines);
     amrex::Real time, mdot;

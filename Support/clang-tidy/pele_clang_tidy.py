@@ -17,6 +17,14 @@ runs find the same checks as CI.
       filters anchored at the Pele checkouts. CMake builds use them
       (PeleClangTidy.cmake).
 
+  pele_clang_tidy.py check --build-dir DIR [--checks CHECKS] [--fix]
+                          [--clang-tidy EXE] [-j N] [FILE_REGEX ...]
+      A local run of the units CI checks (without its database): every Pele
+      translation unit of a configured build (cmake -C build.cmake), once per
+      set of macros, or only those whose path matches a FILE_REGEX, with the
+      run-clang-tidy of the same LLVM. --checks narrows the checks, e.g.
+      '-*,performance-avoid-endl'; --fix applies the fixes clang-tidy offers.
+
   pele_clang_tidy.py setup --clang-tidy EXE --name NAME
   pele_clang_tidy.py run --build-dir DIR
       CI, with AMReX's database of units that passed (Tools/C_scripts/mmclt.py):
@@ -33,8 +41,10 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AMREX = os.path.join(HERE, "..", "..", "Submodules", "amrex")
@@ -207,6 +217,95 @@ def cmd_args(opts):
     print(";".join(args) if opts.format == "cmake" else shlex.join(args))
 
 
+def pele_units(entries):
+    """The Pele translation units of a compile_commands.json, by the source's
+    own path (not its include paths, which AMReX's SUNDIALS bindings,
+    compiled into the PelePhysics library, share): (entry, tokens), one per
+    source and set of macros.
+
+    A code's Source files are compiled once per executable (27 times for
+    PeleC's Advance.cpp), mostly with the same macros and a different
+    mechanism's headers. Check each source once per set of macros (the EOS,
+    transport, soot, spray... choices), not per executable: 2-3 times fewer
+    units. This misses what the skipped executables' own headers change in a
+    source: a mechanism's macros, and the case's headers (PeleC puts each
+    case's directory, with its prob.H and prob_parm.H, on the include path
+    of every source), such as a template instantiated with a case's types.
+    Those headers themselves are still checked, in their case's own units."""
+    pele_dirs = re.compile(PELE_DIRS)
+    not_pele = re.compile(NOT_PELE)
+    seen = set()
+    for e in entries:
+        src = os.path.realpath(os.path.join(e["directory"], e["file"]))
+        if not pele_dirs.search(src) or not_pele.search(src):
+            continue
+        tokens = e.get("arguments") or shlex.split(e["command"])
+        key = (src, frozenset(t for t in tokens if t.startswith("-D")))
+        if key not in seen:
+            seen.add(key)
+            yield e, tokens
+
+
+def read_compile_commands(build_dir):
+    commands = os.path.join(build_dir, "compile_commands.json")
+    try:
+        with open(commands) as f:
+            return commands, json.load(f)
+    except (OSError, ValueError) as e:
+        sys.exit(f"pele_clang_tidy: cannot read {commands} (configure with build.cmake, "
+                 f"which exports it): {e}")
+
+
+def cmd_check(opts):
+    clang_tidy = shutil.which(opts.clang_tidy)
+    if clang_tidy is None:
+        sys.exit(f"pele_clang_tidy: cannot find {opts.clang_tidy}")
+    # The helpers of the same LLVM: next to clang-tidy, or on the PATH with
+    # its suffix (-21 on apt)
+    bindir = os.path.dirname(os.path.realpath(clang_tidy))
+    suffix = re.sub(r"^clang-tidy", "", os.path.basename(clang_tidy))
+
+    def tool(name):
+        for t in (os.path.join(bindir, name + suffix), os.path.join(bindir, name)):
+            if os.path.isfile(t):
+                return t
+        return shutil.which(name + suffix) if suffix else None
+
+    run_clang_tidy = tool("run-clang-tidy")
+    if run_clang_tidy is None:
+        sys.exit(f"pele_clang_tidy: no run-clang-tidy of the same LLVM as {clang_tidy}")
+    commands, entries = read_compile_commands(opts.build_dir)
+    units = [e for e, _ in pele_units(entries)]
+    if not units:
+        sys.exit(f"pele_clang_tidy: no Pele translation units in {commands}")
+    argv = [
+        run_clang_tidy, "-quiet", f"-j{opts.jobs}",
+        f"-clang-tidy-binary={clang_tidy}",
+        # run-clang-tidy spells clang-tidy's --options with one dash
+        *(a[1:] for a in clang_tidy_args()),
+    ]
+    if opts.checks:
+        argv.append(f"-checks={opts.checks}")
+    if opts.fix:
+        replacements = tool("clang-apply-replacements")
+        if replacements is None:
+            sys.exit("pele_clang_tidy: --fix needs clang-apply-replacements of the same LLVM")
+        argv += ["-fix", f"-clang-apply-replacements-binary={replacements}"]
+    if sys.platform == "darwin":
+        # An LLVM clang-tidy (Homebrew's) does not find the SDK by itself
+        with contextlib.suppress(OSError, subprocess.CalledProcessError):
+            sdk = subprocess.run(["xcrun", "--show-sdk-path"], check=True,
+                                 capture_output=True, text=True).stdout.strip()
+            if sdk:
+                argv.append(f"-extra-arg=-isysroot{sdk}")
+    argv += opts.files  # run-clang-tidy's own filter on the units' paths
+    # The units CI checks (pele_units), in a database of their own
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "compile_commands.json"), "w") as f:
+            json.dump(units, f)
+        return subprocess.run(argv + [f"-p={tmp}"]).returncode
+
+
 def github_env(**variables):
     """Set variables for the job's later steps (or print them, outside CI)."""
     path = os.environ.get("GITHUB_ENV")
@@ -253,43 +352,13 @@ def cmd_run(opts):
     except KeyError as e:
         sys.exit(f"pele_clang_tidy: {e.args[0]} is not set: run setup first")
     mmclt = load_mmclt()
-    commands = os.path.join(opts.build_dir, "compile_commands.json")
-    try:
-        with open(commands) as f:
-            entries = json.load(f)
-    except (OSError, ValueError) as e:
-        sys.exit(f"pele_clang_tidy: cannot read {commands} (configure with build.cmake, "
-                 f"which exports it): {e}")
+    commands, entries = read_compile_commands(opts.build_dir)
 
-    # The Pele translation units of the build, by the source's own path (not
-    # its include paths, which AMReX's SUNDIALS bindings, compiled into the
-    # PelePhysics library, share), as mmclt's (cwd, compiler, arguments,
-    # source, miss) compilations, every one a miss: the database alone
-    # decides what to check.
-    #
-    # A code's Source files are compiled once per executable (27 times for
-    # PeleC's Advance.cpp), mostly with the same macros and a different
-    # mechanism's headers. Check each source once per set of macros (the
-    # EOS, transport, soot, spray... choices), not per executable: 2-3 times
-    # fewer units. This misses what the skipped executables' own headers
-    # change in a source: a mechanism's macros, and the case's headers
-    # (PeleC puts each case's directory, with its prob.H and prob_parm.H, on
-    # the include path of every source), such as a template instantiated
-    # with a case's types. Those headers themselves are still checked, in
-    # their case's own units.
-    pele_dirs = re.compile(PELE_DIRS)
-    not_pele = re.compile(NOT_PELE)
+    # The Pele translation units (pele_units) as mmclt's (cwd, compiler,
+    # arguments, source, miss) compilations, every one a miss: the database
+    # alone decides what to check.
     compilations = []
-    seen = set()
-    for e in entries:
-        src = os.path.realpath(os.path.join(e["directory"], e["file"]))
-        if not pele_dirs.search(src) or not_pele.search(src):
-            continue
-        tokens = e.get("arguments") or shlex.split(e["command"])
-        key = (src, frozenset(t for t in tokens if t.startswith("-D")))
-        if key in seen:
-            continue
-        seen.add(key)
+    for e, tokens in pele_units(entries):
         while tokens and os.path.basename(tokens[0]).startswith("ccache"):
             tokens = tokens[1:]  # a compiler launcher
         parsed = mmclt.split_command(tokens)
@@ -352,6 +421,17 @@ def main():
     p = sub.add_parser("args", help="print the clang-tidy arguments")
     p.add_argument("--format", choices=("shell", "cmake"), default="shell")
     p.set_defaults(func=cmd_args)
+    p = sub.add_parser("check", help="a local run over a configured build")
+    p.add_argument("--build-dir", required=True,
+                   help="the configured build (with build.cmake), for its compile_commands.json")
+    p.add_argument("--checks", help="clang-tidy's -checks, after the generated .clang-tidy's")
+    p.add_argument("--fix", action="store_true", help="apply clang-tidy's fixes")
+    p.add_argument("--clang-tidy", default="clang-tidy",
+                   help="clang-tidy executable (CI uses version 21)")
+    p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
+    p.add_argument("files", nargs="*", metavar="FILE_REGEX",
+                   help="check only the units whose path matches one of these")
+    p.set_defaults(func=cmd_check)
     p = sub.add_parser("setup", help="CI: set up the database names")
     p.add_argument("--clang-tidy", required=True, help="clang-tidy executable")
     p.add_argument("--name", required=True,

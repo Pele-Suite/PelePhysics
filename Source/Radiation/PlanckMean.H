@@ -23,7 +23,8 @@ private:
 
   AMREX_GPU_HOST
   void read_kp_file(
-    std::string file_path, amrex::GpuArray<amrex::Real, 126UL>& file_data)
+    const std::string& file_path,
+    amrex::GpuArray<amrex::Real, 126UL>& file_data)
   {
     std::ifstream datastream(file_path);
     if (!datastream.is_open()) {
@@ -57,7 +58,7 @@ public:
   PlanckMean() = default;
 
   AMREX_GPU_HOST
-  PlanckMean(std::string data_path) { load(data_path); }
+  PlanckMean(const std::string& data_path) { load(data_path); }
 
   AMREX_GPU_HOST
   PlanckMean(PlanckMean const&) = delete;
@@ -66,7 +67,7 @@ public:
   PlanckMean& operator=(PlanckMean const&) = delete;
 
   AMREX_GPU_HOST
-  void load(std::string data_path)
+  void load(const std::string& data_path)
   {
     read_kp_file(data_path + "/kpl_co2.dat", kpco2_);
     read_kp_file(data_path + "/kpl_h2o.dat", kph2o_);

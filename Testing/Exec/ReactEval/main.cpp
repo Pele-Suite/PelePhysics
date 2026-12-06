@@ -107,11 +107,11 @@ main(int argc, char* argv[])
     int use_typ_vals = 0;
     ppode.query("use_typ_vals", use_typ_vals);
 
-    amrex::Print() << "ODE solver: " << chem_integrator << std::endl;
+    amrex::Print() << "ODE solver: " << chem_integrator << "\n";
     amrex::Print() << "Type of reactor: "
                    << (ode_iE == 1 ? "e (PeleC)" : "h (PeleLM)")
-                   << std::endl; // <---- FIXME
-    amrex::Print() << "Fuel: " << fuel_name << ", Oxy: O2" << std::endl;
+                   << "\n"; // <---- FIXME
+    amrex::Print() << "Fuel: " << fuel_name << ", Oxy: O2\n";
 
     /* Mixture info */
     int fuel_idx = -1;
@@ -694,7 +694,7 @@ main(int argc, char* argv[])
       for (int i = 0; i < NUM_SPECIES + 1; ++i) {
         amrex::Print() << amrex::max<amrex::Real>(1.e-10, mf[0].max(i)) << " ";
       }
-      amrex::Print() << std::endl;
+      amrex::Print() << "\n";
     }
 
     if (do_plt) {

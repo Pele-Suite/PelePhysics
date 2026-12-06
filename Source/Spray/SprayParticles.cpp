@@ -175,7 +175,7 @@ SprayParticleContainer::updateParticles(
       part_type = "Virtual";
     }
     Print() << move_string << " on " << part_type << " particles on level "
-            << level << std::endl;
+            << level << "\n";
   }
   const auto dxiarr = this->Geom(level).InvCellSizeArray();
   const auto dxarr = this->Geom(level).CellSizeArray();

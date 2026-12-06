@@ -2,7 +2,8 @@
 #include <AMReX_Arena.H>
 #include <AMReX_Gpu.H>
 
-static std::string
+namespace {
+std::string
 read_pmf_file(std::ifstream& in)
 {
   return static_cast<std::stringstream const&>(
@@ -10,7 +11,7 @@ read_pmf_file(std::ifstream& in)
     .str();
 }
 
-static bool
+bool
 checkQuotes(const std::string& str)
 {
   int count = 0;
@@ -21,6 +22,7 @@ checkQuotes(const std::string& str)
   }
   return (count % 2) == 0;
 }
+} // namespace
 
 namespace pele::physics {
 
@@ -67,8 +69,7 @@ InitParm<PMF::PmfData::DataContainer>::read_pmf(
   }
 
   // Check variable names
-  amrex::Print() << variable_count << " variables found in PMF file"
-                 << std::endl;
+  amrex::Print() << variable_count << " variables found in PMF file\n";
   if (variable_count != (NUM_SPECIES + 4)) {
     amrex::Abort("PMF file must have NUM_SPECIES+4 variables");
   }
@@ -78,7 +79,7 @@ InitParm<PMF::PmfData::DataContainer>::read_pmf(
   while (std::getline(iss, remaininglines)) {
     line_count++;
   }
-  amrex::Print() << line_count << " data lines found in PMF file" << std::endl;
+  amrex::Print() << line_count << " data lines found in PMF file\n";
 
   h_pmf_data.m_nPoint = line_count;
   h_pmf_data.m_nVar = variable_count - 1;

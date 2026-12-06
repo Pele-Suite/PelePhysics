@@ -261,14 +261,14 @@ public:
 
   void print()
   {
-    amrex::Print() << "Number of layers: " << num_layers << std::endl;
-    amrex::Print() << "Input size: " << inpsize << std::endl;
-    amrex::Print() << std::endl;
-    amrex::Print() << "Outgoing Sizes:" << std::endl;
+    amrex::Print() << "Number of layers: " << num_layers << "\n";
+    amrex::Print() << "Input size: " << inpsize << "\n";
+    amrex::Print() << "\n";
+    amrex::Print() << "Outgoing Sizes:\n";
     for (int i = 0; i < num_layers; i++) {
-      amrex::Print() << layers[i]->nout << std::endl;
+      amrex::Print() << layers[i]->nout << "\n";
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << "\n";
   }
 
   AMREX_GPU_HOST_DEVICE

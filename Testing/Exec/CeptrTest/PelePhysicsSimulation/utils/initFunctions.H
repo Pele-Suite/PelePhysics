@@ -75,11 +75,11 @@ parseInput(
   use_typ_vals = 0;
   ppode.query("use_typ_vals", use_typ_vals);
 
-  amrex::Print() << "ODE solver: " << chem_integrator << std::endl;
+  amrex::Print() << "ODE solver: " << chem_integrator << "\n";
   amrex::Print() << "Type of reactor: "
                  << (ode_iE == 1 ? "e (PeleC)" : "h (PeleLM)")
-                 << std::endl; // <---- FIXME
-  amrex::Print() << "Fuel: " << fuel_name << ", Oxy: O2" << std::endl;
+                 << "\n"; // <---- FIXME
+  amrex::Print() << "Fuel: " << fuel_name << ", Oxy: O2\n";
 
   // ~~~~ Geometry
   ncells = {AMREX_D_DECL(1, 1, 1)};

@@ -284,7 +284,7 @@ UniqueRandomSubset(
   amrex::Vector<int> uSetTemp;
   while (copySet.size() < static_cast<unsigned long>(setSize)) {
     int r = static_cast<int>(Random_int(poolSize));
-    if (copySet.find(r) == copySet.end()) {
+    if (!copySet.contains(r)) {
       copySet.insert(r);
       uSetTemp.push_back(r);
     }
@@ -292,7 +292,7 @@ UniqueRandomSubset(
   uSet = uSetTemp;
   if (printSet) {
     for (int i(0); i < uSet.size(); ++i) {
-      std::cout << "uSet[" << i << "]  = " << uSet[i] << std::endl;
+      std::cout << "uSet[" << i << "]  = " << uSet[i] << "\n";
     }
   }
 }

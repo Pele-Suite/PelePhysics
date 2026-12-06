@@ -56,11 +56,11 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
   }
 
   if (m_tfp.m_verbose > 0) {
-    amrex::Print() << "================ Init Turbulent Forcing ================"
-                   << std::endl;
-    amrex::Print() << "Lx = " << Lx << std::endl;
-    amrex::Print() << "Ly = " << Ly << std::endl;
-    amrex::Print() << "Lz = " << Lz << std::endl;
+    amrex::Print()
+      << "================ Init Turbulent Forcing ================\n";
+    amrex::Print() << "Lx = " << Lx << "\n";
+    amrex::Print() << "Ly = " << Ly << "\n";
+    amrex::Print() << "Lz = " << Lz << "\n";
   }
 
   //
@@ -92,11 +92,11 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
     m_tfp.m_nmodes * static_cast<int>(std::lround(Lz / m_tfp.m_Lmin));
 
   if (m_tfp.m_verbose > 0) {
-    amrex::Print() << "Lmin = " << m_tfp.m_Lmin << std::endl;
-    amrex::Print() << "kappaMax = " << m_tfp.m_kappaMax << std::endl;
-    amrex::Print() << "nxmodes = " << m_tfp.m_nxmodes << std::endl;
-    amrex::Print() << "nymodes = " << m_tfp.m_nymodes << std::endl;
-    amrex::Print() << "nzmodes = " << m_tfp.m_nzmodes << std::endl;
+    amrex::Print() << "Lmin = " << m_tfp.m_Lmin << "\n";
+    amrex::Print() << "kappaMax = " << m_tfp.m_kappaMax << "\n";
+    amrex::Print() << "nxmodes = " << m_tfp.m_nxmodes << "\n";
+    amrex::Print() << "nymodes = " << m_tfp.m_nymodes << "\n";
+    amrex::Print() << "nzmodes = " << m_tfp.m_nzmodes << "\n";
   }
 
   m_tfp.m_freqMin = 1.0 / m_tfp.m_forcing_time_scale_max;
@@ -106,12 +106,12 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
   if (m_tfp.m_verbose > 0) {
     amrex::Print() << "force_scale = " << m_tfp.m_force_scale << "\n";
     amrex::Print() << "forcing_time_scale_min = "
-                   << m_tfp.m_forcing_time_scale_min << std::endl;
+                   << m_tfp.m_forcing_time_scale_min << "\n";
     amrex::Print() << "forcing_time_scale_max = "
-                   << m_tfp.m_forcing_time_scale_max << std::endl;
-    amrex::Print() << "freqMin = " << m_tfp.m_freqMin << std::endl;
-    amrex::Print() << "freqMax = " << m_tfp.m_freqMax << std::endl;
-    amrex::Print() << "freqDiff = " << m_tfp.m_freqDiff << std::endl;
+                   << m_tfp.m_forcing_time_scale_max << "\n";
+    amrex::Print() << "freqMin = " << m_tfp.m_freqMin << "\n";
+    amrex::Print() << "freqMax = " << m_tfp.m_freqMax << "\n";
+    amrex::Print() << "freqDiff = " << m_tfp.m_freqDiff << "\n";
   }
 
   // tmp CPU storage that holds everything in one flat array
@@ -123,10 +123,11 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
   // Separate out forcing data into individual Array4's
   int i_arr = 0;
   constexpr int fd_ncomp = 1;
-  constexpr amrex::Dim3 fd_begin{0, 0, 0};
+  constexpr amrex::Dim3 fd_begin{.x = 0, .y = 0, .z = 0};
   constexpr amrex::Dim3 fd_end{
-    TurbForcingParm::m_array_size, TurbForcingParm::m_array_size,
-    TurbForcingParm::m_array_size};
+    .x = TurbForcingParm::m_array_size,
+    .y = TurbForcingParm::m_array_size,
+    .z = TurbForcingParm::m_array_size};
 
   amrex::Array4<amrex::Real> FTX(
     &tmp_buffer[(i_arr++) * num_elmts], fd_begin, fd_end, fd_ncomp);
@@ -174,7 +175,7 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
 
   if (m_tfp.m_verbose > 0) {
     amrex::Print() << "Mode step = " << xstep << " " << ystep << " " << zstep
-                   << std::endl;
+                   << "\n";
   }
 
   for (int kz = m_tfp.m_mode_start * zstep; kz <= m_tfp.m_nzmodes;
@@ -230,7 +231,7 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
           if (kappa < 0.000001) {
             if (m_tfp.m_verbose > 0) {
               amrex::Print()
-                << "   ZERO AMPLITUDE MODE " << kx << ky << kz << std::endl;
+                << "   ZERO AMPLITUDE MODE " << kx << ky << kz << "\n";
             }
             FAX(kx, ky, kz) = 0.;
             FAY(kx, ky, kz) = 0.;
@@ -279,21 +280,21 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
                                   FAX(kx, ky, kz) * FAX(kx, ky, kz) +
                                   FAY(kx, ky, kz) * FAY(kx, ky, kz) +
                                   FAZ(kx, ky, kz) * FAZ(kx, ky, kz))
-                             << std::endl;
-              amrex::Print() << "   Amplitudes - A" << std::endl;
+                             << "\n";
+              amrex::Print() << "   Amplitudes - A\n";
               amrex::Print() << FAX(kx, ky, kz) << " " << FAY(kx, ky, kz) << " "
-                             << FAZ(kx, ky, kz) << std::endl;
-              amrex::Print() << "   Frequencies" << std::endl;
-              amrex::Print() << FTX(kx, ky, kz) << std::endl;
-              amrex::Print() << "   TAT" << std::endl;
-              amrex::Print() << TAT(kx, ky, kz) << std::endl;
-              amrex::Print() << "   Amplitudes - AA" << std::endl;
+                             << FAZ(kx, ky, kz) << "\n";
+              amrex::Print() << "   Frequencies\n";
+              amrex::Print() << FTX(kx, ky, kz) << "\n";
+              amrex::Print() << "   TAT\n";
+              amrex::Print() << TAT(kx, ky, kz) << "\n";
+              amrex::Print() << "   Amplitudes - AA\n";
               amrex::Print() << FPXX(kx, ky, kz) << " " << FPYX(kx, ky, kz)
-                             << " " << FPZX(kx, ky, kz) << std::endl;
+                             << " " << FPZX(kx, ky, kz) << "\n";
               amrex::Print() << FPXY(kx, ky, kz) << " " << FPYY(kx, ky, kz)
-                             << " " << FPZY(kx, ky, kz) << std::endl;
+                             << " " << FPZY(kx, ky, kz) << "\n";
               amrex::Print() << FPXZ(kx, ky, kz) << " " << FPYZ(kx, ky, kz)
-                             << " " << FPZZ(kx, ky, kz) << std::endl;
+                             << " " << FPZZ(kx, ky, kz) << "\n";
             }
           }
         }
@@ -354,7 +355,7 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
           if (kappa < 0.000001) {
             if (m_tfp.m_verbose > 0) {
               amrex::Print()
-                << "   ZERO AMPLITUDE MODE " << kx << ky << kz << std::endl;
+                << "   ZERO AMPLITUDE MODE " << kx << ky << kz << "\n";
             }
             FAX(kx, ky, kz) = 0.;
             FAY(kx, ky, kz) = 0.;
@@ -406,21 +407,21 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
                                   FAX(kx, ky, kz) * FAX(kx, ky, kz) +
                                   FAY(kx, ky, kz) * FAY(kx, ky, kz) +
                                   FAZ(kx, ky, kz) * FAZ(kx, ky, kz))
-                             << std::endl;
-              amrex::Print() << "   Amplitudes - A" << std::endl;
+                             << "\n";
+              amrex::Print() << "   Amplitudes - A\n";
               amrex::Print() << FAX(kx, ky, kz) << " " << FAY(kx, ky, kz) << " "
-                             << FAZ(kx, ky, kz) << std::endl;
-              amrex::Print() << "   Frequencies" << std::endl;
-              amrex::Print() << FTX(kx, ky, kz) << std::endl;
-              amrex::Print() << "   TAT" << std::endl;
-              amrex::Print() << TAT(kx, ky, kz) << std::endl;
-              amrex::Print() << "   Amplitudes - AA" << std::endl;
+                             << FAZ(kx, ky, kz) << "\n";
+              amrex::Print() << "   Frequencies\n";
+              amrex::Print() << FTX(kx, ky, kz) << "\n";
+              amrex::Print() << "   TAT\n";
+              amrex::Print() << TAT(kx, ky, kz) << "\n";
+              amrex::Print() << "   Amplitudes - AA\n";
               amrex::Print() << FPXX(kx, ky, kz) << " " << FPYX(kx, ky, kz)
-                             << " " << FPZX(kx, ky, kz) << std::endl;
+                             << " " << FPZX(kx, ky, kz) << "\n";
               amrex::Print() << FPXY(kx, ky, kz) << " " << FPYY(kx, ky, kz)
-                             << " " << FPZY(kx, ky, kz) << std::endl;
+                             << " " << FPZY(kx, ky, kz) << "\n";
               amrex::Print() << FPXZ(kx, ky, kz) << " " << FPYZ(kx, ky, kz)
-                             << " " << FPZZ(kx, ky, kz) << std::endl;
+                             << " " << FPZZ(kx, ky, kz) << "\n";
             }
           }
         }
@@ -429,15 +430,14 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
   }
 
   if (m_tfp.m_verbose > 0) {
-    amrex::Print() << "mode_count = " << mode_count << std::endl;
-    amrex::Print() << "reduced_mode_count = " << reduced_mode_count
-                   << std::endl;
+    amrex::Print() << "mode_count = " << mode_count << "\n";
+    amrex::Print() << "reduced_mode_count = " << reduced_mode_count << "\n";
     if (m_tfp.m_spectrum_type == 1) {
-      amrex::Print() << "Spectrum type 1" << std::endl;
+      amrex::Print() << "Spectrum type 1\n";
     } else if (m_tfp.m_spectrum_type == 2) {
-      amrex::Print() << "Spectrum type 2" << std::endl;
+      amrex::Print() << "Spectrum type 2\n";
     } else {
-      amrex::Print() << "Spectrum type OTHER" << std::endl;
+      amrex::Print() << "Spectrum type OTHER\n";
     }
   }
 
@@ -458,8 +458,8 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
   }
 
   if (m_tfp.m_verbose > 0) {
-    amrex::Print() << "========================================================"
-                   << std::endl;
+    amrex::Print()
+      << "========================================================\n";
   }
   m_turbforcing_initialized = true;
 }
@@ -519,10 +519,11 @@ TurbForcing::addTurbVelForces(
   constexpr int num_elmts = TurbForcingParm::m_array_size *
                             TurbForcingParm::m_array_size *
                             TurbForcingParm::m_array_size;
-  constexpr amrex::Dim3 fd_begin{0, 0, 0};
+  constexpr amrex::Dim3 fd_begin{.x = 0, .y = 0, .z = 0};
   constexpr amrex::Dim3 fd_end{
-    TurbForcingParm::m_array_size, TurbForcingParm::m_array_size,
-    TurbForcingParm::m_array_size};
+    .x = TurbForcingParm::m_array_size,
+    .y = TurbForcingParm::m_array_size,
+    .z = TurbForcingParm::m_array_size};
 
   amrex::Array4<amrex::Real> FTX(
     &m_tfp.m_forcedata[(i_arr++) * num_elmts], fd_begin, fd_end, fd_ncomp);

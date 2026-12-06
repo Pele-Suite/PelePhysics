@@ -114,13 +114,12 @@ ReactorArkode::init(int reactor_type, int /*ncells*/)
   }
 
   if (use_erkstep == 1) {
-    amrex::Print() << "  Using ERKStep" << std::endl;
+    amrex::Print() << "  Using ERKStep\n";
   } else {
-    amrex::Print() << "  Using ARKStep" << std::endl;
+    amrex::Print() << "  Using ARKStep\n";
   }
-  amrex::Print() << "  Using " << method_string << " method" << std::endl;
-  amrex::Print() << "  Using the " << controller_string << " controller"
-                 << std::endl;
+  amrex::Print() << "  Using " << method_string << " method\n";
+  amrex::Print() << "  Using the " << controller_string << " controller\n";
 
   if (atomic_reductions != 0) {
     amrex::Print() << "  Using atomic reductions\n";
