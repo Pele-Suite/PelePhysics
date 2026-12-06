@@ -16,8 +16,9 @@ runs:
         start=${COMPILER_CACHE_START:?not set by setup-ccache}
         ccache --evict-older-than $(( $(date +%s) - start + 60 ))s
         # Nothing writes ~/.cache/ctcache any more (see setup-ccache): empty
-        # what an older cache restored into it, so it is not saved again.
-        find "${HOME}/.cache/ctcache" -mindepth 1 -delete
+        # what an older cache restored into it, so it is not saved again
+        # (also when a step removed the directory).
+        rm -rf "${HOME}/.cache/ctcache" && mkdir -p "${HOME}/.cache/ctcache"
     - name: Save the caches
       if: env.SAVE_CCACHE == 'true'
       uses: actions/cache/save@v6

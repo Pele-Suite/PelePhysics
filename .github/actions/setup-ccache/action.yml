@@ -66,8 +66,10 @@ runs:
         # For save-ccache. Not CCACHE_* names: ccache reads those.
         echo "COMPILER_CACHE_KEY=${KEY}-git-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
         # The same directories on every runner (ccache's own default differs
-        # on macOS), so that one path restores any of the caches. Both exist,
-        # so that the cache saves with the empty ctcache directory too.
+        # on macOS), so that one path restores any of the caches. Both
+        # directories exist so that the save finds every listed path; the
+        # list itself, not the directories, is what the cache's version
+        # depends on (see the description).
         echo "CCACHE_DIR=${HOME}/.cache/ccache" >> "${GITHUB_ENV}"
         # The cache's paths, for the restore below and save-ccache (KeepCaches'
         # default repeats them).
