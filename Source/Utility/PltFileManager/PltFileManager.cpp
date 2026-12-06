@@ -88,8 +88,13 @@ PltFileManager::readGenericPlotfileHeader(const std::string& a_pltFileHeader)
   {
     std::istringstream lis(line);
     int i = 0;
-    while (lis >> word) {
+    while (i < AMREX_SPACEDIM && lis >> word) {
       prob_lo[i++] = std::stod(word);
+    }
+    if (i != AMREX_SPACEDIM || lis >> word) {
+      amrex::Abort(
+        "PltFileManager: " + m_pltFile + " is not a " +
+        std::to_string(AMREX_SPACEDIM) + "D plotfile (prob_lo)");
     }
   }
 
@@ -98,8 +103,13 @@ PltFileManager::readGenericPlotfileHeader(const std::string& a_pltFileHeader)
   {
     std::istringstream lis(line);
     int i = 0;
-    while (lis >> word) {
+    while (i < AMREX_SPACEDIM && lis >> word) {
       prob_hi[i++] = std::stod(word);
+    }
+    if (i != AMREX_SPACEDIM || lis >> word) {
+      amrex::Abort(
+        "PltFileManager: " + m_pltFile + " is not a " +
+        std::to_string(AMREX_SPACEDIM) + "D plotfile (prob_hi)");
     }
   }
 

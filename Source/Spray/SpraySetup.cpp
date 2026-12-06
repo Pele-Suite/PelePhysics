@@ -96,7 +96,7 @@ SprayParticleContainer::readSprayParams(int& particle_verbose)
     init_liq_props(&(m_sprayData->liqprops), fuel_names);
 
     // Set the fuel names
-    for (int i = 0; i < nfuel; ++i) {
+    for (int i = 0; i < SPRAY_FUEL_NUM; ++i) {
       m_sprayFuelNames[i] = fuel_names[i];
       if (has_dep_spec) {
         m_sprayDepNames[i] = dep_fuel_names[i];

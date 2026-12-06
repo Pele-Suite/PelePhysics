@@ -837,13 +837,12 @@ ReactorCvode::checkCvodeOptions(
       << "\n\n *** Treating CHEM Jac (CSR symbolic analysis)*** \n\n";
     int counter = 0;
     for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + rowCount[i], nbVals * sizeof(int));
+      const int nbVals = rowCount[i + 1] - rowCount[i];
+      const int* idx_arr = colIdx + rowCount[i];
       int idx = 0;
       for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx]) && (nbVals > 0)) {
+        // Bound idx first: after the row's last entry it equals nbVals
+        if ((idx < nbVals) && (j == idx_arr[idx])) {
           std::cout << 1 << " ";
           idx = idx + 1;
           counter = counter + 1;
@@ -851,7 +850,6 @@ ReactorCvode::checkCvodeOptions(
           std::cout << 0 << " ";
         }
       }
-      delete[] idx_arr;
       std::cout << std::endl;
     }
     amrex::Print() << " There was " << counter
@@ -877,13 +875,13 @@ ReactorCvode::checkCvodeOptions(
       << "\n\n *** Treating SYST Jac (CSR symbolic analysis)*** \n\n";
     counter = 0;
     for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + (rowCount[i] - 1), nbVals * sizeof(int));
+      const int nbVals = rowCount[i + 1] - rowCount[i];
+      // Indices are 1-based here (base 1 above)
+      const int* idx_arr = colIdx + (rowCount[i] - 1);
       int idx = 0;
       for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx] - 1) && ((nbVals - idx) > 0)) {
+        // Bound idx first: after the row's last entry it equals nbVals
+        if ((idx < nbVals) && (j == idx_arr[idx] - 1)) {
           std::cout << 1 << " ";
           idx = idx + 1;
           counter = counter + 1;
@@ -891,7 +889,6 @@ ReactorCvode::checkCvodeOptions(
           std::cout << 0 << " ";
         }
       }
-      delete[] idx_arr;
       std::cout << std::endl;
     }
     amrex::Print() << " There was " << counter
@@ -917,13 +914,13 @@ ReactorCvode::checkCvodeOptions(
                       "analysis)*** \n\n";
     counter = 0;
     for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + (rowCount[i] - 1), nbVals * sizeof(int));
+      const int nbVals = rowCount[i + 1] - rowCount[i];
+      // Indices are 1-based here (base 1 above)
+      const int* idx_arr = colIdx + (rowCount[i] - 1);
       int idx = 0;
       for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx] - 1) && ((nbVals - idx) > 0)) {
+        // Bound idx first: after the row's last entry it equals nbVals
+        if ((idx < nbVals) && (j == idx_arr[idx] - 1)) {
           std::cout << 1 << " ";
           idx = idx + 1;
           counter = counter + 1;
@@ -931,7 +928,6 @@ ReactorCvode::checkCvodeOptions(
           std::cout << 0 << " ";
         }
       }
-      delete[] idx_arr;
       std::cout << std::endl;
     }
     amrex::Print() << " There was " << counter
