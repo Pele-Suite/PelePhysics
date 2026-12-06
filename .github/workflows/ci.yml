@@ -460,7 +460,7 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
-  # CodeQL over the test builds (.github/scripts/codeql_builds.sh), 2D and
+  # CodeQL over the test builds (.github/scripts/test_builds.sh), 2D and
   # 3D EB: the one analysis of PelePhysics' code, which PeleC and PeleLMeX
   # leave out of theirs. Report-only (not in CI-Status), so that a CodeQL or
   # upload outage does not block a PR.
@@ -502,10 +502,54 @@ jobs:
         uses: ./.github/actions/codeql
         with:
           # No ccache: CodeQL sees only the compiles that run
-          build: .github/scripts/codeql_builds.sh ${{matrix.config}}
+          build: .github/scripts/test_builds.sh compile ${{matrix.config}}
           category: /language:cpp/config:${{matrix.config}}
           exclude: |
             -**/Mechanisms/**
+
+  # clang-tidy over the test builds' compile commands (test_builds.sh), for
+  # the code PeleC's and PeleLMeX's builds (downstream.yml) do not reach.
+  # Report-only until it passes: then remove continue-on-error and add the
+  # job to CI-Status.
+  Lint-clang-tidy:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read  # the clang-tidy databases of earlier runs
+    env:
+      BUILD_DIR: ${{github.workspace}}/build-clang-tidy
+      # SUNDIALS writes the time of its configure into sundials_config.h
+      # unless these are set, which would change the hash of every unit that
+      # includes it (see Support/clang-tidy/build.cmake)
+      CI_JOB_ID: 1
+      CI_JOB_STARTED_AT: 1
+    steps:
+      - name: Clone PelePhysics
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Set Up Clang-Tidy
+        uses: ./.github/actions/setup-clang-tidy
+        with:
+          name: pelephysics
+          pelephysics-dir: .
+      # The SUNDIALS headers that the reactors and radiation include
+      - name: SUNDIALS
+        working-directory: Testing/Exec/Soot
+        run: make TPL COMP=llvm DEBUG=TRUE
+      - name: Compile commands
+        run: |
+          for CONFIG in 2d 3d-eb; do
+            .github/scripts/test_builds.sh commands ${CONFIG} ${BUILD_DIR}
+          done
+      - name: Check
+        uses: ./.github/actions/run-clang-tidy
+        with:
+          build-dir: ${{env.BUILD_DIR}}
 
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry

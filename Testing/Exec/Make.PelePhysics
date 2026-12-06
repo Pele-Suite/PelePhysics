@@ -149,6 +149,9 @@ ifeq ($(USE_AMREX_LIB), TRUE)
   COMPILE_LIB_FLAGS ?= $(shell awk '/Libs:/ {$$1=$$2=""; print $$0}' $(LIBDIR)/pkgconfig/amrex.pc)
 else
   Pdirs := Base Boundary AmrCore
+  ifeq ($(USE_EB), TRUE)
+    Pdirs += EB
+  endif
   Bpack	+= $(foreach dir, $(Pdirs), $(AMREX_HOME)/Src/$(dir)/Make.package)
   Blocs	+= $(foreach dir, $(Pdirs), $(AMREX_HOME)/Src/$(dir))
 endif
