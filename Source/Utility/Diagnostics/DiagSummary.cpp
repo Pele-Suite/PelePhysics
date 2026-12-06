@@ -1,6 +1,8 @@
 #include "DiagSummary.H"
 #include "mechanism.H"
 
+#include <AMReX_Math.H>
+
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -32,15 +34,18 @@ DiagSummary::expandSpecies(const amrex::Vector<std::string>& a_names)
   CKSYMS_STR(species);
   amrex::Vector<std::string> out;
   for (const auto& name : a_names) {
-    if (name.find('*') == std::string::npos) {
+    // "(*)", not a bare '*': species names such as CH2* contain one
+    const std::string token = "(*)";
+    if (name.find(token) == std::string::npos) {
       out.push_back(name);
       continue;
     }
     for (const auto& sp : species) {
+      const std::string with = "(" + sp + ")";
       std::string expanded = name;
-      for (auto star = expanded.find('*'); star != std::string::npos;
-           star = expanded.find('*', star + sp.size())) {
-        expanded.replace(star, 1, sp);
+      for (auto pos = expanded.find(token); pos != std::string::npos;
+           pos = expanded.find(token, pos + with.size())) {
+        expanded.replace(pos, token.size(), with);
       }
       out.push_back(expanded);
     }
@@ -100,7 +105,7 @@ localMoments(
         }
         const Real vol = varrs[box_no](i, j, k);
         const Real v = sarrs[box_no](i, j, k, a_comp);
-        if (!std::isfinite(v)) {
+        if (!amrex::Math::isfinite(v)) {
           return {vol, 0.0, 0.0, 0.0, 1.0, big, lowest};
         }
         return {vol, v * vol, std::abs(v) * vol, v * v * vol, 0.0, v, v};
@@ -212,8 +217,9 @@ DiagSummary::write(int a_nstep, amrex::Real a_time, const Summary& a_summary)
     file << "\n";
     m_headerWritten = true;
   }
-  // Every digit: conservation checks compare totals to round-off
-  file << std::setprecision(std::numeric_limits<amrex::Real>::max_digits10)
+  // Every digit: conservation checks compare totals to round-off.
+  // Scientific precision counts the digits after the point.
+  file << std::setprecision(std::numeric_limits<amrex::Real>::max_digits10 - 1)
        << std::scientific << a_nstep << "," << a_time;
   for (const auto& v : a_summary.integrals) {
     file << "," << v;

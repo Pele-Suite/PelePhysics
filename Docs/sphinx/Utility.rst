@@ -361,7 +361,7 @@ The following provide examples for each diagnostic in PeleLMeX (in PeleC, all di
     peleLM.summary.type = DiagSummary                               # Diagnostic type
     peleLM.summary.file = summary                                   # Output file prefix (summary.csv)
     peleLM.summary.int  = 1                                         # Frequency (as step #) for performing the diagnostic
-    peleLM.summary.integrals = density rhoh rho.Y(*)                # [OPT] Variables to integrate over the volume; * stands for each species
+    peleLM.summary.integrals = density rhoh rho.Y(*)                # [OPT] Variables to integrate over the volume; (*) stands for each species
     peleLM.summary.extrema = density temp Y(*)                      # [OPT] Variables whose min and max are written
     peleLM.summary.norms = x_velocity                               # [OPT] Variables whose L1, L2 and Linf norms are written (e.g. an error field)
 

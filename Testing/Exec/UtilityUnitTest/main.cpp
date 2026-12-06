@@ -162,13 +162,16 @@ testDiagSummary()
   AMREX_ALWAYS_ASSERT(std::isnan(n.norms[1][2]));
   AMREX_ALWAYS_ASSERT(close(n.norms[0][2], 3.0));
 
-  // '*' stands for each species
+  // "(*)" stands for each species; a bare '*' (CH2*) is part of a name
   amrex::Vector<std::string> species;
   CKSYMS_STR(species);
-  const auto names = DiagSummary::expandSpecies({"T", "Y(*)", "*_*"});
-  AMREX_ALWAYS_ASSERT(names.size() == 1 + 2 * NUM_SPECIES);
+  const auto names =
+    DiagSummary::expandSpecies({"T", "Y(*)", "X(*)_(*)", "Y(CH2*)"});
+  AMREX_ALWAYS_ASSERT(names.size() == 2 + 2 * NUM_SPECIES);
   AMREX_ALWAYS_ASSERT(names[1] == "Y(" + species[0] + ")");
-  AMREX_ALWAYS_ASSERT(names[1 + NUM_SPECIES] == species[0] + "_" + species[0]);
+  AMREX_ALWAYS_ASSERT(
+    names[1 + NUM_SPECIES] == "X(" + species[0] + ")_(" + species[0] + ")");
+  AMREX_ALWAYS_ASSERT(names.back() == "Y(CH2*)");
 }
 } // namespace
 

@@ -17,7 +17,7 @@
 //   norms     = <field>...  L1 and L2 (volume-weighted, divided by the total
 //                           fluid volume) and Linf
 //
-// A '*' in a field name stands for each species name of the mechanism:
+// A "(*)" in a field name stands for each species name of the mechanism:
 // Y(*) for every mass fraction. (The mechanism's names, CKSYMS_STR: not
 // those of a Manifold EOS, which come from its EosParm.) The columns are iter,
 // time, then int_<field>, min_<field>, max_<field>, L1_<field>, L2_<field> and
@@ -55,7 +55,7 @@ public:
     const amrex::Vector<const amrex::MultiFab*>& a_state,
     const amrex::Vector<std::string>& a_stateVar) const;
 
-  // a_names with each '*' name replaced by one name per species
+  // a_names with each "(*)" name replaced by one name per species
   static amrex::Vector<std::string>
   expandSpecies(const amrex::Vector<std::string>& a_names);
 
