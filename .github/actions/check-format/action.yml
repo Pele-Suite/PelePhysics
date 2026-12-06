@@ -9,7 +9,7 @@ description: >-
   submodule): run after checking out the code.
 inputs:
   dirs:
-    description: The top-level directories to check, space-separated (e.g. "Source Exec").
+    description: The top-level directories to check, separated by spaces or new lines (e.g. "Source Exec").
     required: true
 runs:
   using: composite
@@ -26,8 +26,19 @@ runs:
           echo "check-format: no clang-format pin (clang-format = \"==X\") in Support/ceptr/pyproject.toml"
           exit 1
         fi
-        pipx install "clang-format==${version}"
-        # The directories as one anchored pattern: ^(Source|Exec)/
-        pattern="^($(tr -s ' ' '|' <<< "${DIRS}"))/"
-        git ls-files -z -- '*.[Hh]' '*.cpp' | grep -zE "${pattern}" |
+        # --force: replace a clang-format that pipx already has, of
+        # another version
+        pipx install --force "clang-format==${version}"
+        # The tracked C++ files under the directories (pathspecs, not a
+        # regex, so a directory name is taken as it is)
+        read -ra dirs <<< "$(tr -s '[:space:]' ' ' <<< "${DIRS}")"
+        pathspecs=()
+        for d in "${dirs[@]}"; do
+          pathspecs+=("${d}/*.[Hh]" "${d}/*.cpp")
+        done
+        if [ -z "$(git ls-files -- "${pathspecs[@]}")" ]; then
+          echo "check-format: no tracked C++ files under: ${dirs[*]}"
+          exit 1
+        fi
+        git ls-files -z -- "${pathspecs[@]}" |
           xargs -0 -P "$(nproc)" -n 8 clang-format --style="file:${pp}/.clang-format" --dry-run --Werror

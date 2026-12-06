@@ -58,12 +58,13 @@ If you want to fix a bug, make a small pull request that only fixes a bug.
 
 ## PelePhysics Coding Style Guide
 
-Source code files can be automatically formatted to adhere to the appropriate formatting rules using ``clang-format``. To format all files, use the command:
+Source code files can be automatically formatted to adhere to the appropriate formatting rules using ``clang-format``, at the version pinned in `Support/ceptr/pyproject.toml` (other versions format some code differently from CI). To format all files, use the commands:
 ~~~
-find Source Testing \( -name "*.cpp" -o -name "*.H" \) -exec clang-format -i {} +
+v=$(sed -n 's/^clang-format = "==\(.*\)"$/\1/p' Support/ceptr/pyproject.toml)
+git ls-files -z -- 'Source/*.[Hh]' 'Source/*.cpp' 'Testing/*.[Hh]' 'Testing/*.cpp' 'Mechanisms/*.[Hh]' 'Mechanisms/*.cpp' | xargs -0 pipx run clang-format==${v} -i
 ~~~
 
-from within the PelePhysics base directory. You can also format files individually using ``clang-format -i /path/to/file``. Adherence to this format is checked for all PRs.
+from within the PelePhysics base directory. You can also format files individually using ``pipx run clang-format==${v} -i /path/to/file``. Adherence to this format is checked for all PRs (see the Developer Guide).
 
 Beyond that, as much as possible, `PelePhysics` adheres to [AMReX Coding Style](https://github.com/AMReX-Codes/amrex/blob/development/CONTRIBUTING.md#amrex-coding-style-guide)
 and we are encouraging contributors to follow those guidelines.
