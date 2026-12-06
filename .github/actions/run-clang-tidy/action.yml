@@ -1,0 +1,41 @@
+name: Run clang-tidy
+description: >-
+  Checks the Pele translation units of a configured build that are not in
+  the fetched databases (see setup-clang-tidy), and fails on any finding.
+  Uploads this run's database (the units that passed, findings or not) for
+  later runs, and on failure lists the findings (annotated).
+inputs:
+  build-dir:
+    description: >-
+      The build directory, configured with Support/clang-tidy/build.cmake
+      (which exports compile_commands.json): absolute, or relative to the
+      workspace.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check
+      shell: bash
+      env:
+        BUILD_DIR: ${{ inputs.build-dir }}
+      run: |
+        set -o pipefail
+        cd "${GITHUB_WORKSPACE}"
+        python3 "${PELE_CLANG_TIDY_SCRIPT:?run setup-clang-tidy first}" run --build-dir "${BUILD_DIR}" 2>&1 \
+          | tee "${PELE_CLANG_TIDY_DB}/clang-tidy-report.txt"
+    - name: Findings
+      if: failure()
+      shell: bash
+      run: ${GITHUB_ACTION_PATH}/../../scripts/count_warnings.sh "${PELE_CLANG_TIDY_DB}/clang-tidy-report.txt"
+    # Also after findings: the database holds only the units that passed.
+    - name: Save the database
+      if: success() || failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ env.PELE_CLANG_TIDY_ARTIFACT }}
+        path: ${{ env.PELE_CLANG_TIDY_DB }}/out
+        # development's (push or schedule) for every later run; a PR's only
+        # for its own next run
+        retention-days: ${{ github.event_name == 'pull_request' && 7 || 90 }}
+        if-no-files-found: ignore
+        overwrite: true  # a re-run of the job

@@ -4,7 +4,11 @@ description: >-
   Use after setup-ccache, which caches ~/.cache/ctcache; then configure
   with cmake -C "${CLANG_TIDY_CMAKE}" (clang-tidy.cmake, next to this
   action), which sets the compilers, flags and CLANG_TIDY_EXE.
-  save-ccache trims the ctcache too.
+  save-ccache trims the ctcache too. Deprecated: PelePhysics' own CI uses
+  setup-clang-tidy and run-clang-tidy instead. Kept, with ~/.cache/ctcache
+  in setup-ccache, save-ccache and keep-caches.yml, until PeleC's and
+  PeleLMeX's clang-tidy jobs, which use it through their PelePhysics
+  submodule, have moved to them; then removed.
 runs:
   using: composite
   steps:
