@@ -83,37 +83,29 @@ PltFileManager::readGenericPlotfileHeader(const std::string& a_pltFileHeader)
   // Level 0 geometry
   Real prob_lo[AMREX_SPACEDIM];
   Real prob_hi[AMREX_SPACEDIM];
-  // Low coordinates of domain bounding box
-  std::getline(is, line);
-  {
+  // Reads the a_n values of the next Header line into a_vals, aborting
+  // when the line has another number of values or a non-numeric one
+  auto readValues = [&](auto* a_vals, int a_n, const std::string& a_what) {
+    std::getline(is, line);
     std::istringstream lis(line);
     int i = 0;
-    while (lis >> word) {
-      prob_lo[i++] = std::stod(word);
+    while (i < a_n && lis >> a_vals[i]) {
+      ++i;
     }
-  }
-
-  // High coordinates of domain bounding box
-  std::getline(is, line);
-  {
-    std::istringstream lis(line);
-    int i = 0;
-    while (lis >> word) {
-      prob_hi[i++] = std::stod(word);
+    if (i != a_n || lis >> word) {
+      amrex::Abort(
+        "PltFileManager: malformed " + a_what + " line in " + m_pltFile +
+        "/Header: expected " + std::to_string(a_n) + " values");
     }
-  }
+  };
+  // Low and high coordinates of the domain bounding box
+  readValues(prob_lo, AMREX_SPACEDIM, "prob_lo");
+  readValues(prob_hi, AMREX_SPACEDIM, "prob_hi");
 
   // Set up PltFile domain real box
   RealBox rb(prob_lo, prob_hi);
 
-  std::getline(is, line);
-  {
-    std::istringstream lis(line);
-    int i = 0;
-    while (lis >> word) {
-      m_refRatio[i++] = std::stoi(word);
-    }
-  }
+  readValues(m_refRatio.data(), m_nlevels - 1, "ref_ratio");
 
   // Get levels Domains
   Vector<Box> Domains(m_nlevels);

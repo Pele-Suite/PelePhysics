@@ -4,6 +4,31 @@
 
 namespace pele::physics::reactions {
 
+#ifndef AMREX_USE_GPU
+namespace {
+// Prints the 0/1 pattern of a (NUM_SPECIES+1)^2 CSR matrix whose row
+// pointers and column indices count from a_base, and returns its number of
+// nonzeros
+int
+printCSRPattern(const int* a_rowCount, const int* a_colIdx, const int a_base)
+{
+  int counter = 0;
+  for (int i = 0; i < NUM_SPECIES + 1; i++) {
+    std::vector<int> row(NUM_SPECIES + 1, 0);
+    for (int k = a_rowCount[i] - a_base; k < a_rowCount[i + 1] - a_base; k++) {
+      row[a_colIdx[k] - a_base] = 1;
+      counter++;
+    }
+    for (const int v : row) {
+      std::cout << v << " ";
+    }
+    std::cout << "\n";
+  }
+  return counter;
+}
+} // namespace
+#endif
+
 int
 ReactorCvode::init(int reactor_type, int /*ncells*/)
 {
@@ -835,25 +860,7 @@ ReactorCvode::checkCvodeOptions(
     SPARSITY_PREPROC_CSR(colIdx, rowCount, &HP, 1, 0);
     amrex::Print()
       << "\n\n *** Treating CHEM Jac (CSR symbolic analysis)*** \n\n";
-    int counter = 0;
-    for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + rowCount[i], nbVals * sizeof(int));
-      int idx = 0;
-      for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx]) && (nbVals > 0)) {
-          std::cout << 1 << " ";
-          idx = idx + 1;
-          counter = counter + 1;
-        } else {
-          std::cout << 0 << " ";
-        }
-      }
-      delete[] idx_arr;
-      std::cout << std::endl;
-    }
+    int counter = printCSRPattern(rowCount, colIdx, 0);
     amrex::Print() << " There was " << counter
                    << " non zero elems (compared to the " << nJdata
                    << " we need) \n";
@@ -875,25 +882,7 @@ ReactorCvode::checkCvodeOptions(
     SPARSITY_PREPROC_SYST_CSR(colIdx, rowCount, &HP, 1, 1);
     amrex::Print()
       << "\n\n *** Treating SYST Jac (CSR symbolic analysis)*** \n\n";
-    counter = 0;
-    for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + (rowCount[i] - 1), nbVals * sizeof(int));
-      int idx = 0;
-      for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx] - 1) && ((nbVals - idx) > 0)) {
-          std::cout << 1 << " ";
-          idx = idx + 1;
-          counter = counter + 1;
-        } else {
-          std::cout << 0 << " ";
-        }
-      }
-      delete[] idx_arr;
-      std::cout << std::endl;
-    }
+    counter = printCSRPattern(rowCount, colIdx, 1);
     amrex::Print() << " There was " << counter
                    << " non zero elems (compared to the " << nJdata
                    << " we need) \n";
@@ -915,25 +904,7 @@ ReactorCvode::checkCvodeOptions(
     SPARSITY_PREPROC_SYST_SIMPLIFIED_CSR(colIdx, rowCount, &HP, 1);
     amrex::Print() << "\n\n *** Treating simplified SYST Jac (CSR symbolic "
                       "analysis)*** \n\n";
-    counter = 0;
-    for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + (rowCount[i] - 1), nbVals * sizeof(int));
-      int idx = 0;
-      for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx] - 1) && ((nbVals - idx) > 0)) {
-          std::cout << 1 << " ";
-          idx = idx + 1;
-          counter = counter + 1;
-        } else {
-          std::cout << 0 << " ";
-        }
-      }
-      delete[] idx_arr;
-      std::cout << std::endl;
-    }
+    counter = printCSRPattern(rowCount, colIdx, 1);
     amrex::Print() << " There was " << counter
                    << " non zero elems (compared to the " << nJdata
                    << " we need) \n";
