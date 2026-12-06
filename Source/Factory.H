@@ -110,6 +110,11 @@ struct Factory
       return true;
     }
 
+    Register(const Register&) = default;
+    Register& operator=(const Register&) = default;
+    Register(Register&&) = default;
+    Register& operator=(Register&&) = default;
+
     ~Register() override
     {
       if (registered) {
@@ -125,6 +130,13 @@ struct Factory
 
   virtual ~Factory() = default;
   friend Base;
+
+protected:
+  // For the derived classes only: no slicing through a base reference
+  Factory(const Factory&) = default;
+  Factory& operator=(const Factory&) = default;
+  Factory(Factory&&) = default;
+  Factory& operator=(Factory&&) = default;
 
 private:
   using CreatorFunc = std::unique_ptr<Base> (*)(Args...);

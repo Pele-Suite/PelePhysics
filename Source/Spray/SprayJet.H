@@ -39,6 +39,11 @@ public:
     const amrex::Real cd);
 
   virtual ~SprayJet() = default;
+  // Owns its droplet distribution (m_dropDist)
+  SprayJet(const SprayJet&) = delete;
+  SprayJet& operator=(const SprayJet&) = delete;
+  SprayJet(SprayJet&&) = default;
+  SprayJet& operator=(SprayJet&&) = default;
 
   const amrex::RealVect& jet_norm() const { return m_norm; }
   const amrex::RealVect& jet_cent() const { return m_cent; }

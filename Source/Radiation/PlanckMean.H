@@ -65,6 +65,9 @@ public:
 
   AMREX_GPU_HOST
   PlanckMean& operator=(PlanckMean const&) = delete;
+  PlanckMean(PlanckMean&&) = delete;
+  PlanckMean& operator=(PlanckMean&&) = delete;
+  ~PlanckMean() = default;
 
   AMREX_GPU_HOST
   void load(const std::string& data_path)

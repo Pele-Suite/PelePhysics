@@ -64,6 +64,11 @@ public:
   PeleParams() = default;
 
   ~PeleParams() override = default;
+  // Owns the device copy (m_d_parm)
+  PeleParams(const PeleParams&) = delete;
+  PeleParams& operator=(const PeleParams&) = delete;
+  PeleParams(PeleParams&&) = delete;
+  PeleParams& operator=(PeleParams&&) = delete;
 
   void initialize() override
   {
@@ -110,7 +115,7 @@ public:
 private:
   HostOnlyParm<BaseParmType> m_host_only_parm;
   ParmType m_h_parm;
-  ParmType* m_d_parm;
+  ParmType* m_d_parm{nullptr};
   bool m_device_allocated{false};
 };
 

@@ -163,9 +163,8 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   NNModel(amrex::Real* nnrd_in, int* nnid_in)
+    : cmlm_net(static_cast<bool>(nnid_in[0]))
   {
-    cmlm_net = static_cast<bool>(nnid_in[0]);
-
     if (cmlm_net) {
       // num_layers = 7;
       layers = new NNLayer*[num_layers];
@@ -225,7 +224,7 @@ public:
   AMREX_GPU_HOST_DEVICE
   ~NNModel()
   {
-    for (int i = 0; i < num_layers; i++) {
+    for (int i = 0; layers != nullptr && i < num_layers; i++) {
       delete layers[i];
     }
     delete[] layers;
@@ -233,6 +232,12 @@ public:
     delete[] outvec0;
     delete[] outvec1;
   }
+
+  // Owns its layers
+  NNModel(const NNModel&) = delete;
+  NNModel& operator=(const NNModel&) = delete;
+  NNModel(NNModel&&) = delete;
+  NNModel& operator=(NNModel&&) = delete;
 
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
@@ -319,12 +324,12 @@ public:
   }
 
 private:
-  NNLayer** layers;
-  int* lsizes;
+  NNLayer** layers{nullptr};
+  int* lsizes{nullptr};
   int inpsize;
   // static constexpr int num_layers = 7;
-  amrex::Real* outvec0;
-  amrex::Real* outvec1;
+  amrex::Real* outvec0{nullptr};
+  amrex::Real* outvec1{nullptr};
   bool cmlm_net;
 };
 
