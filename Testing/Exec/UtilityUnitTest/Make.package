@@ -1,1 +1,6 @@
 CEXE_sources += main.cpp
+# TurbForcing is 3D only (it asserts AMREX_SPACEDIM == 3); compiled here so
+# that it is built, and analysed, somewhere
+ifeq ($(DIM), 3)
+  include $(PELE_PHYSICS_HOME)/Source/Utility/TurbForcing/Make.package
+endif

@@ -5,10 +5,9 @@ description: >-
   uploads the results to code scanning, leaving out the third-party code
   (AMReX, AMReX-Hydro, SUNDIALS, ThirdParty) and any other given paths.
   Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
-  submodule): run after checking out the code, which must hold this action
-  (CodeQL reads only a configuration file inside the workspace). Anything
-  built before it, such as a prebuilt AMReX library, is not analysed; a
-  compile that ccache serves is not seen, so build without it.
+  submodule), whose checkout must hold this action: CodeQL reads only a
+  configuration file inside the workspace. Only the compiles that run in
+  `build` are analysed: not what was built before, nor what ccache serves.
 inputs:
   build:
     description: >-

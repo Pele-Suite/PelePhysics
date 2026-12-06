@@ -460,11 +460,10 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
-  # CodeQL over the test builds (.github/scripts/codeql_builds.sh), with a
-  # 2D and a 3D EB AMReX library: PeleC and PeleLMeX leave PelePhysics out of
-  # their own analyses, so this is the one of its code. Report-only, as
-  # clang-tidy downstream: not in CI-Status, so that a CodeQL or upload
-  # outage does not block a PR. The builds are those of the other jobs.
+  # CodeQL over the test builds (.github/scripts/codeql_builds.sh), 2D and
+  # 3D EB: the one analysis of PelePhysics' code, which PeleC and PeleLMeX
+  # leave out of theirs. Report-only (not in CI-Status), so that a CodeQL or
+  # upload outage does not block a PR.
   Lint-codeql:
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
