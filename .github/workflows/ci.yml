@@ -460,13 +460,68 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
+  # CodeQL over the test builds, which between them compile all of Source
+  # (each EOS, transport model and reactor, soot, spray and radiation).
+  # PeleC and PeleLMeX leave PelePhysics out of their own analyses, so this
+  # is the one of its code. Mechanisms are left out until the CEPTR overhaul,
+  # as for clang-tidy.
+  Lint-codeql:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    env:
+      PELE_PHYSICS_HOME: ${{github.workspace}}
+    steps:
+      - name: Clone PelePhysics
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      # Before CodeQL starts, so not analysed. One library for every test:
+      # particles for Spray, linear solvers for Radiation.
+      - name: SUNDIALS and AMReX
+        working-directory: Testing/Exec/Soot
+        run: |
+          make TPL COMP=gnu
+          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
+          ./configure --dim=2 --with-mpi=no --enable-particle=yes --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./ --comp=gnu
+          make -j $(nproc) COMP=gnu USE_SUNDIALS=TRUE SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
+          make install
+      - name: CodeQL
+        uses: ./.github/actions/codeql
+        with:
+          # No ccache: CodeQL sees only the compiles that run
+          build: |
+            build() {
+              (cd "Testing/Exec/$1" && shift &&
+               make -j $(nproc) COMP=gnu USE_AMREX_LIB=TRUE "$@" && make realclean)
+            }
+            build UtilityUnitTest
+            for TYPE in Constant Simple Sutherland; do
+              build TranEval Eos_Model=Fuego Chemistry_Model=air Transport_Model=${TYPE}
+            done
+            build TranEval Eos_Model=Manifold Chemistry_Model=Null Transport_Model=Manifold
+            build EosEval Eos_Model=GammaLaw Chemistry_Model=Null Transport_Model=Constant
+            build EosEval Eos_Model=Soave-Redlich-Kwong Chemistry_Model=LiDryer Transport_Model=Simple
+            build ReactEval Eos_Model=Fuego Chemistry_Model=drm19
+            build Soot NUM_SOOT_MOMENTS=6
+            build Spray
+            for TEST in RadCoupling POneSingle POneMultiAF; do
+              build Radiation TEST=${TEST} USE_SUNDIALS=TRUE
+            done
+          exclude: |
+            -**/Mechanisms/**
+
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry
   # checks never report and a PR requiring them waits forever; skipped jobs
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
+    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation, Lint-codeql]
     if: always()
     runs-on: ubuntu-latest
     steps:
