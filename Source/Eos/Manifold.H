@@ -425,13 +425,6 @@ struct Manifold
       "network via EosParm");
   }
 
-  AMREX_GPU_HOST_DEVICE
-  ~Manifold() = default;
-  Manifold(const Manifold&) = default;
-  Manifold& operator=(const Manifold&) = default;
-  Manifold(Manifold&&) = default;
-  Manifold& operator=(Manifold&&) = default;
-
 private:
   const EosParm<Manifold>* eosparm;
   BlackBoxFunctionFactory<ManifoldFunctionType> manfunc;

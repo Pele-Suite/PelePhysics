@@ -129,11 +129,14 @@ struct Factory
   };
 
   virtual ~Factory() = default;
+  friend Base;
+
+protected:
+  // For the derived classes only: no slicing through a base reference
   Factory(const Factory&) = default;
   Factory& operator=(const Factory&) = default;
   Factory(Factory&&) = default;
   Factory& operator=(Factory&&) = default;
-  friend Base;
 
 private:
   using CreatorFunc = std::unique_ptr<Base> (*)(Args...);

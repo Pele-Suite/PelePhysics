@@ -85,6 +85,7 @@ public:
   // NOLINTNEXTLINE(modernize-use-equals-default)
   virtual ~NNLayer() {}
 
+  AMREX_GPU_HOST_DEVICE
   NNLayer() = default;
   // The layers own their parameters (see owns_data)
   NNLayer(const NNLayer&) = delete;

@@ -104,7 +104,7 @@ struct BlackBoxFunctionFactory<BlackBoxFunction>
   BlackBoxFunction* get_func() const { return func; }
 
 private:
-  BlackBoxFunction* func;
+  BlackBoxFunction* func{nullptr};
 };
 } // namespace pele::physics
 #endif

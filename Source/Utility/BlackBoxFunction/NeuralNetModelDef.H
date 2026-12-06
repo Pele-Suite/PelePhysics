@@ -225,7 +225,7 @@ public:
   AMREX_GPU_HOST_DEVICE
   ~NNModel()
   {
-    for (int i = 0; i < num_layers; i++) {
+    for (int i = 0; layers != nullptr && i < num_layers; i++) {
       delete layers[i];
     }
     delete[] layers;
@@ -325,12 +325,12 @@ public:
   }
 
 private:
-  NNLayer** layers;
-  int* lsizes;
+  NNLayer** layers{nullptr};
+  int* lsizes{nullptr};
   int inpsize;
   // static constexpr int num_layers = 7;
-  amrex::Real* outvec0;
-  amrex::Real* outvec1;
+  amrex::Real* outvec0{nullptr};
+  amrex::Real* outvec1{nullptr};
   bool cmlm_net;
 };
 
