@@ -165,7 +165,6 @@ public:
   NNModel(amrex::Real* nnrd_in, int* nnid_in)
     : cmlm_net(static_cast<bool>(nnid_in[0]))
   {
-
     if (cmlm_net) {
       // num_layers = 7;
       layers = new NNLayer*[num_layers];

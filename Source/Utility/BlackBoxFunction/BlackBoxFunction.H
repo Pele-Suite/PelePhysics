@@ -88,8 +88,6 @@ protected:
   BlackBoxFunction& operator=(const BlackBoxFunction&) = default;
   BlackBoxFunction(BlackBoxFunction&&) = default;
   BlackBoxFunction& operator=(BlackBoxFunction&&) = default;
-
-public:
 }; // class BlackBoxFunction
 
 } // namespace pele::physics
