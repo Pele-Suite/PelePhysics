@@ -20,8 +20,11 @@
 // A '*' in a field name stands for each species name of the mechanism:
 // Y(*) for every mass fraction. The columns are iter, time, then
 // int_<field>, min_<field>, max_<field>, L1_<field>, L2_<field> and
-// Linf_<field>. The file is appended to, with a header line at the start of
-// each run (and restart).
+// Linf_<field>. A field that is not finite in some cell gives NaN in all of
+// its columns, and no cells (all filtered out) NaN extrema and norms, so that
+// a check on them fails. The file is appended to, with a header line at the
+// start of each run (and restart): a reader keeps the rows after the last
+// header.
 class DiagSummary : public DiagBase::Register<DiagSummary>
 {
 public:

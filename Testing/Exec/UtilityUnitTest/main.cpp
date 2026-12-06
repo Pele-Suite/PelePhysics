@@ -6,7 +6,9 @@
 #include "DiagSummary.H"
 #include "mechanism.H"
 
+#include <cmath>
 #include <cstdio>
+#include <limits>
 #include <fstream>
 #include <sstream>
 
@@ -121,12 +123,54 @@ testDiagSummary()
     std::remove((file + ".csv").c_str());
   }
 
+  // No cells (a filter on g > 0 rejects them all): NaN extrema and norms,
+  // integrals 0
+  {
+    amrex::ParmParse ppe("summary_empty");
+    ppe.add("int", 1);
+    ppe.addarr("integrals", amrex::Vector<std::string>{"f"});
+    ppe.addarr("extrema", amrex::Vector<std::string>{"f"});
+    ppe.addarr("norms", amrex::Vector<std::string>{"f"});
+    ppe.addarr("filters", amrex::Vector<std::string>{"positive"});
+    amrex::ParmParse ppf("summary_empty.positive");
+    ppf.add("field_name", std::string("g"));
+    ppf.add("value_greater", 0.0);
+    auto empty = DiagBase::create("DiagSummary");
+    empty->init("summary_empty", "summary_empty");
+    empty->prepare(2, geoms, grids, dmaps, vars);
+    const auto e =
+      dynamic_cast<const DiagSummary*>(empty.get())->compute(statePtrs, vars);
+    AMREX_ALWAYS_ASSERT(e.integrals[0] == 0.0);
+    AMREX_ALWAYS_ASSERT(std::isnan(e.extrema[0].first));
+    AMREX_ALWAYS_ASSERT(std::isnan(e.extrema[0].second));
+    AMREX_ALWAYS_ASSERT(std::isnan(e.norms[0][1]));
+  }
+
+  // A NaN in one coarse cell (amrex::min and max would drop it): NaN
+  // integral, extrema and norms
+  for (amrex::MFIter mfi(state[0]); mfi.isValid(); ++mfi) {
+    if (mfi.validbox().contains(amrex::IntVect(0))) {
+      amrex::Real nanValue = std::numeric_limits<amrex::Real>::quiet_NaN();
+      amrex::Gpu::htod_memcpy(
+        state[0].array(mfi).ptr(amrex::IntVect(0), 0), &nanValue,
+        sizeof(amrex::Real));
+    }
+  }
+  const auto n = summary->compute(statePtrs, vars);
+  AMREX_ALWAYS_ASSERT(std::isnan(n.integrals[0]));
+  AMREX_ALWAYS_ASSERT(close(n.integrals[1], -3.0));
+  AMREX_ALWAYS_ASSERT(std::isnan(n.extrema[0].first));
+  AMREX_ALWAYS_ASSERT(std::isnan(n.extrema[0].second));
+  AMREX_ALWAYS_ASSERT(std::isnan(n.norms[1][2]));
+  AMREX_ALWAYS_ASSERT(close(n.norms[0][2], 3.0));
+
   // '*' stands for each species
   amrex::Vector<std::string> species;
   CKSYMS_STR(species);
-  const auto names = DiagSummary::expandSpecies({"T", "Y(*)"});
-  AMREX_ALWAYS_ASSERT(names.size() == 1 + NUM_SPECIES);
+  const auto names = DiagSummary::expandSpecies({"T", "Y(*)", "*_*"});
+  AMREX_ALWAYS_ASSERT(names.size() == 1 + 2 * NUM_SPECIES);
   AMREX_ALWAYS_ASSERT(names[1] == "Y(" + species[0] + ")");
+  AMREX_ALWAYS_ASSERT(names[1 + NUM_SPECIES] == species[0] + "_" + species[0]);
 }
 } // namespace
 

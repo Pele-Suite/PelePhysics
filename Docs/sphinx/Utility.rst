@@ -366,8 +366,10 @@ The following provide examples for each diagnostic in PeleLMeX (in PeleC, all di
     peleLM.summary.norms = x_velocity                               # [OPT] Variables whose L1, L2 and Linf norms are written (e.g. an error field)
 
 The ``DiagSummary`` file has the columns ``iter``, ``time``, then ``int_<var>``, ``min_<var>`` and ``max_<var>``,
-and ``L1_<var>``, ``L2_<var>`` and ``Linf_<var>``, at full precision. It is appended to, with a header line at the
-start of each run or restart.
+and ``L1_<var>``, ``L2_<var>`` and ``Linf_<var>``, at full precision. A variable that is not finite (NaN or Inf)
+in some cell gives NaN in all of its columns, and when no cell is kept (all filtered out) the extrema and norms
+are NaN, so that checks on them fail. The file is appended to, with a header line at the start of each run or
+restart: readers keep the rows after the last header.
 
 
 Filter
