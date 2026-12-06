@@ -5,8 +5,6 @@
 #include "Constants_Soot.H"
 #include "SootReactions.H"
 
-using namespace amrex::literals;
-
 struct SootData
 {
   SootConst sc;
@@ -563,6 +561,7 @@ struct SootData
     const amrex::Real b,
     const amrex::Real momFV[]) const
   {
+    using namespace amrex::literals;
     const amrex::Real weightDelta = momFV[NUM_SOOT_MOMENTS];
     const amrex::Real factor = weightDelta * std::pow(nuclVol, a + 2. / 3. * b);
     const amrex::Real VF[3] = {2.0_rt * sc.SootAv + x, sc.SootAv + x, x};
@@ -597,6 +596,7 @@ struct SootData
     const amrex::Real b,
     const amrex::Real momFV[]) const
   {
+    using namespace amrex::literals;
     const amrex::Real VF_xy[3] = {2.0_rt * sc.SootAv + x, sc.SootAv + x, x};
     const amrex::Real SF_xy[3] = {2.0_rt * sc.SootAs + y, sc.SootAs + y, y};
     const amrex::Real VF_ab[3] = {a, sc.SootAv + a, 2.0_rt * sc.SootAv + a};

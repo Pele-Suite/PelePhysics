@@ -4,6 +4,7 @@
 
 #include "SprayTest.H"
 #include "SprayJet.H"
+#include "SprayInjection.H"
 
 namespace spraytest {
 

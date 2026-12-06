@@ -7,7 +7,7 @@
  problem-specific SprayParticlesInitInsert.cpp file, when necessary.
 */
 
-std::ifstream&
+inline std::ifstream&
 GotoLine(std::ifstream& file, long int num)
 {
   file.seekg(std::ios::beg);
@@ -17,7 +17,7 @@ GotoLine(std::ifstream& file, long int num)
   return file;
 }
 
-void
+inline void
 SprayParticleContainer::sprayInjectionfromDPMFile(
   const amrex::Real time,
   SprayJet* spray_jet,
@@ -262,7 +262,7 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
   Redistribute();
 }
 
-void
+inline void
 SprayParticleContainer::sprayInjection(
   const amrex::Real time,
   SprayJet* spray_jet,
@@ -433,7 +433,7 @@ SprayParticleContainer::sprayInjection(
   spray_jet->reset_sum();
 }
 
-amrex::IntVect
+inline amrex::IntVect
 unflatten_particles(const amrex::ULong idx, const amrex::IntVect& max_parts)
 {
   amrex::IntVect indx;
@@ -449,7 +449,7 @@ unflatten_particles(const amrex::ULong idx, const amrex::IntVect& max_parts)
   return indx;
 }
 
-void
+inline void
 SprayParticleContainer::uniformSprayInit(
   const amrex::IntVect num_part,
   const amrex::RealVect vel_part,
