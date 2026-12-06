@@ -12,11 +12,14 @@ Before adding files for a commit to be pushed to a branch of `PelePhysics`, firs
 C++ Code
 --------
 All C++ code should be processed by the Clang formatter prior to being added for commit.
+PelePhysics, PeleC and PeleLMeX share one ``.clang-format`` (PeleC and PeleLMeX link theirs to
+PelePhysics') and one ``clang-format`` version, the one pinned in ``Support/ceptr/pyproject.toml``
+(currently 22.1.8), which CEPTR also formats the generated mechanisms with. Other versions can
+format some code differently from CI; ``pipx`` runs the pinned one without installing it.
 
 Run ``clang-format``::
 
-    clang-format -i FILE.cpp
-    clang-format -i FILE.H
+    pipx run clang-format==22.1.8 -i FILE.cpp FILE.H
 
 Will apply all of the correct formatting and make the changes directly to the cpp source files.
 
