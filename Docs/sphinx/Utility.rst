@@ -296,9 +296,13 @@ Currently, the list of diagnostic contains:
 * ``DiagPDF`` : extract the PDF of a given variable and write it to an ASCII file.
 * ``DiagConditional`` : extract statistics (average and standard deviation, integral or sum) of a
   set of variables conditioned on the value of given variable and write it to an ASCII file.
+* ``DiagSummary`` : append one row per call to a CSV file (``<file>.csv``) with the volume integrals, the
+  min/max and the error norms (L1 and L2, volume weighted and divided by the total fluid volume, and Linf)
+  of given variables. Used by the regression and verification tests: conservation from the integrals of
+  the conserved variables, bounds from the extrema, order of accuracy from the norms of an error field.
 
-When using `DiagPDF` or `DiagConditional`, it is possible to narrow down the diagnostic to a region of interest
-by specifying a set of filters, defining a range of interest for a variable. Note also that for these two diagnostics,
+When using `DiagPDF`, `DiagConditional` or `DiagSummary`, it is possible to narrow down the diagnostic to a region of interest
+by specifying a set of filters, defining a range of interest for a variable. Note also that for these diagnostics,
 fine-covered regions are masked. With embedded boundaries, cells covered by the EB (zero volume fraction) are masked
 as well, and the volume weights are the fluid volume of the cells (volume fraction times cell volume), so that the
 placeholder values held in covered cells do not contribute. Without a user-defined ``range``, the bins span the
@@ -315,7 +319,7 @@ The following provide examples for each diagnostic in PeleLMeX (in PeleC, all di
 
     #--------------------------DIAGNOSTICS------------------------
 
-    peleLM.diagnostics = xnormP condT pdfTest
+    peleLM.diagnostics = xnormP condT pdfTest summary
 
     peleLM.xnormP.type = DiagFramePlane                             # Diagnostic type
     peleLM.xnormP.file = xNorm5mm                                   # Output file prefix
@@ -353,6 +357,19 @@ The following provide examples for each diagnostic in PeleLMeX (in PeleC, all di
     peleLM.pdfTest.volume_weighted = 1                              # [OPT, DEF=1] Computation of the PDF is volume weighted ?
     peleLM.pdfTest.range = 0.0 2.0                                  # [OPT, DEF=min/max over the kept cells] Specify the range of the PDF
     peleLM.pdfTest.field_name = x_velocity                          # Variable of interest
+
+    peleLM.summary.type = DiagSummary                               # Diagnostic type
+    peleLM.summary.file = summary                                   # Output file prefix (summary.csv)
+    peleLM.summary.int  = 1                                         # Frequency (as step #) for performing the diagnostic
+    peleLM.summary.integrals = density rhoh rho.Y(*)                # [OPT] Variables to integrate over the volume; (*) stands for each species
+    peleLM.summary.extrema = density temp Y(*)                      # [OPT] Variables whose min and max are written
+    peleLM.summary.norms = x_velocity                               # [OPT] Variables whose L1, L2 and Linf norms are written (e.g. an error field)
+
+The ``DiagSummary`` file has the columns ``iter``, ``time``, then ``int_<var>``, ``min_<var>`` and ``max_<var>``,
+and ``L1_<var>``, ``L2_<var>`` and ``Linf_<var>``, at full precision. A variable that is not finite (NaN or Inf)
+in some cell gives NaN in all of its columns, and when no cell is kept (all filtered out) the extrema and norms
+are NaN, so that checks on them fail. The file is appended to, with a header line at the start of each run or
+restart: readers keep the rows after the last header.
 
 
 Filter
