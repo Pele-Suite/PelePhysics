@@ -654,7 +654,7 @@ DiagFramePlane::Write2DMFHeader(
   const std::string& a_mf_name,
   amrex::VisMF::Header& hdr,
   int coordinatorProc,
-  MPI_Comm comm)
+  Comm comm)
 {
   const int myProc(amrex::ParallelDescriptor::MyProc(comm));
   if (myProc == coordinatorProc) {
@@ -725,7 +725,7 @@ DiagFramePlane::Find2FOffsets(
   amrex::VisMF::Header::Version /*whichVersion*/,
   amrex::NFilesIter& nfi,
   int nOutFiles,
-  MPI_Comm comm)
+  Comm comm)
 {
   bool groupSets = false;
 

@@ -7,9 +7,9 @@
 #include <AMReX_Gpu.H>
 #include <AMReX_REAL.H>
 
-using namespace amrex::literals;
-
 namespace PeleRad {
+
+using namespace amrex::literals;
 
 class PlanckMean
 {

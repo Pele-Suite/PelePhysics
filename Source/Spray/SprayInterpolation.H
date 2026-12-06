@@ -6,8 +6,6 @@
 #include "AMReX_EBMultiFabUtil.H"
 #endif
 
-using namespace amrex::literals;
-
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 InterpolateFaceVelocity(
   const amrex::RealVect& len,
@@ -16,6 +14,7 @@ InterpolateFaceVelocity(
   amrex::GpuArray<amrex::Array4<amrex::Real const>, AMREX_SPACEDIM> const& umac,
   amrex::RealVect& vel_fluid)
 {
+  using namespace amrex::literals;
   for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
     amrex::RealVect face_len(AMREX_D_DECL(
       len[0] + (dir == 0) * 0.5, len[1] + (dir == 1) * 0.5,
