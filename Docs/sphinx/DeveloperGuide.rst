@@ -12,8 +12,8 @@ Before adding files for a commit to be pushed to a branch of `PelePhysics`, firs
 C++ Code
 --------
 All C++ code should be processed by the Clang formatter prior to being added for commit.
-PelePhysics, PeleC and PeleLMeX share one ``.clang-format`` (PeleC and PeleLMeX link theirs to
-PelePhysics') and one ``clang-format`` version, the one pinned in ``Support/ceptr/pyproject.toml``
+PelePhysics, PeleC and PeleLMeX share one ``.clang-format`` (PeleC and PeleLMeX keep a copy,
+which their CI checks against PelePhysics') and one ``clang-format`` version, the one pinned in ``Support/ceptr/pyproject.toml``
 which CEPTR also formats the generated mechanisms with. Other versions can format some code
 differently from CI; ``pipx`` runs the pinned one without installing it. From the PelePhysics
 directory::
@@ -29,8 +29,8 @@ clang-tidy
 PelePhysics, PeleC and PeleLMeX share one set of ``clang-tidy`` checks: AMReX's
 (``Submodules/amrex/.clang-tidy``) with the Pele changes in
 ``Support/clang-tidy/pele-checks.txt``. Both are combined into the generated
-``.clang-tidy`` at the root of PelePhysics, which PeleC and PeleLMeX link to
-through their PelePhysics submodule, so editors (``clangd``) and plain
+``.clang-tidy`` at the root of PelePhysics, which PeleC and PeleLMeX keep a copy of
+(their CI checks it against their PelePhysics submodule's), so editors (``clangd``) and plain
 ``clang-tidy`` runs find the same checks as CI. ``clang-tidy`` 19 or later is
 needed, for the header exclusions.
 

@@ -155,7 +155,8 @@ check_tables(PeleRad::PlanckMean const& pm, std::string const& path)
   // Units. The TNF fits are not exact, but kp in m^-1 or bar^-1 Pa would be
   // off by orders of magnitude.
   bool gas_units = true;
-  for (Real T = 500.0; T <= 2000.0; T += 100.0) {
+  for (int iT = 5; iT <= 20; ++iT) {
+    Real const T = 100.0 * iT; // 500-2000 K
     Real const rh = interp(T, pm.kph2o()) / tnf_h2o(T);
     Real const rc = interp(T, pm.kpco2()) / tnf_co2(T);
     gas_units =
