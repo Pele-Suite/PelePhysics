@@ -70,7 +70,7 @@ initProbABecLaplacian(
   amrex::Vector<amrex::MultiFab>& acoef,
   amrex::Vector<amrex::MultiFab>& bcoef)
 {
-  int const nlevels = geom.size();
+  int const nlevels = static_cast<int>(geom.size());
   for (int ilev = 0; ilev < nlevels; ++ilev) {
     amrex::FabArray<amrex::EBCellFlagFab> const& flags =
       factory[ilev]->getMultiEBCellFlagFab();
@@ -121,7 +121,7 @@ check_norm(
 
   amrex::Real L0norm = mf.norm0();
   amrex::Real L1norm = mf.norm1();
-  std::cout << " L0 norm:" << L0norm << ", L1 norm:" << L1norm << std::endl;
+  std::cout << " L0 norm:" << L0norm << ", L1 norm:" << L1norm << "\n";
 
   return L1norm;
 }
@@ -272,14 +272,14 @@ main(int argc, char* argv[])
     amrex::Real eps_max = 0.0;
     for (int ilev = 0; ilev < nlevels; ++ilev) {
       auto const& vfrc = factory[ilev]->getVolFrac();
-      auto dx = geom[ilev].CellSize();
+      const auto* dx = geom[ilev].CellSize();
       amrex::Real dvol = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
       eps = check_norm(solution[ilev], exact_solution[ilev], vfrc);
       eps *= dvol / 8.0; // total volume/cell volume
-      std::cout << "Level=" << ilev << ", normalized L1 norm:" << eps
-                << std::endl;
-      if (eps > eps_max)
+      std::cout << "Level=" << ilev << ", normalized L1 norm:" << eps << "\n";
+      if (eps > eps_max) {
         eps_max = eps;
+      }
     }
 
     if (write) {
@@ -307,7 +307,6 @@ main(int argc, char* argv[])
 
   if (eps < 1e-2) {
     return (0);
-  } else {
-    return (-1);
   }
+  return (-1);
 }

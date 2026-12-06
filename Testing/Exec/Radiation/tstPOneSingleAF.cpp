@@ -80,8 +80,8 @@ actual_init_coefs(
   amrex::Array4<amrex::Real> const& rhs,
   amrex::Array4<amrex::Real> const& alpha,
   amrex::Array4<amrex::Real> const& beta,
-  amrex::Dim3 const& dlo,
-  amrex::Dim3 const& dhi,
+  amrex::Dim3 const& /*dlo*/,
+  amrex::Dim3 const& /*dhi*/,
   amrex::Box const& vbx,
   amrex::Array4<amrex::Real> const& absc,
   amrex::Array4<amrex::Real> const& T)
@@ -100,14 +100,14 @@ actual_init_bc_coefs(
   int i,
   int j,
   int k,
-  amrex::Array4<amrex::Real> const& alpha,
+  amrex::Array4<amrex::Real> const& /*alpha*/,
   amrex::Array4<amrex::Real> const& beta,
   amrex::Array4<amrex::Real> const& robin_a,
   amrex::Array4<amrex::Real> const& robin_b,
   amrex::Array4<amrex::Real> const& robin_f,
   amrex::Dim3 const& dlo,
   amrex::Dim3 const& dhi,
-  amrex::Array4<amrex::Real> const& T)
+  amrex::Array4<amrex::Real> const& /*T*/)
 {
   // Robin BC
   bool robin_cell = false;

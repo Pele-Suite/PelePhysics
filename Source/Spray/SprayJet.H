@@ -13,7 +13,7 @@ public:
 
   // Constructor for assigning parameters directly
   SprayJet(
-    const std::string& jet_name,
+    std::string jet_name,
     const amrex::Geometry& geom,
     const amrex::RealVect jet_cent,
     const amrex::RealVect jet_norm,
@@ -31,10 +31,10 @@ public:
     const amrex::Real hollow_spread = 0.);
 
   // Constructor where parameters are set from input file
-  SprayJet(const std::string& jet_name, const amrex::Geometry& geom);
+  SprayJet(std::string jet_name, const amrex::Geometry& geom);
 
   void readROI(
-    const std::string roi_file,
+    const std::string& roi_file,
     const amrex::Real rho_part,
     const amrex::Real cd);
 

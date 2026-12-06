@@ -349,7 +349,7 @@ slab_error(Mesh const& m, Rad const& r, int lev, Real kap, Real L)
         e(i, j, k, 3) = kap * (Eb - Ga);
       });
   }
-  return {eG.sum(0) / eG.sum(1), eG.sum(2) / eG.sum(3)};
+  return {.G = eG.sum(0) / eG.sum(1), .src = eG.sum(2) / eG.sum(3)};
 }
 
 void
@@ -364,9 +364,10 @@ check_slab(PeleRad::PlanckMean const& pm)
     Real tol;
   };
   for (auto const& c :
-       {Case{"thin", 0.002, 1.0e5, 64, 1e-5},
-        Case{"intermediate", midL, midP, 64, 3e-4},
-        Case{"thick", 0.5, 1.0e6, 256, 2e-3}}) {
+       {Case{.name = "thin", .L = 0.002, .P = 1.0e5, .nx = 64, .tol = 1e-5},
+        Case{
+          .name = "intermediate", .L = midL, .P = midP, .nx = 64, .tol = 3e-4},
+        Case{.name = "thick", .L = 0.5, .P = 1.0e6, .nx = 256, .tol = 2e-3}}) {
     Real const kap = kappa_uniform(pm, slabXc, slabXh, 0.0, slabT, c.P);
     amrex::Print() << "Slab between cold walls, " << c.name
                    << ": kappa L = " << kap * c.L << "\n";

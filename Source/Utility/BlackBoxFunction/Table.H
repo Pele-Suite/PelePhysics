@@ -48,7 +48,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
     pp.query("v", verbose);
     if (verbose > 0) {
       amrex::Print() << "Loading tabulated data from file: " << tablefile
-                     << std::endl;
+                     << "\n";
     }
     parm_in->m_h_parm.bbmodel = BlackBoxModel::TABLE;
     read_table(tablefile, parm_in->m_h_parm);
@@ -74,7 +74,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
     std::ifstream fi(tablefile, std::ios::binary | std::ios::in);
     if (!fi.is_open()) {
       // AMREX ABORT
-      std::cout << ("Unable to open input file " + tablefile) << std::endl;
+      std::cout << ("Unable to open input file " + tablefile) << "\n";
     }
     fi.seekg(0, std::ios::beg);
 
@@ -144,8 +144,8 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
 
   static void print(const TabulatedFunctionData& m_h_tf_data)
   {
-    amrex::Print() << "TABULATED FUNCTION" << std::endl;
-    amrex::Print() << "Ndim: " << m_h_tf_data.Ndim << std::endl;
+    amrex::Print() << "TABULATED FUNCTION\n";
+    amrex::Print() << "Ndim: " << m_h_tf_data.Ndim << "\n";
     amrex::Print() << "Nxi : ";
     for (int ii = 0; ii < m_h_tf_data.Ndim; ii++) {
       std::string dimname(
@@ -153,20 +153,20 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
       amrex::Print() << amrex::trim(dimname) << " "
                      << m_h_tf_data.dimLengths[ii] << " | ";
     }
-    amrex::Print() << std::endl;
-    amrex::Print() << "Nv: " << m_h_tf_data.Nvar << std::endl;
-    amrex::Print() << "Grids: " << std::endl;
+    amrex::Print() << "\n";
+    amrex::Print() << "Nv: " << m_h_tf_data.Nvar << "\n";
+    amrex::Print() << "Grids: \n";
     int start = 0;
     for (int ii = 0; ii < m_h_tf_data.Ndim; ii++) {
       for (int jj = start; jj < start + m_h_tf_data.dimLengths[ii]; jj++) {
         amrex::Print() << m_h_tf_data.grids[jj] << " ";
       }
       start += m_h_tf_data.dimLengths[ii];
-      amrex::Print() << std::endl << std::endl;
+      amrex::Print() << "\n" << "\n";
     }
-    amrex::Print() << "Model name: " << m_h_tf_data.model_name << std::endl;
+    amrex::Print() << "Model name: " << m_h_tf_data.model_name << "\n";
 
-    amrex::Print() << "Index | Variable | Min | Max" << std::endl;
+    amrex::Print() << "Index | Variable | Min | Max\n";
     for (int ii = 0; ii < m_h_tf_data.Nvar; ii++) {
       std::string varname(
         &m_h_tf_data.varnames[ii * m_h_tf_data.len_str], m_h_tf_data.len_str);
@@ -176,7 +176,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
       amrex::Real* min_entry = std::min_element(dat_beg, dat_end);
       amrex::Real* max_entry = std::max_element(dat_beg, dat_end);
       amrex::Print() << ii << " | " << amrex::trim(varname) << " | "
-                     << *min_entry << " | " << *max_entry << std::endl;
+                     << *min_entry << " | " << *max_entry << "\n";
     }
   }
 };

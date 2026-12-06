@@ -115,8 +115,7 @@ SootModel::define()
     amrex::Gpu::hostToDevice, m_sootReact, m_sootReact + 1, d_sootReact);
 
   if (m_sootVerbosity >= 1 && ParallelDescriptor::IOProcessor()) {
-    Print() << "SootModel::define(): Soot model successfully defined"
-            << std::endl;
+    Print() << "SootModel::define(): Soot model successfully defined\n";
   }
 }
 
@@ -131,8 +130,7 @@ SootModel::readSootParams()
   pp.query("pah_name", m_PAHname);
   pp.query("v", m_sootVerbosity);
   if (m_sootVerbosity >= 1) {
-    Print() << "SootModel::readSootParams(): Reading input parameters"
-            << std::endl;
+    Print() << "SootModel::readSootParams(): Reading input parameters\n";
   }
   // Set the maximum allowable change for variables during soot source terms
   pp.query("X_cutoff", m_Xcutoff);
@@ -158,8 +156,7 @@ void
 SootModel::defineMemberData(const Real dimerVol)
 {
   if (m_sootVerbosity >= 1) {
-    Print() << "SootModel::defineMemberData(): Defining member data"
-            << std::endl;
+    Print() << "SootModel::defineMemberData(): Defining member data\n";
   }
   SootConst sc;
   Real nuclVol = 2. * dimerVol;
@@ -248,7 +245,7 @@ SootModel::computeSootSourceTerm(
   BL_PROFILE("SootModel::computeSootSourceTerm");
   if (m_sootVerbosity >= 1 && ParallelDescriptor::IOProcessor()) {
     Print() << "SootModel::computeSootSourceTerm(): Adding soot source term to "
-            << vbox << std::endl;
+            << vbox << "\n";
   }
   const int nsub_init = m_numSubcycles;
   const int nsubMAX = m_maxSubcycles;

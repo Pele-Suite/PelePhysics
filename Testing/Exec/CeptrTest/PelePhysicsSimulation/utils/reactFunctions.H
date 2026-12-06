@@ -32,7 +32,7 @@ doReact_ode_iE1(
   int tmp_fc;
   if (omp_thread == 0) {
     amrex::Print() << "  [" << lev << "]"
-                   << " integrating " << nc << " cells" << std::endl;
+                   << " integrating " << nc << " cells\n";
   }
 
   // transport needs
@@ -71,9 +71,9 @@ doReact_ode_iE1(
   BL_PROFILE_VAR_START(ReactInLoop);
   std::ofstream myfile;
   myfile.open("results.txt");
-  myfile << "time,temperature,density,viscosity" << std::endl;
+  myfile << "time,temperature,density,viscosity\n";
   myfile << 0 << "," << T.dataPtr()[0] << "," << rho_a.dataPtr()[0] << ","
-         << mu_a.dataPtr()[0] << std::endl;
+         << mu_a.dataPtr()[0] << "\n";
   double timeElapsed = 0;
   for (int ii = 0; ii < ndt; ++ii) {
     tmp_fc = reactor->react(
@@ -104,7 +104,7 @@ doReact_ode_iE1(
     timeElapsed += dt_incr;
     amrex::Gpu::Device::streamSynchronize();
     myfile << timeElapsed << "," << T.dataPtr()[0] << "," << rho_a.dataPtr()[0]
-           << "," << mu_a.dataPtr()[0] << std::endl;
+           << "," << mu_a.dataPtr()[0] << "\n";
   }
   BL_PROFILE_VAR_STOP(ReactInLoop);
 }

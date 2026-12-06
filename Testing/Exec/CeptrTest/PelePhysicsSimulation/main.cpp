@@ -140,7 +140,7 @@ main(int argc, char* argv[])
       for (int i = 0; i < NUM_SPECIES + 1; ++i) {
         amrex::Print() << amrex::max<amrex::Real>(1.e-10, mf[0].max(i)) << " ";
       }
-      amrex::Print() << std::endl;
+      amrex::Print() << "\n";
     }
 
     // ~~~~ Finalize

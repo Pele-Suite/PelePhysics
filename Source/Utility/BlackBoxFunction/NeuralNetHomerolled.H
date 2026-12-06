@@ -43,7 +43,7 @@ struct InitParm<NeuralNetFunctionData, BlackBoxFunctionData>
     pp.get("filename", nn_filename);
     if (verbose > 0) {
       amrex::Print() << "Loading neural network data from file: " << nn_filename
-                     << std::endl;
+                     << "\n";
     }
     std::string ext = amrex::trim(nn_filename).substr(nn_filename.length() - 4);
     if (ext != ".pnn") {
@@ -53,7 +53,7 @@ struct InitParm<NeuralNetFunctionData, BlackBoxFunctionData>
     pp.get("info_filename", info_filename);
     if (verbose > 0) {
       amrex::Print() << "  with network metadata from file: " << info_filename
-                     << std::endl;
+                     << "\n";
     }
 
     bool cmlm_net = false;
@@ -217,31 +217,31 @@ struct InitParm<NeuralNetFunctionData, BlackBoxFunctionData>
 
   static void print(NeuralNetFunctionData& m_h_nnf_data)
   {
-    amrex::Print() << std::endl;
-    amrex::Print() << "NEURAL NETWORK MODEL" << std::endl;
+    amrex::Print() << "\n";
+    amrex::Print() << "NEURAL NETWORK MODEL\n";
     amrex::Print() << "Neural net filename: " << m_h_nnf_data.nn_filename
-                   << std::endl;
-    amrex::Print() << "Model name: " << m_h_nnf_data.model_name << std::endl;
-    amrex::Print() << "Ndim: " << m_h_nnf_data.Ndim << std::endl;
-    amrex::Print() << "Nvar: " << m_h_nnf_data.Nvar << std::endl;
-    amrex::Print() << "Nmanpar: " << m_h_nnf_data.Nmanpar << std::endl;
-    amrex::Print() << std::endl;
+                   << "\n";
+    amrex::Print() << "Model name: " << m_h_nnf_data.model_name << "\n";
+    amrex::Print() << "Ndim: " << m_h_nnf_data.Ndim << "\n";
+    amrex::Print() << "Nvar: " << m_h_nnf_data.Nvar << "\n";
+    amrex::Print() << "Nmanpar: " << m_h_nnf_data.Nmanpar << "\n";
+    amrex::Print() << "\n";
 
-    amrex::Print() << "Dimnames: Index | Variable Name" << std::endl;
+    amrex::Print() << "Dimnames: Index | Variable Name\n";
     for (int i = 0; i < m_h_nnf_data.Ndim; i++) {
       std::string dimname(
         &m_h_nnf_data.dimnames[i * m_h_nnf_data.len_str], m_h_nnf_data.len_str);
-      amrex::Print() << i << " | " << amrex::trim(dimname) << std::endl;
+      amrex::Print() << i << " | " << amrex::trim(dimname) << "\n";
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << "\n";
 
-    amrex::Print() << "Varnames: Index | Variable Name" << std::endl;
+    amrex::Print() << "Varnames: Index | Variable Name\n";
     for (int i = 0; i < m_h_nnf_data.Nvar; i++) {
       std::string varname(
         &m_h_nnf_data.varnames[i * m_h_nnf_data.len_str], m_h_nnf_data.len_str);
-      amrex::Print() << i << " | " << amrex::trim(varname) << std::endl;
+      amrex::Print() << i << " | " << amrex::trim(varname) << "\n";
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << "\n";
   }
 };
 

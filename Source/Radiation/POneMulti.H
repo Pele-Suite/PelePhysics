@@ -7,6 +7,8 @@
 #include <AMReX_MLMG.H>
 #include <AMReX_MultiFabUtil.H>
 #include <AMReX_ParmParse.H>
+
+#include <utility>
 #include <MLMGParam.H>
 
 namespace PeleRad {
@@ -39,7 +41,7 @@ public:
 
   // constructor
   POneMulti(
-    MLMGParam const mlmgpp,
+    MLMGParam mlmgpp,
     amrex::Vector<amrex::Geometry>& geom,
     amrex::Vector<amrex::BoxArray>& grids,
     amrex::Vector<amrex::DistributionMapping>& dmap,

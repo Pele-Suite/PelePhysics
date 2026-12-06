@@ -8,6 +8,7 @@
 #include <AMReX_MultiFabUtil.H>
 #include <AMReX_ParmParse.H>
 #include <MLMGParam.H>
+#include <utility>
 
 namespace PeleRad {
 
@@ -39,7 +40,7 @@ public:
 
   // constructor
   POneMultiEB(
-    MLMGParam const& mlmgpp,
+    MLMGParam mlmgpp,
     amrex::Vector<amrex::Geometry>& geom,
     amrex::Vector<amrex::BoxArray>& grids,
     amrex::Vector<amrex::DistributionMapping>& dmap,
@@ -51,7 +52,7 @@ public:
     amrex::Vector<amrex::MultiFab> const& robin_a,
     amrex::Vector<amrex::MultiFab> const& robin_b,
     amrex::Vector<amrex::MultiFab> const& robin_f)
-    : mlmgpp_(mlmgpp),
+    : mlmgpp_(std::move(mlmgpp)),
       geom_(geom),
       grids_(grids),
       dmap_(dmap),
@@ -67,8 +68,8 @@ public:
     auto const max_coarsening_level = mlmgpp_.max_coarsening_level_;
     auto const agglomeration = mlmgpp_.agglomeration_;
     auto const consolidation = mlmgpp_.consolidation_;
-    info_.setAgglomeration(agglomeration);
-    info_.setConsolidation(consolidation);
+    info_.setAgglomeration(agglomeration != 0);
+    info_.setConsolidation(consolidation != 0);
     info_.setMaxCoarseningLevel(max_coarsening_level);
   }
 
@@ -106,8 +107,9 @@ public:
     mlmg.setVerbose(verbose);
     mlmg.setBottomVerbose(bottom_verbose);
     mlmg.setBottomSolver(amrex::BottomSolver::bicgstab);
-    if (use_hypre)
+    if (use_hypre) {
       mlmg.setBottomSolver(amrex::MLMG::BottomSolver::hypre);
+    }
     mlmg.setBottomTolerance(bottom_reltol);
     mlmg.setBottomToleranceAbs(bottom_abstol);
 

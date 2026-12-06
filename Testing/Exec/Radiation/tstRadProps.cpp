@@ -91,7 +91,9 @@ template <typename T>
 amrex::Array4<T>
 view(T& v)
 {
-  return amrex::Array4<T>(&v, amrex::Dim3{0, 0, 0}, amrex::Dim3{1, 1, 1}, 1);
+  return amrex::Array4<T>(
+    &v, amrex::Dim3{.x = 0, .y = 0, .z = 0},
+    amrex::Dim3{.x = 1, .y = 1, .z = 1}, 1);
 }
 
 // The six tables, by name
@@ -131,7 +133,10 @@ check_tables(PeleRad::PlanckMean const& pm, std::string const& path)
   amrex::Print() << "kpDB tables\n";
   for (auto const& [name, tab] : tables(pm)) {
     // Read the file independently of PlanckMean
-    std::ifstream f(path + "/kpl_" + name + ".dat");
+    std::string file = path + "/kpl_";
+    file += name;
+    file += ".dat";
+    std::ifstream f(file);
     std::vector<Real> T, k;
     for (Real a, b; f >> a >> b;) {
       T.push_back(a);
@@ -139,7 +144,7 @@ check_tables(PeleRad::PlanckMean const& pm, std::string const& path)
     }
     bool same = static_cast<int>(T.size()) == nT;
     bool positive = true;
-    for (int n = 0; n < static_cast<int>(T.size()) && n < nT; ++n) {
+    for (int n = 0; std::cmp_less(n, T.size()) && n < nT; ++n) {
       same = same && T[n] == Tnode(n) && (*tab)[n] == k[n];
       positive = positive && std::isfinite((*tab)[n]) && (*tab)[n] > 0.0;
     }

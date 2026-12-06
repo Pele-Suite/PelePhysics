@@ -192,6 +192,10 @@ TurbInflow::init(amrex::Geometry const& /*geom*/)
           !tp[n].has_map,
           "TurbInflow::init(): duplicate MESHMAP trailer in " + turb_header);
         const bool v2 = (token == "MESHMAP_V2");
+        std::string where = "TurbInflow::init(): ";
+        where += token;
+        where += " trailer in ";
+        where += turb_header;
         int kind[2] = {0, 0};
         for (int idim = 0; idim < 2; ++idim) {
           amrex::Real p = 0.0;
@@ -211,24 +215,19 @@ TurbInflow::init(amrex::Geometry const& /*geom*/)
         }
         // !fail() rather than good(): a trailer that ends the file without a
         // final newline sets eofbit on its last value, and is still valid.
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !is.fail(), "TurbInflow::init(): malformed " + token +
-                        " trailer in " + turb_header);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!is.fail(), where + " is malformed");
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           kind[0] == kind[1],
-          "TurbInflow::init(): " + token + " trailer in " + turb_header +
-            " names two different map kinds; a precursor has one map");
+          where + " names two different map kinds; a precursor has one map");
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           kind[0] >= static_cast<int>(MeshMapEvaluator::Kind::Identity) &&
             kind[0] <=
               static_cast<int>(MeshMapEvaluator::Kind::InteriorStretch),
-          "TurbInflow::init(): unknown map kind in " + token + " trailer of " +
-            turb_header);
+          where + " has an unknown map kind");
         for (int idim = 0; idim < 2; ++idim) {
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             tp[n].map_xi_hi[idim] > tp[n].map_xi_lo[idim],
-            "TurbInflow::init(): " + token + " trailer in " + turb_header +
-              " has xi_hi <= xi_lo");
+            where + " has xi_hi <= xi_lo");
         }
         tp[n].map.m_kind = static_cast<MeshMapEvaluator::Kind>(kind[0]);
         tp[n].has_map = true;
@@ -242,7 +241,7 @@ TurbInflow::init(amrex::Geometry const& /*geom*/)
             L / static_cast<amrex::Real>(tp[n].npboxcells[idim]);
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             std::abs(dx_tr - tp[n].dx[idim]) <= 1.0e-5 * tp[n].dx[idim],
-            "TurbInflow::init(): " + token + " trailer of " + turb_header +
+            where +
               " gives a Xi extent inconsistent with the header's probsize");
           tp[n].dx[idim] = dx_tr;
           tp[n].dxinv[idim] = 1.0 / dx_tr;
@@ -700,7 +699,7 @@ TurbInflow::read_one_turb_plane(TurbParm& a_tp, int iplane, int k)
       amrex::Print() << "   for d = " << n << " and k = " << k
                      << ": minval = " << tmp.min<amrex::RunOn::Device>(0)
                      << ", maxval = " << tmp.max<amrex::RunOn::Device>(0)
-                     << std::endl;
+                     << "\n";
     }
     amrex::Box srcBox = tmp.box();
     a_tp.sdata->copy<amrex::RunOn::Device>(tmp, srcBox, 0, dstBox, n, 1);
@@ -765,10 +764,10 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
   if (a_tp.verbose > 1) {
     std::string varname = a_tp.istimeplanes ? "t" : "z";
     amrex::Print() << "read_turb_planes filling " << a_tp.izlo << " to "
-                   << a_tp.izhi << std::endl
+                   << a_tp.izhi << "\n"
                    << " --> now have interp data for range [" << a_tp.szlo
                    << ", " << a_tp.szhi << ") with current " << varname << " = "
-                   << z << std::endl;
+                   << z << "\n";
   }
 
   // Kernels launched by earlier add_turb() calls may still be reading the
@@ -807,7 +806,7 @@ TurbInflow::prepare_planes(
       std::string varname = a_tp.istimeplanes ? "t" : "z";
       amrex::Print() << "Reading new data because " << varname << " = " << z
                      << " is outside the range [" << tplanes_lo << ", "
-                     << tplanes_hi << ")" << std::endl;
+                     << tplanes_hi << ")\n";
     }
     read_turb_planes(a_tp, z);
   }

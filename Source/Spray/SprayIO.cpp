@@ -40,8 +40,8 @@ SprayParticleContainer::SprayParticleIO(
     std::string dirout = dir.substr(0, num_end_loc);
     size_t num_start_loc = dirout.find_last_not_of("0123456789") + 1;
     std::string numstring = dirout.substr(num_start_loc, dirout.length());
-    std::string dir_path = dir;
-    size_t num_end_path = dir_path.find_last_of("/") + 1;
+    const std::string& dir_path = dir;
+    size_t num_end_path = dir_path.find_last_of('/') + 1;
     std::string part_dir_path = dir_path.substr(0, num_end_path);
     std::string fname = part_dir_path + "spray" + numstring + ".p3d";
     WriteAsciiFile(fname);
@@ -176,7 +176,7 @@ SprayParticleContainer::PostInitRestart(const std::string& dir)
         }
       }
       for (int ijets = 0; ijets < in_numjets; ++ijets) {
-        std::string in_name = in_jet_names[ijets];
+        const std::string& in_name = in_jet_names[ijets];
         for (int mjets = 0; mjets < numjets; ++mjets) {
           SprayJet* js = m_sprayJets[mjets].get();
           if (js->jet_name() == in_name) {

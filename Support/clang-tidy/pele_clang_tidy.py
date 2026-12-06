@@ -17,6 +17,14 @@ runs find the same checks as CI.
       filters anchored at the Pele checkouts. CMake builds use them
       (PeleClangTidy.cmake).
 
+  pele_clang_tidy.py check --build-dir DIR [--checks CHECKS] [--fix]
+                          [--clang-tidy EXE] [-j N] [FILE_REGEX ...]
+      A local run, as CI checks (without its database): every Pele
+      translation unit of a configured build (cmake -C build.cmake), or only
+      those whose path matches a FILE_REGEX, with run-clang-tidy (next to
+      the clang-tidy, or on the PATH). --checks narrows the checks, e.g.
+      '-*,performance-avoid-endl'; --fix applies the fixes clang-tidy offers.
+
   pele_clang_tidy.py setup --clang-tidy EXE --name NAME
   pele_clang_tidy.py run --build-dir DIR
       CI, with AMReX's database of units that passed (Tools/C_scripts/mmclt.py):
@@ -33,6 +41,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -207,6 +216,46 @@ def cmd_args(opts):
     print(";".join(args) if opts.format == "cmake" else shlex.join(args))
 
 
+def cmd_check(opts):
+    clang_tidy = shutil.which(opts.clang_tidy)
+    if clang_tidy is None:
+        sys.exit(f"pele_clang_tidy: cannot find {opts.clang_tidy}")
+    bindir = os.path.dirname(os.path.realpath(clang_tidy))
+    suffix = re.sub(r"^clang-tidy", "", os.path.basename(clang_tidy))  # -21 on apt
+    tool = lambda name: next(
+        (t for t in (os.path.join(bindir, name + suffix), shutil.which(name + suffix),
+                     shutil.which(name)) if t and os.path.isfile(t)), None)
+    run_clang_tidy = tool("run-clang-tidy")
+    if run_clang_tidy is None:
+        sys.exit(f"pele_clang_tidy: no run-clang-tidy next to {clang_tidy} or on the PATH")
+    # run-clang-tidy matches each unit's absolute path with re.search: the
+    # Pele units (as `run` selects them), and those of FILE_REGEX if given
+    files = f"(?=(?:{PELE_DIRS}))(?!.*(?:{NOT_PELE}))"
+    if opts.files:
+        files += "(?=.*(?:{}))".format("|".join(opts.files))
+    argv = [
+        run_clang_tidy, "-quiet", f"-j{opts.jobs}", f"-p={opts.build_dir}",
+        f"-clang-tidy-binary={clang_tidy}",
+        f"-config-file={os.path.realpath(CONFIG)}",
+        f"-header-filter={PELE_DIRS}",
+        f"-exclude-header-filter={NOT_PELE}",
+    ]
+    if opts.checks:
+        argv.append(f"-checks={opts.checks}")
+    if opts.fix:
+        replacements = tool("clang-apply-replacements")
+        if replacements is None:
+            sys.exit("pele_clang_tidy: --fix needs clang-apply-replacements")
+        argv += ["-fix", f"-clang-apply-replacements-binary={replacements}"]
+    if sys.platform == "darwin":
+        # An LLVM clang-tidy (Homebrew's) does not find the SDK by itself
+        with contextlib.suppress(OSError, subprocess.CalledProcessError):
+            sdk = subprocess.run(["xcrun", "--show-sdk-path"], check=True,
+                                 capture_output=True, text=True).stdout.strip()
+            argv.append(f"-extra-arg=-isysroot{sdk}")
+    return subprocess.run(argv + [files]).returncode
+
+
 def github_env(**variables):
     """Set variables for the job's later steps (or print them, outside CI)."""
     path = os.environ.get("GITHUB_ENV")
@@ -352,6 +401,17 @@ def main():
     p = sub.add_parser("args", help="print the clang-tidy arguments")
     p.add_argument("--format", choices=("shell", "cmake"), default="shell")
     p.set_defaults(func=cmd_args)
+    p = sub.add_parser("check", help="a local run over a configured build")
+    p.add_argument("--build-dir", required=True,
+                   help="the configured build (with build.cmake), for its compile_commands.json")
+    p.add_argument("--checks", help="clang-tidy's -checks, after the generated .clang-tidy's")
+    p.add_argument("--fix", action="store_true", help="apply clang-tidy's fixes")
+    p.add_argument("--clang-tidy", default="clang-tidy",
+                   help="clang-tidy executable (CI uses version 21)")
+    p.add_argument("-j", "--jobs", type=int, default=os.cpu_count())
+    p.add_argument("files", nargs="*", metavar="FILE_REGEX",
+                   help="check only the units whose path matches one of these")
+    p.set_defaults(func=cmd_check)
     p = sub.add_parser("setup", help="CI: set up the database names")
     p.add_argument("--clang-tidy", required=True, help="clang-tidy executable")
     p.add_argument("--name", required=True,

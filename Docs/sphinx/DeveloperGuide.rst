@@ -45,6 +45,22 @@ To check a file by hand, with the compile commands of a CMake build
 
     clang-tidy -p BUILD_DIR FILE.cpp
 
+To check as CI does, configure PeleC or PeleLMeX with the shared settings
+(nothing needs building) and check every Pele translation unit, or those whose
+path matches a regular expression; ``--checks`` narrows the checks and
+``--fix`` applies the fixes clang-tidy offers::
+
+    cmake -C Submodules/PelePhysics/Support/clang-tidy/build.cmake -B BUILD_DIR .
+    python3 Submodules/PelePhysics/Support/clang-tidy/pele_clang_tidy.py check \
+        --build-dir BUILD_DIR [--checks '-*,performance-avoid-endl'] [--fix] [Source/Spray]
+
+CI uses clang-tidy 21: pass ``--clang-tidy`` to use another executable than
+the ``clang-tidy`` on the ``PATH``. A suppression names its check and gives the
+reason on the line above it::
+
+    // The layers own their parameters
+    // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
+
 CI checks only the translation units that changed since its last run on
 ``development`` or on the pull request (see
 ``.github/actions/setup-clang-tidy``), with the header filters anchored at the

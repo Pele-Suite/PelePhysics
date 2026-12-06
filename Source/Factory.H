@@ -74,7 +74,7 @@ struct Factory
     key_exists_or_error(key);
     auto ptr = table().at(key)(std::forward<Args>(args)...);
     amrex::Print() << "Creating " << Base::base_identifier()
-                   << " instance: " << key << std::endl;
+                   << " instance: " << key << "\n";
     return ptr;
   }
 
@@ -85,9 +85,9 @@ struct Factory
   static void print(std::ostream& os)
   {
     const auto& tbl = table();
-    os << Base::base_identifier() << " " << tbl.size() << std::endl;
+    os << Base::base_identifier() << " " << tbl.size() << "\n";
     for (const auto& it : tbl) {
-      os << " - " << it.first << std::endl;
+      os << " - " << it.first << "\n";
     }
   }
 

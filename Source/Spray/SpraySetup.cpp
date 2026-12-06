@@ -25,14 +25,13 @@ std::string SprayParticleContainer::spray_init_file;
 void
 SprayParticleContainer::readSprayParams(int& particle_verbose)
 {
-  amrex::Print() << "\n Reading spray model parameters ..." << std::endl;
+  amrex::Print() << "\n Reading spray model parameters ...\n";
 #if AMREX_SPACEDIM == 1
   amrex::Abort("Spray model not valid in 1D");
 #elif AMREX_SPACEDIM == 2
   amrex::Print()
     << " Warning: Spray model in 2D assumes narrow domain in z-direction (Lz = "
-       "dz)!"
-    << std::endl;
+       "dz)!\n";
 #endif
   m_sprayData = new SprayData{};
   d_sprayData =
@@ -212,7 +211,7 @@ SprayParticleContainer::readSprayParams(int& particle_verbose)
       Print() << ", " << m_sprayFuelNames[i];
     }
 #endif
-    Print() << std::endl;
+    Print() << "\n";
   }
   Gpu::streamSynchronize();
   ParallelDescriptor::Barrier();
@@ -234,7 +233,7 @@ SprayParticleContainer::spraySetup(
 
   for (int spf = 0; spf < SPRAY_FUEL_NUM; ++spf) {
     for (int ns = 0; ns < NUM_SPECIES; ++ns) {
-      std::string gas_spec = spec_names[ns];
+      const std::string& gas_spec = spec_names[ns];
       if (gas_spec == m_sprayDepNames[spf]) {
         m_sprayData->dep_indx[spf] = ns;
       }

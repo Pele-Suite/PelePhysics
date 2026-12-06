@@ -3,6 +3,8 @@
 
 #include <AMReX_ParmParse.H>
 
+#include <utility>
+
 namespace PeleRad {
 
 struct MLMGParam
@@ -37,7 +39,7 @@ public:
   MLMGParam() = default;
 
   AMREX_GPU_HOST
-  MLMGParam(const amrex::ParmParse pp) : pp_(std::move(pp))
+  MLMGParam(amrex::ParmParse pp) : pp_(std::move(pp))
   {
     pp_.query("kppath", kppath_);
     pp_.query("verbose", verbose_);
