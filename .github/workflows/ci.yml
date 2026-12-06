@@ -460,6 +460,53 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
+  # CodeQL over the test builds (.github/scripts/codeql_builds.sh), 2D and
+  # 3D EB: the one analysis of PelePhysics' code, which PeleC and PeleLMeX
+  # leave out of theirs. Report-only (not in CI-Status), so that a CodeQL or
+  # upload outage does not block a PR.
+  Lint-codeql:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - config: 2d
+            amrex_flags: '--dim=2'
+          - config: 3d-eb
+            amrex_flags: '--dim=3 --enable-eb=yes'
+    env:
+      PELE_PHYSICS_HOME: ${{github.workspace}}
+    steps:
+      - name: Clone PelePhysics
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      # Before CodeQL starts, so not analysed. One library for every test:
+      # particles for Spray, linear solvers for Radiation.
+      - name: SUNDIALS and AMReX
+        working-directory: Testing/Exec/Soot
+        run: |
+          make TPL COMP=gnu
+          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
+          ./configure ${{matrix.amrex_flags}} --with-mpi=no --enable-particle=yes --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./ --comp=gnu
+          make -j $(nproc) COMP=gnu USE_SUNDIALS=TRUE SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
+          make install
+      - name: CodeQL
+        uses: ./.github/actions/codeql
+        with:
+          # No ccache: CodeQL sees only the compiles that run
+          build: .github/scripts/codeql_builds.sh ${{matrix.config}}
+          category: /language:cpp/config:${{matrix.config}}
+          exclude: |
+            -**/Mechanisms/**
+
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry
   # checks never report and a PR requiring them waits forever; skipped jobs

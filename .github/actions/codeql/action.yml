@@ -1,0 +1,72 @@
+name: CodeQL
+description: >-
+  Analyses the C++ that the given build commands compile with CodeQL
+  (security-and-quality queries, .github/codeql/codeql-config.yml) and
+  uploads the results to code scanning, leaving out the third-party code
+  (AMReX, AMReX-Hydro, SUNDIALS, ThirdParty) and any other given paths.
+  Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
+  submodule), whose checkout must hold this action: CodeQL reads only a
+  configuration file inside the workspace. Only the compiles that run in
+  `build` are analysed: not what was built before, nor what ccache serves.
+inputs:
+  build:
+    description: >-
+      Shell commands (bash -eo pipefail) that compile the code to analyse,
+      run from the workspace.
+    required: true
+  exclude:
+    description: >-
+      More paths to leave out of the results, one filter-sarif pattern per
+      line, e.g. -**/Submodules/PelePhysics/**.
+    required: false
+    default: ''
+  category:
+    description: >-
+      The code scanning category of the results: one per analysis, so that
+      several (e.g. 2D and 3D builds) do not replace one another's.
+    required: false
+    default: /language:cpp
+runs:
+  using: composite
+  steps:
+    - name: Locate the configuration
+      id: config
+      shell: bash
+      # Resolved, so that CodeQL sees it is inside the workspace
+      run: echo "file=$(realpath "${GITHUB_ACTION_PATH}/../../codeql/codeql-config.yml")" >> "${GITHUB_OUTPUT}"
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@v4
+      with:
+        languages: cpp
+        queries: +security-and-quality
+        config-file: ${{ steps.config.outputs.file }}
+        # No TRAP cache: one is about 1.5 GB, against the 10 GB that the
+        # ccaches share.
+        trap-caching: false
+    - name: Build
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
+      run: eval "${BUILD}"
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@v4
+      with:
+        category: ${{ inputs.category }}
+        upload: False
+        output: sarif-results
+    - name: Filter CodeQL sarif
+      uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
+      with:
+        patterns: |
+          -**/Submodules/sundials/**
+          -**/Submodules/amrex/**
+          -**/Submodules/AMReX-Hydro/**
+          -**/ThirdParty/**
+          -**/tmp_build_dir/**
+          ${{ inputs.exclude }}
+        input: sarif-results/cpp.sarif
+        output: sarif-results/cpp.sarif
+    - name: Upload CodeQL sarif
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: sarif-results/cpp.sarif

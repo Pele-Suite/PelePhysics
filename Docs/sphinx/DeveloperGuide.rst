@@ -53,6 +53,16 @@ arguments, and ``Support/clang-tidy/PeleClangTidy.cmake`` gives them to a
 CMake target.
 
 
+CodeQL
+------
+CI analyses the C++ code with CodeQL (the ``Lint-codeql`` job), over the
+test builds in ``Testing/Exec``, and reports what it finds in the
+repository's code scanning alerts. PelePhysics, PeleC and PeleLMeX share the
+action (``.github/actions/codeql``) and its configuration
+(``.github/codeql/codeql-config.yml``); PeleC and PeleLMeX leave PelePhysics'
+own code to this analysis.
+
+
 Python
 ------
 
