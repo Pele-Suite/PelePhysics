@@ -9,8 +9,11 @@ description: >-
   - keys end in -git-<sha>-<run id>-<attempt>, which CleanUpCache parses;
   - save-ccache trims the cache to what the run used before saving, so
     the default size limit (2G) is headroom, not saved space;
-  - the cache is ~/.cache/ccache and ~/.cache/ctcache on every runner, the
-    path that KeepCaches restores by default.
+  - the cache is ~/.cache/ccache on every runner. The unused ~/.cache/ctcache,
+    kept empty, stays in the path list: the list is part of the cache's
+    version, and the keep-caches refs PeleC and PeleLMeX pin restore with it.
+    Once those pins are bumped, drop it here, in save-ccache and in
+    keep-caches.yml together.
 inputs:
   key:
     description: The cache key without its -git-... suffix, unique per job. Start it with ccache-<workflow name>-, which CleanUpCache and KeepCaches look for (e.g. ccache-<workflow>-<job>-<matrix>).
@@ -62,7 +65,7 @@ runs:
         echo "COMPILER_CACHE_KEY=${KEY}-git-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
         # The same directories on every runner (ccache's own default differs
         # on macOS), so that one path restores any of the caches. Both exist,
-        # so a cache without ctcache entries saves too.
+        # so that the save finds every listed path.
         echo "CCACHE_DIR=${HOME}/.cache/ccache" >> "${GITHUB_ENV}"
         # The cache's paths, for the restore below and save-ccache (KeepCaches'
         # default repeats them).
@@ -85,7 +88,7 @@ runs:
         done
         # SUNDIALS writes its configure time into sundials_config.h
         # (SUN_JOB_ID, SUN_JOB_START_TIME) unless these are set, which changes
-        # the header, and every file's ccache and ctcache key with it, on every
+        # the header, and every file's ccache key with it, on every
         # run. Non-zero: SUNDIALS tests them with if($ENV{...}), and 0 is false.
         echo "CI_JOB_ID=1" >> "${GITHUB_ENV}"
         echo "CI_JOB_STARTED_AT=1" >> "${GITHUB_ENV}"
