@@ -9,13 +9,11 @@ description: >-
   - keys end in -git-<sha>-<run id>-<attempt>, which CleanUpCache parses;
   - save-ccache trims the cache to what the run used before saving, so
     the default size limit (2G) is headroom, not saved space;
-  - the cache is ~/.cache/ccache on every runner, saved with the path list
-    ~/.cache/ccache and ~/.cache/ctcache that KeepCaches restores by default.
-    ~/.cache/ctcache stays empty (clang-tidy now uses setup-clang-tidy's
-    databases), but is still listed: a cache's path list is part of its
-    version, so dropping it would miss every saved cache and break the keep-
-    alive of PeleC and PeleLMeX, whose keep-caches refs are pinned. Drop it
-    from here and keep-caches.yml together, once both codes' pins are bumped.
+  - the cache is ~/.cache/ccache on every runner. The unused ~/.cache/ctcache,
+    kept empty, stays in the path list: the list is part of the cache's
+    version, and the keep-caches refs PeleC and PeleLMeX pin restore with it.
+    Once those pins are bumped, drop it here, in save-ccache and in
+    keep-caches.yml together.
 inputs:
   key:
     description: The cache key without its -git-... suffix, unique per job. Start it with ccache-<workflow name>-, which CleanUpCache and KeepCaches look for (e.g. ccache-<workflow>-<job>-<matrix>).
@@ -66,10 +64,8 @@ runs:
         # For save-ccache. Not CCACHE_* names: ccache reads those.
         echo "COMPILER_CACHE_KEY=${KEY}-git-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
         # The same directories on every runner (ccache's own default differs
-        # on macOS), so that one path restores any of the caches. Both
-        # directories exist so that the save finds every listed path; the
-        # list itself, not the directories, is what the cache's version
-        # depends on (see the description).
+        # on macOS), so that one path restores any of the caches. Both exist,
+        # so that the save finds every listed path.
         echo "CCACHE_DIR=${HOME}/.cache/ccache" >> "${GITHUB_ENV}"
         # The cache's paths, for the restore below and save-ccache (KeepCaches'
         # default repeats them).

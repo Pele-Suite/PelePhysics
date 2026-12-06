@@ -59,8 +59,7 @@ jobs:
           CACHE_PATH: ${{ inputs.path }}
         run: |
           KEY_PREFIX=${KEY_PREFIX:-ccache-}
-          # setup-ccache's path list, ~/.cache/ctcache included though it
-          # stays empty (see setup-ccache's description).
+          # setup-ccache's path list (see its description for ctcache)
           CACHE_PATH=${CACHE_PATH:-$'~/.cache/ccache\n~/.cache/ctcache'}
           { echo "path<<PATH_EOF"; echo "${CACHE_PATH}"; echo "PATH_EOF"; } >> "$GITHUB_OUTPUT"
           # Only those unused for 2 days: with the schedule's gaps of up to 4
