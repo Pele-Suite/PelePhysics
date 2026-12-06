@@ -40,9 +40,8 @@ SprayParticleContainer::SprayParticleIO(
     std::string dirout = dir.substr(0, num_end_loc);
     size_t num_start_loc = dirout.find_last_not_of("0123456789") + 1;
     std::string numstring = dirout.substr(num_start_loc, dirout.length());
-    const std::string& dir_path = dir;
-    size_t num_end_path = dir_path.find_last_of('/') + 1;
-    std::string part_dir_path = dir_path.substr(0, num_end_path);
+    size_t num_end_path = dir.find_last_of('/') + 1;
+    std::string part_dir_path = dir.substr(0, num_end_path);
     std::string fname = part_dir_path + "spray" + numstring + ".p3d";
     WriteAsciiFile(fname);
   }

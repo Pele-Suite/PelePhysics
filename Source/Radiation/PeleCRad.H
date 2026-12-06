@@ -86,7 +86,6 @@ public:
 #endif
   )
   {
-    // std::cout << "update radiative properties\n";
     auto const& kpco2 = radprop.kpco2();
     auto const& kph2o = radprop.kph2o();
     auto const& kpco = radprop.kpco();
@@ -156,7 +155,6 @@ public:
 
   void evaluateRad(amrex::MultiFab& rad_src)
   {
-    // std::cout << "evaluateRad() is called\n";
     amrex::Array<amrex::LinOpBCType, AMREX_SPACEDIM> lobc{AMREX_D_DECL(
       amrex::LinOpBCType::Robin, amrex::LinOpBCType::Periodic,
       amrex::LinOpBCType::Periodic)};
@@ -169,7 +167,6 @@ public:
 
     bcoef_.FillBoundary();
 
-    // std::cout << "before the rte constructor\n";
     POneSingle rte(
       mlmgpp, geom_, grids_, dmap_, solution_, rhs_, acoef_, bcoef_, lobc, hibc,
       robin_a_, robin_b_, robin_f_);

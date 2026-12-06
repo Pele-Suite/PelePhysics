@@ -281,9 +281,8 @@ def cmd_check(opts):
     argv = [
         run_clang_tidy, "-quiet", f"-j{opts.jobs}",
         f"-clang-tidy-binary={clang_tidy}",
-        f"-config-file={os.path.realpath(CONFIG)}",
-        f"-header-filter={PELE_DIRS}",
-        f"-exclude-header-filter={NOT_PELE}",
+        # run-clang-tidy spells clang-tidy's --options with one dash
+        *(a[1:] for a in clang_tidy_args()),
     ]
     if opts.checks:
         argv.append(f"-checks={opts.checks}")
