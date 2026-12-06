@@ -85,6 +85,13 @@ public:
   // NOLINTNEXTLINE(modernize-use-equals-default)
   virtual ~NNLayer() {}
 
+  NNLayer() = default;
+  // The layers own their parameters (see owns_data)
+  NNLayer(const NNLayer&) = delete;
+  NNLayer& operator=(const NNLayer&) = delete;
+  NNLayer(NNLayer&&) = delete;
+  NNLayer& operator=(NNLayer&&) = delete;
+
   // Template for CPU-only constructor to be used when reading in a file
   // NNLayer(std::vector<char>& types, std::vector<std::vector<int>>& sizes,
   // std::ifstream& file);
@@ -148,14 +155,12 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   LinearNNLayer(amrex::Real* nnrd, int* nnid)
+    : owns_data(false),
+      weight(nnrd),
+      bias(nnrd + nnid[0] * nnid[1]),
+      wsize(nnid),
+      bsize(nnid)
   {
-    owns_data = false;
-
-    wsize = nnid;
-    bsize = nnid;
-    weight = nnrd;
-    bias = nnrd + wsize[0] * wsize[1];
-
     nout = bsize[0];
   }
 
@@ -170,6 +175,11 @@ public:
       delete bsize;
     }
   }
+
+  LinearNNLayer(const LinearNNLayer&) = delete;
+  LinearNNLayer& operator=(const LinearNNLayer&) = delete;
+  LinearNNLayer(LinearNNLayer&&) = delete;
+  LinearNNLayer& operator=(LinearNNLayer&&) = delete;
 
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
@@ -246,9 +256,8 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   LeakyReluNNLayer(amrex::Real* nnrd, int* /*nnid*/)
+    : owns_data(false), neg_slope(nnrd)
   {
-    owns_data = false;
-    neg_slope = nnrd;
   }
 
   AMREX_GPU_HOST_DEVICE
@@ -259,6 +268,11 @@ public:
       delete neg_slope;
     }
   }
+
+  LeakyReluNNLayer(const LeakyReluNNLayer&) = delete;
+  LeakyReluNNLayer& operator=(const LeakyReluNNLayer&) = delete;
+  LeakyReluNNLayer(LeakyReluNNLayer&&) = delete;
+  LeakyReluNNLayer& operator=(LeakyReluNNLayer&&) = delete;
 
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
@@ -325,13 +339,12 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   BatchNorm1dNNLayer(amrex::Real* nnrd, int* nnid)
+    : owns_data(false),
+      weight(nnrd),
+      bias(nnrd + nnid[0]),
+      wsize(nnid),
+      bsize(nnid)
   {
-    owns_data = false;
-
-    wsize = nnid;
-    bsize = nnid;
-    weight = nnrd;
-    bias = nnrd + wsize[0];
   }
 
   AMREX_GPU_HOST_DEVICE
@@ -345,6 +358,11 @@ public:
       delete bsize;
     }
   }
+
+  BatchNorm1dNNLayer(const BatchNorm1dNNLayer&) = delete;
+  BatchNorm1dNNLayer& operator=(const BatchNorm1dNNLayer&) = delete;
+  BatchNorm1dNNLayer(BatchNorm1dNNLayer&&) = delete;
+  BatchNorm1dNNLayer& operator=(BatchNorm1dNNLayer&&) = delete;
 
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE

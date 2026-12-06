@@ -373,8 +373,8 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   TabulatedFunction(const TabulatedFunctionData* tf_data_in)
+    : tf_data(tf_data_in)
   {
-    tf_data = tf_data_in;
     AMREX_ALWAYS_ASSERT(
       TableDim == tf_data->Ndim ||
       (TableDim == 0 && tf_data->Ndim <= MAXD_TABLE));

@@ -27,6 +27,8 @@ public:
   // No assignment operator
   //
   SootModel& operator=(SootModel const&) = delete;
+  SootModel(SootModel&&) = delete;
+  SootModel& operator=(SootModel&&) = delete;
 
   //
   // Destructor

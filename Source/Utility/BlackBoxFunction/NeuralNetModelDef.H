@@ -163,8 +163,8 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   NNModel(amrex::Real* nnrd_in, int* nnid_in)
+    : cmlm_net(static_cast<bool>(nnid_in[0]))
   {
-    cmlm_net = static_cast<bool>(nnid_in[0]);
 
     if (cmlm_net) {
       // num_layers = 7;
@@ -233,6 +233,12 @@ public:
     delete[] outvec0;
     delete[] outvec1;
   }
+
+  // Owns its layers
+  NNModel(const NNModel&) = delete;
+  NNModel& operator=(const NNModel&) = delete;
+  NNModel(NNModel&&) = delete;
+  NNModel& operator=(NNModel&&) = delete;
 
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE

@@ -64,6 +64,10 @@ public:
   TurbForcing() = default;
 
   ~TurbForcing() = default;
+  TurbForcing(const TurbForcing&) = default;
+  TurbForcing& operator=(const TurbForcing&) = default;
+  TurbForcing(TurbForcing&&) = default;
+  TurbForcing& operator=(TurbForcing&&) = default;
 
   // initialises the parameters
   void init(amrex::GeometryData const& geomdata);

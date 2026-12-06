@@ -99,7 +99,12 @@ public:
     }
   }
 
+  ReactorBase() = default;
   ~ReactorBase() override = default;
+  ReactorBase(const ReactorBase&) = default;
+  ReactorBase& operator=(const ReactorBase&) = default;
+  ReactorBase(ReactorBase&&) = default;
+  ReactorBase& operator=(ReactorBase&&) = default;
 
 protected:
   int verbose{0};

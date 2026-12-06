@@ -64,6 +64,10 @@ public:
   PeleParams() = default;
 
   ~PeleParams() override = default;
+  PeleParams(const PeleParams&) = default;
+  PeleParams& operator=(const PeleParams&) = default;
+  PeleParams(PeleParams&&) = default;
+  PeleParams& operator=(PeleParams&&) = default;
 
   void initialize() override
   {

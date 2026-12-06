@@ -37,6 +37,9 @@ struct GammaLaw
     const RealArrayLike1& RY,
     amrex::Real& R,
     amrex::Real& Rinv,
+    // An output, written element by element: it may be a temporary (a
+    // pointer from .data() or an Array4 cellData), so not forwarded
+    // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
     RealArrayLike2&& Y)
   {
     RY2R(RY, R);

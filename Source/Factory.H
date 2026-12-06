@@ -110,6 +110,11 @@ struct Factory
       return true;
     }
 
+    Register(const Register&) = default;
+    Register& operator=(const Register&) = default;
+    Register(Register&&) = default;
+    Register& operator=(Register&&) = default;
+
     ~Register() override
     {
       if (registered) {
@@ -124,6 +129,10 @@ struct Factory
   };
 
   virtual ~Factory() = default;
+  Factory(const Factory&) = default;
+  Factory& operator=(const Factory&) = default;
+  Factory(Factory&&) = default;
+  Factory& operator=(Factory&&) = default;
   friend Base;
 
 private:

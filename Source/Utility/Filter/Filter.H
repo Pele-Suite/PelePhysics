@@ -110,6 +110,10 @@ public:
 
   // Default destructor
   ~Filter() = default;
+  Filter(const Filter&) = default;
+  Filter& operator=(const Filter&) = default;
+  Filter(Filter&&) = default;
+  Filter& operator=(Filter&&) = default;
 
   int get_filter_ngrow() const { return _ngrow; }
 

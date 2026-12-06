@@ -294,6 +294,7 @@ public:
   TurbInflow& operator=(const TurbInflow&) = delete;
   TurbInflow(TurbInflow&&) = default;
   TurbInflow& operator=(TurbInflow&&) = default;
+  ~TurbInflow() = default;
 
   void init(amrex::Geometry const& geom);
 

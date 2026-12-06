@@ -78,7 +78,12 @@ public:
   virtual BlackBoxModel model() = 0;
 
   AMREX_GPU_HOST_DEVICE
+  BlackBoxFunction() = default;
   virtual ~BlackBoxFunction() = default;
+  BlackBoxFunction(const BlackBoxFunction&) = default;
+  BlackBoxFunction& operator=(const BlackBoxFunction&) = default;
+  BlackBoxFunction(BlackBoxFunction&&) = default;
+  BlackBoxFunction& operator=(BlackBoxFunction&&) = default;
 
 }; // class BlackBoxFunction
 
