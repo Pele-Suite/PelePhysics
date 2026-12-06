@@ -9,8 +9,6 @@
 
 namespace PeleRad {
 
-using namespace amrex::literals;
-
 class PlanckMean
 {
 private:
@@ -26,6 +24,7 @@ private:
     const std::string& file_path,
     amrex::GpuArray<amrex::Real, 126UL>& file_data)
   {
+    using namespace amrex::literals;
     std::ifstream datastream(file_path);
     if (!datastream.is_open()) {
       amrex::Abort("PeleRad: Failed to open data file: " + file_path);
