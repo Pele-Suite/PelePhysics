@@ -2,12 +2,20 @@
 """clang-tidy for the Pele codes: AMReX's checks plus pele-checks.txt.
 
 PelePhysics, PeleC and PeleLMeX all use this script from PelePhysics (their
-submodule), with the AMReX next to it, so a commit's checks follow the AMReX
-it builds with.
+submodule). The checks are in the .clang-tidy at the root of PelePhysics,
+generated from the AMReX next to it and pele-checks.txt; PeleC and PeleLMeX
+link their own .clang-tidy to it, so editors (clangd) and plain clang-tidy
+runs find the same checks as CI.
+
+  pele_clang_tidy.py config [--check]
+      Write the generated .clang-tidy, or with --check fail (and show the
+      difference) when it is out of date: after an AMReX update that changes
+      AMReX's checks, or an edit of pele-checks.txt.
 
   pele_clang_tidy.py args [--format shell|cmake]
-      The clang-tidy arguments: AMReX's .clang-tidy, the Pele checks and the
-      Pele header filter. CMake builds use them (PeleClangTidy.cmake).
+      The clang-tidy arguments: the generated .clang-tidy, with the header
+      filters anchored at the Pele checkouts. CMake builds use them
+      (PeleClangTidy.cmake).
 
   pele_clang_tidy.py setup --clang-tidy EXE --name NAME
   pele_clang_tidy.py run --build-dir DIR
@@ -30,8 +38,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AMREX = os.path.join(HERE, "..", "..", "Submodules", "amrex")
-CONFIG = os.path.join(AMREX, ".clang-tidy")
+AMREX_CONFIG = os.path.join(AMREX, ".clang-tidy")
 CHECKS = os.path.join(HERE, "pele-checks.txt")
+CONFIG = os.path.join(HERE, "..", "..", ".clang-tidy")
 
 
 def pele_roots():
@@ -44,36 +53,150 @@ def pele_roots():
     return sorted({p for r in roots for p in (r, os.path.realpath(r))})
 
 
-# The Pele code: Source, Exec, Mechanisms and Testing/Exec of those
-# checkouts. Anchored at them, so that neither a checkout under a directory
+# The Pele code: Source, Exec and Testing/Exec of those checkouts. Anchored at them, so that neither a checkout under a directory
 # of one of those names (~/Source/PeleC) nor a submodule's own directory of
-# one (AMReX, SUNDIALS and AMReX-Hydro have none today) counts. The header
+# one (AMReX has some, in its Tests) counts. The header
 # filter sees a header's path as included: absolute, or relative to a
 # GNUmake build in the repository (-I../../../Source).
-PELE_DIRS = "^({})/(Source|Exec|Mechanisms|Testing/Exec)/|^(\\.\\./)+(Source|Exec|Mechanisms)/".format(
+PELE_DIRS = "^({})/(Source|Exec|Testing/Exec)/|^(\\.\\./)+(Source|Exec)/".format(
     # Python's re.escape also escapes '-', which POSIX regular expressions
     # (clang-tidy's) do not define.
     "|".join(re.sub(r"([.^$|()\[\]{}*+?\\])", r"\\\1", r) for r in pele_roots()))
 # Sources that are not Pele code although under those directories: AMReX's
 # generated build info (in GNUmake's tmp_build_dir, or CMake's build tree),
-# and the CEPTR-generated QSS mechanisms, which still have unused variables
-# and parameters (as in .github/scripts/count_warnings.sh); drop that entry
-# once CEPTR stops generating them.
-NOT_PELE = r"/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$|/Mechanisms/[^/]*_qss/"
+# and the CEPTR-generated mechanisms, whose findings wait for the CEPTR
+# overhaul (the QSS ones also have unused variables and parameters, as in
+# .github/scripts/count_warnings.sh): drop that entry when CEPTR generates
+# code that passes. Mechanisms are not under PELE_DIRS, so this entry only
+# matters for a checkout under a directory named Source or Exec.
+NOT_PELE = r"/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$|/Mechanisms/"
+
+# The same for the generated .clang-tidy, which editors and plain clang-tidy
+# runs read wherever the code is checked out, so not anchored: any Source or
+# Exec directory, except those of the third-party submodules and the
+# installed third-party libraries.
+CONFIG_HEADER_FILTER = r"/(Source|Exec)/"
+CONFIG_EXCLUDE_HEADER_FILTER = (
+    r"/Submodules/(amrex|sundials|AMReX-Hydro)/|/ThirdParty/|/Mechanisms/"
+    r"|/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$")
 
 
-def checks():
-    """The Pele checks, comma-separated."""
+CHECK_GLOB = re.compile(r"-?[A-Za-z0-9.*-]+")
+
+
+def pele_checks():
+    """The entries of pele-checks.txt, in order."""
     with open(CHECKS) as f:
         lines = (line.split("#", 1)[0].strip() for line in f)
-        return ",".join(line for line in lines if line)
+        entries = [line for line in lines if line]
+    bad = [e for e in entries if not CHECK_GLOB.fullmatch(e)]
+    if bad:
+        sys.exit(f"pele_clang_tidy: {CHECKS}: not a check: {', '.join(bad)}")
+    return entries
+
+
+def amrex_config():
+    """AMReX's Checks entries, in order, and its HeaderFileExtensions line.
+
+    AMReX's .clang-tidy is YAML, read here without a YAML library (CI and
+    developers need nothing installed): its top-level keys must be those
+    below, and its Checks a block scalar of comma-separated globs. Anything
+    else stops the generation rather than being dropped."""
+    known = {"Checks", "HeaderFilterRegex", "HeaderFileExtensions"}
+    with open(AMREX_CONFIG) as f:
+        lines = f.read().splitlines()
+    keys = {}
+    current = None
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        m = re.match(r"([A-Za-z]+):(.*)", line)
+        if m:
+            current = m.group(1)
+            if current not in known:
+                sys.exit(f"pele_clang_tidy: {AMREX_CONFIG}: key {current} is new: "
+                         "teach amrex_config() about it")
+            keys[current] = [m.group(2).strip()]
+        elif current and line[:1].isspace():
+            keys[current].append(line.strip())
+        else:
+            sys.exit(f"pele_clang_tidy: {AMREX_CONFIG}: cannot read the line {line!r}")
+    if keys.get("Checks", [""])[0] not in (">", ">-", "|", "|-"):
+        sys.exit(f"pele_clang_tidy: {AMREX_CONFIG}: Checks is not a block scalar")
+    text = " ".join(keys["Checks"][1:]).replace("'", "").replace('"', "")
+    entries = [e.strip() for e in text.split(",") if e.strip()]
+    bad = [e for e in entries if not CHECK_GLOB.fullmatch(e)]
+    if not entries or bad:
+        sys.exit(f"pele_clang_tidy: {AMREX_CONFIG}: cannot read Checks ({', '.join(bad)})")
+    extensions = " ".join(keys.get("HeaderFileExtensions", []))
+    return entries, extensions
+
+
+def yaml_quote(s):
+    return "'" + s.replace("'", "''") + "'"
+
+
+def generated_config():
+    """The text of the generated .clang-tidy."""
+    amrex, extensions = amrex_config()
+    out = [
+        "# Generated by Support/clang-tidy/pele_clang_tidy.py config: do not edit.",
+        "# AMReX's checks (Submodules/amrex/.clang-tidy), then the Pele changes",
+        "# (Support/clang-tidy/pele-checks.txt; a later entry wins). Edit that file",
+        "# and regenerate:",
+        "#",
+        "#   python3 Support/clang-tidy/pele_clang_tidy.py config",
+        "#",
+        "# PeleC and PeleLMeX link their .clang-tidy to this file, through their",
+        "# PelePhysics submodule. CI anchors the header filters at the checkouts",
+        "# (pele_clang_tidy.py args); these hold for any checkout: the Pele Source",
+        "# and Exec directories, without the third-party code and the mechanisms.",
+        "# ExcludeHeaderFilterRegex needs clang-tidy (and clangd) 19 or later.",
+        "Checks: >-",
+    ]
+    entries = amrex + pele_checks()
+    out += [f"  {e}," for e in entries[:-1]] + [f"  {entries[-1]}"]
+    out += [
+        "WarningsAsErrors: ''",
+        f"HeaderFilterRegex: {yaml_quote(CONFIG_HEADER_FILTER)}",
+        f"ExcludeHeaderFilterRegex: {yaml_quote(CONFIG_EXCLUDE_HEADER_FILTER)}",
+    ]
+    if extensions:
+        # The Pele headers end in .H, which is not among clang-tidy's defaults
+        out.append(f"HeaderFileExtensions: {extensions}")
+    out.append("FormatStyle: none")
+    return "\n".join(out) + "\n"
+
+
+def cmd_config(opts):
+    text = generated_config()
+    path = os.path.realpath(CONFIG)
+    if opts.check:
+        try:
+            with open(path) as f:
+                old = f.read()
+        except OSError:
+            old = ""
+        if old == text:
+            print(f"{path} is up to date")
+            return 0
+        import difflib
+        sys.stdout.writelines(difflib.unified_diff(
+            old.splitlines(True), text.splitlines(True), "committed", "generated"))
+        print(f"\n{path} is out of date: run python3 {os.path.relpath(__file__)} config, "
+              "and commit the result", file=sys.stderr)
+        return 1
+    with open(path, "w") as f:
+        f.write(text)
+    print(f"wrote {path}")
+    return 0
 
 
 def clang_tidy_args():
-    """The clang-tidy arguments for the Pele code."""
+    """The clang-tidy arguments for the Pele code: the generated .clang-tidy,
+    with the header filters anchored at the Pele checkouts."""
     return [
         f"--config-file={os.path.realpath(CONFIG)}",
-        f"--checks={checks()}",
         f"--header-filter={PELE_DIRS}",
         f"--exclude-header-filter={NOT_PELE}",  # clang-tidy 19 or later
     ]
@@ -224,6 +347,10 @@ def cmd_run(opts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("config", help="write the generated .clang-tidy")
+    p.add_argument("--check", action="store_true",
+                   help="fail when the committed .clang-tidy is out of date")
+    p.set_defaults(func=cmd_config)
     p = sub.add_parser("args", help="print the clang-tidy arguments")
     p.add_argument("--format", choices=("shell", "cmake"), default="shell")
     p.set_defaults(func=cmd_args)

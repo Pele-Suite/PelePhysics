@@ -21,6 +21,35 @@ Run ``clang-format``::
 Will apply all of the correct formatting and make the changes directly to the cpp source files.
 
 
+clang-tidy
+----------
+PelePhysics, PeleC and PeleLMeX share one set of ``clang-tidy`` checks: AMReX's
+(``Submodules/amrex/.clang-tidy``) with the Pele changes in
+``Support/clang-tidy/pele-checks.txt``. Both are combined into the generated
+``.clang-tidy`` at the root of PelePhysics, which PeleC and PeleLMeX link to
+through their PelePhysics submodule, so editors (``clangd``) and plain
+``clang-tidy`` runs find the same checks as CI. ``clang-tidy`` 19 or later is
+needed, for the header exclusions.
+
+After editing ``pele-checks.txt``, or updating the AMReX submodule to a
+version whose ``.clang-tidy`` changed, regenerate the file and commit it; CI
+fails while it is out of date::
+
+    python3 Support/clang-tidy/pele_clang_tidy.py config
+
+To check a file by hand, with the compile commands of a CMake build
+(``-DCMAKE_EXPORT_COMPILE_COMMANDS=ON``)::
+
+    clang-tidy -p BUILD_DIR FILE.cpp
+
+CI checks only the translation units that changed since its last run on
+``development`` or on the pull request (see
+``.github/actions/setup-clang-tidy``), with the header filters anchored at the
+checkouts: ``python3 Support/clang-tidy/pele_clang_tidy.py args`` prints those
+arguments, and ``Support/clang-tidy/PeleClangTidy.cmake`` gives them to a
+CMake target.
+
+
 Python
 ------
 

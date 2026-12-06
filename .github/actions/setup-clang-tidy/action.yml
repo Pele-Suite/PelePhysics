@@ -4,7 +4,8 @@ description: >-
   the Pele translation units of a configured build, except those in a
   database of units that passed (development's last run and this PR's last
   run), with AMReX's database script (Tools/C_scripts/mmclt.py). The checks
-  are AMReX's plus PelePhysics' Support/clang-tidy/pele-checks.txt. Use
+  are those of PelePhysics' generated .clang-tidy (AMReX's plus
+  Support/clang-tidy/pele-checks.txt). Use
   before configuring (CMake with -C
   <pelephysics-dir>/Support/clang-tidy/build.cmake; nothing is built): this
   pins SUNDIALS' configure time, which is in every unit's hash. The job

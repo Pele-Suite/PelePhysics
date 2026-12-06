@@ -1,5 +1,6 @@
-# clang-tidy for a Pele target in a CMake build: AMReX's checks plus the Pele
-# ones (pele-checks.txt), as in CI. In PeleC or PeleLMeX:
+# clang-tidy for a Pele target in a CMake build: the checks of PelePhysics'
+# generated .clang-tidy (AMReX's plus pele-checks.txt) and the header filters
+# of CI. In PeleC or PeleLMeX:
 #
 #   include(${PELE_PHYSICS_HOME}/Support/clang-tidy/PeleClangTidy.cmake)
 #   pele_clang_tidy(<target>)    # when CLANG_TIDY_EXE is set
