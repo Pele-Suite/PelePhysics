@@ -53,12 +53,14 @@ def pele_roots():
     return sorted({p for r in roots for p in (r, os.path.realpath(r))})
 
 
-# The Pele code: Source, Exec and Testing/Exec of those checkouts. Anchored at them, so that neither a checkout under a directory
-# of one of those names (~/Source/PeleC) nor a submodule's own directory of
-# one (AMReX has some, in its Tests) counts. The header
-# filter sees a header's path as included: absolute, or relative to a
-# GNUmake build in the repository (-I../../../Source).
-PELE_DIRS = "^({})/(Source|Exec|Testing/Exec)/|^(\\.\\./)+(Source|Exec)/".format(
+# The Pele code: Source, Exec and Testing/Exec of those checkouts. Anchored
+# at them, so that neither a checkout under a directory of one of those
+# names (~/Source/PeleC) nor a submodule's own directory of one (AMReX has
+# some, in its Tests) counts. The header filter sees a header's path as
+# included: absolute, or relative to a GNUmake build in the repository
+# (-I../../../Source, or -I../../../Submodules/PelePhysics/Source in PeleC's
+# and PeleLMeX's).
+PELE_DIRS = "^({})/(Source|Exec|Testing/Exec)/|^(\\.\\./)+(Submodules/PelePhysics/)?(Source|Exec)/".format(
     # Python's re.escape also escapes '-', which POSIX regular expressions
     # (clang-tidy's) do not define.
     "|".join(re.sub(r"([.^$|()\[\]{}*+?\\])", r"\\\1", r) for r in pele_roots()))
@@ -283,8 +285,13 @@ def cmd_run(opts):
     # A code's Source files are compiled once per executable (27 times for
     # PeleC's Advance.cpp), mostly with the same macros and a different
     # mechanism's headers. Check each source once per set of macros (the
-    # EOS, transport, soot, spray... choices), not per mechanism: 2-3 times
-    # fewer units, missing only code that a mechanism's own macros switch.
+    # EOS, transport, soot, spray... choices), not per executable: 2-3 times
+    # fewer units. This misses what the skipped executables' own headers
+    # change in a source: a mechanism's macros, and the case's headers
+    # (PeleC puts each case's directory, with its prob.H and prob_parm.H, on
+    # the include path of every source), such as a template instantiated
+    # with a case's types. Those headers themselves are still checked, in
+    # their case's own units.
     compilations = []
     seen = set()
     for e in entries:
@@ -330,6 +337,9 @@ def cmd_run(opts):
         argv += ["--db-in"] + db_in
     sys.argv = argv
     mmclt.mmclt(argv)
+    # mmclt's summary before clang-tidy's output, which make writes straight
+    # to the file descriptor (stdout is a pipe, through tee, in CI)
+    sys.stdout.flush()
     # -k: report every failing unit, not just the first
     rc = subprocess.run(["make", "-k", f"-j{os.cpu_count()}", "-f", makefile]).returncode
     if rc:
