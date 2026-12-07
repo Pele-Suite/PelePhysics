@@ -164,7 +164,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
       const int num_of_chemspecies = static_cast<int>(spec_idx_vect.size());
       parm_in->m_h_parm.num_chemspecies = num_of_chemspecies;
 
-      // Dynamically allocate memory for chemSpecies_Mwt;
+      // Dynamically allocate memory for chemSpecies_Mwt
       constexpr std::streamsize real_size = sizeof(amrex::Real);
       parm_in->m_h_parm.chemSpecies_Mwt = static_cast<amrex::Real*>(
         amrex::The_Pinned_Arena()->alloc(num_of_chemspecies * real_size));

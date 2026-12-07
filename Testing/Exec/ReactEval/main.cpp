@@ -432,29 +432,8 @@ main(int argc, char* argv[])
               << "Using typical values from the initial data for the "
                  "absolute tolerances of the ode solver.\n";
             for (int lev = 0; lev <= finest_level; ++lev) {
-              /*
-                Pretty sure TypVal should be rhoYs in CGS, but keep that around
-                just in case. amrex::MultiFab
-                massFrac(grids[lev],dmaps[lev],NUM_SPECIES,0); #ifdef
-                AMREX_USE_OMP #pragma omp parallel if
-                (amrex::Gpu::notInLaunchRegion()) #endif for (amrex::MFIter
-                mfi(mf[lev],amrex::TilingIfNotGPU()); mfi.isValid();
-                ++mfi) { const amrex::Box& box = mfi.tilebox(); auto const&
-                rhoYs = mf[lev].const_array(mfi); auto const& Ys    =
-                massFrac.array(mfi); amrex::ParallelFor(box,
-                [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
-                {
-                amrex::Real rho = 0.0;
-                for (int n = 0; n < NUM_SPECIES; n++) {
-                rho += rhoYs(i,j,k,n);
-                }
-                amrex::Real rhoinv = 1.0/rho;
-                for (int n = 0; n < NUM_SPECIES; n++) {
-                Ys(i,j,k,n) = rhoYs(i,j,k,n) * rhoinv;
-                }
-                });
-                }
-              */
+              // The typical values are taken from rhoY (CGS). If they should
+              // be mass fractions instead, divide by rho before taking the max.
               for (int i = 0; i < NUM_SPECIES; ++i) {
                 typ_vals[i] =
                   amrex::max<amrex::Real>(typ_vals[i], mf[lev].max(i));
