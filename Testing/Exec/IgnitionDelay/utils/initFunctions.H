@@ -1,4 +1,4 @@
-void
+inline void
 parseInput(
   amrex::ParmParse& pp,
   amrex::ParmParse& ppode,
@@ -118,21 +118,22 @@ parseInput(
   }
 }
 
-void
+inline void
 getFuelID(std::string& fuel_name, int& fuel_idx)
 {
   amrex::Vector<std::string> spec_names;
   pele::physics::eos::speciesNames<pele::physics::PhysicsType::eos_type>(
     spec_names);
-  fuel_idx = std::find(spec_names.begin(), spec_names.end(), fuel_name) -
-             spec_names.begin();
+  fuel_idx = static_cast<int>(
+    std::find(spec_names.begin(), spec_names.end(), fuel_name) -
+    spec_names.begin());
   if (fuel_idx >= spec_names.size()) {
     amrex::Abort(
       "Requeted fuel species (" + fuel_name + ") not found in mechanism");
   }
 }
 
-void
+inline void
 initializeGeom(
   amrex::Vector<amrex::Geometry>& geoms,
   amrex::Vector<amrex::BoxArray>& grids,
@@ -187,7 +188,7 @@ initializeGeom(
   BL_PROFILE_VAR_STOP(GeomSetup);
 }
 
-void
+inline void
 initializeData(
   int& num_grow,
   amrex::Vector<amrex::MultiFab>& mf,
@@ -200,7 +201,6 @@ initializeData(
   amrex::Vector<amrex::MultiFab>& fctCount,
   amrex::Vector<amrex::iMultiFab>& dummyMask,
   int& finest_level,
-  amrex::Vector<amrex::Geometry>& geoms,
   amrex::Vector<amrex::BoxArray>& grids,
   amrex::Vector<amrex::DistributionMapping>& dmaps,
   int& fuel_idx,
@@ -229,7 +229,6 @@ initializeData(
   // Initialize data
   // -----------------------------------------------------------------------------
   for (int lev = 0; lev <= finest_level; ++lev) {
-    const auto geomdata = geoms[lev].data();
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -247,7 +246,7 @@ initializeData(
         box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
           initialize_data(
             i, j, k, fuel_idx, ode_iE, rY_a, rYs_a, E_a, rE_a, t0, equiv_ratio,
-            p, geomdata, eosparm);
+            p, eosparm);
         });
     }
   }

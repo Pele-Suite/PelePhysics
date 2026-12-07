@@ -537,6 +537,10 @@ TurbInflow::add_turb(
   const amrex::Orientation::Side& side)
 {
   AMREX_ALWAYS_ASSERT(turbinflow_initialized);
+  if constexpr (AMREX_SPACEDIM != 3) {
+    // init() already refused: there is no second transverse direction
+    return;
+  }
 
   // Uniform grid: cell-centre positions are affine in the index.  Build
   // them and defer to the coordinate-based overload so that there is only

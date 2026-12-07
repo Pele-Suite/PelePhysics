@@ -126,6 +126,21 @@ ReactorBDF::init(int reactor_type, int /*ncells*/)
   pp.query("bdf_gmres_precond", m_gmres_precond);
   pp.query("clean_init_massfrac", m_clean_init_massfrac);
   pp.query("bdf_scheme", m_tstepscheme);
+  if (m_tstepscheme < BDF1SCHEME || m_tstepscheme > BDF3SCHEME) {
+    amrex::Abort(
+      "ReactorBDF: bdf_scheme must be 0 (BDF1), 1 (trapezoidal), 2 (BDF2) or 3 "
+      "(BDF3)");
+  }
+  if (m_gmres_precond < NOPC || m_gmres_precond > SGSPC) {
+    amrex::Abort(
+      "ReactorBDF: bdf_gmres_precond must be 0 (none), 1 (Gauss-Jacobi) or 2 "
+      "(symmetric Gauss-Seidel)");
+  }
+  if (m_gmres_kspiters < 1 || m_gmres_kspiters > KSPSIZE) {
+    amrex::Abort(
+      "ReactorBDF: bdf_gmres_kspiters must be between 1 and the number of "
+      "equations, NUM_SPECIES + 1");
+  }
   return (0);
 }
 
@@ -171,13 +186,17 @@ ReactorBDF::react(
     amrex::Gpu::hostToDevice, rX_src_in, rX_src_in + ncells, d_rX_src);
 
   // capture variables
-  const int captured_tstepscheme = m_tstepscheme;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_tstepscheme =
+    amrex::Clamp(m_tstepscheme, BDF1SCHEME, BDF3SCHEME);
   const int captured_reactor_type = m_reactor_type;
   const int captured_nsubsteps = m_nsubsteps;
   const amrex::Real captured_nonlin_tol = m_nonlin_tol;
   const amrex::Real captured_gmres_tol = m_gmres_tol;
   const int captured_gmres_restarts = m_gmres_restarts;
-  const int captured_gmres_kspiters = m_gmres_kspiters;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_gmres_kspiters =
+    amrex::Clamp(m_gmres_kspiters, 1, KSPSIZE);
   const int captured_nonlinear_iters = m_nonlinear_iters;
   const int captured_gmres_precond = m_gmres_precond;
 
@@ -333,13 +352,17 @@ ReactorBDF::react(
 #endif
 
   // capture variables
-  const int captured_tstepscheme = m_tstepscheme;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_tstepscheme =
+    amrex::Clamp(m_tstepscheme, BDF1SCHEME, BDF3SCHEME);
   const int captured_reactor_type = m_reactor_type;
   const int captured_nsubsteps = m_nsubsteps;
   const amrex::Real captured_nonlin_tol = m_nonlin_tol;
   const amrex::Real captured_gmres_tol = m_gmres_tol;
   const int captured_gmres_restarts = m_gmres_restarts;
-  const int captured_gmres_kspiters = m_gmres_kspiters;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_gmres_kspiters =
+    amrex::Clamp(m_gmres_kspiters, 1, KSPSIZE);
   const int captured_nonlinear_iters = m_nonlinear_iters;
   const int captured_gmres_precond = m_gmres_precond;
 

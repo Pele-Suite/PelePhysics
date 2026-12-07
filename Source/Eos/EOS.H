@@ -123,7 +123,8 @@ element_compositionCHON<Manifold>(int* /*ecompCHON[]*/)
 template <typename EOSType>
 void
 speciesNames(
-  amrex::Vector<std::string>& spn, const EosParm<EOSType>* /*eparm*/ = nullptr)
+  amrex::Vector<std::string>& spn,
+  [[maybe_unused]] const EosParm<EOSType>* eparm = nullptr)
 {
   CKSYMS_STR(spn);
 }
@@ -155,6 +156,7 @@ speciesNames<Manifold>(
     amrex::Abort(
       "Manifold EOS requires an EosParm input in order to determine "
       "species names");
+    return;
   }
   spn.resize(NUM_SPECIES);
   const auto* mani_data = eparm->manf_data;
@@ -175,6 +177,7 @@ varNames<Manifold>(
     amrex::Abort(
       "Manifold EOS requires an EosParm input in order to determine "
       "species names");
+    return;
   }
   const auto* mani_data = eparm->manf_data;
   allvarnames.resize(mani_data->Nvar);
@@ -195,6 +198,7 @@ chemSpeciesNames<Manifold>(
     amrex::Abort(
       "Manifold EOS requires an EosParm input in order to determine "
       "species names");
+    return;
   }
   const auto* mani_data = eparm->manf_data;
   for (int n = 0; n < eparm->num_chemspecies; n++) {

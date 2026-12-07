@@ -323,7 +323,7 @@ public:
 private:
   NNLayer** layers{nullptr};
   int* lsizes{nullptr};
-  int inpsize;
+  int inpsize{0};
   amrex::Real* outvec0{nullptr};
   amrex::Real* outvec1{nullptr};
   bool cmlm_net;

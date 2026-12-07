@@ -361,7 +361,7 @@ fKernelSpec(
   const int icell,
   const int ncells,
   const amrex::Real dt_save,
-  const int reactor_type,
+  [[maybe_unused]] const int reactor_type,
   const amrex::Real* yvec_d,
   amrex::Real* ydot_d, // NOLINT(readability-non-const-parameter)
   const amrex::Real* rhoe_init,
@@ -378,7 +378,7 @@ fKernelSpec(
   }
   eos.RY2RRinvY(massdens.data(), rho_pt, rho_pt_inv, massfrac.data());
 
-  const amrex::Real nrg_pt =
+  [[maybe_unused]] const amrex::Real nrg_pt =
     (rhoe_init[icell] + rhoesrc_ext[icell] * dt_save) * rho_pt_inv;
 
   amrex::Real temp_pt =
