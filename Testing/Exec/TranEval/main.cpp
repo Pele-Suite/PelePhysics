@@ -91,7 +91,8 @@ to_host(const amrex::MultiFab& mf)
 void
 invert_dense(const int n, std::vector<amrex::Real>& A)
 {
-  std::vector<amrex::Real> inv(n * n, 0.0);
+  AMREX_ALWAYS_ASSERT(A.size() == static_cast<std::size_t>(n) * n);
+  std::vector<amrex::Real> inv(A.size(), 0.0);
   for (int i = 0; i < n; ++i) {
     inv[i * n + i] = 1.0;
   }
