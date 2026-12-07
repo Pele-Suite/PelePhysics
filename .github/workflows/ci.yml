@@ -509,14 +509,11 @@ jobs:
 
   # clang-tidy over the test builds' compile commands (test_builds.sh), for
   # the code PeleC's and PeleLMeX's builds (downstream.yml) do not reach.
-  # Report-only until it passes: then remove continue-on-error and add the
-  # job to CI-Status.
   Lint-clang-tidy:
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    continue-on-error: true
     permissions:
       contents: read
       actions: read  # the clang-tidy databases of earlier runs
@@ -557,7 +554,7 @@ jobs:
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
+    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, Lint-clang-tidy, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
     if: always()
     runs-on: ubuntu-latest
     steps:
