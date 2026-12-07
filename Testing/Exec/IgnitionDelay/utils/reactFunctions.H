@@ -12,7 +12,7 @@ doReact_Array4(
   amrex::Vector<amrex::MultiFab>& fctCount,
   amrex::Vector<amrex::iMultiFab>& dummyMask,
   std::unique_ptr<pele::physics::reactions::ReactorBase>& reactor,
-  std::string outputFolderHR)
+  const std::string& outputFolderHR)
 {
 
   BL_PROFILE_VAR_NS("React", ReactInLoop);
@@ -71,7 +71,7 @@ doReact_1dArray(
   amrex::Vector<amrex::MultiFab>& fctCount,
   amrex::Vector<amrex::iMultiFab>& dummyMask,
   std::unique_ptr<pele::physics::reactions::ReactorBase>& reactor,
-  std::string outputFolderHR)
+  const std::string& outputFolderHR)
 {
 
   BL_PROFILE_VAR_NS("Allocs", Allocs);
@@ -116,12 +116,12 @@ doReact_1dArray(
     nCells * sizeof(amrex::Real));
 #endif
 
-  auto tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
-  auto tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
-  auto tmp_vect_energy = new amrex::Real[nCells];
-  auto tmp_src_vect_energy = new amrex::Real[nCells];
-  auto tmp_fc = new long int[nCells];
-  auto tmp_mask = new int[nCells];
+  auto* tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
+  auto* tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
+  auto* tmp_vect_energy = new amrex::Real[nCells];
+  auto* tmp_src_vect_energy = new amrex::Real[nCells];
+  auto* tmp_fc = new long int[nCells];
+  auto* tmp_mask = new int[nCells];
 
   BL_PROFILE_VAR_STOP(Allocs);
 

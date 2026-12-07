@@ -39,7 +39,7 @@ constexpr amrex::Real precision_scale =
 struct CheckMax
 {
   amrex::Real value{0.0};
-  amrex::IntVect cell{};
+  amrex::IntVect cell;
   void update(amrex::Real v, const amrex::IntVect& iv)
   {
     if (!std::isfinite(v)) {
@@ -198,8 +198,8 @@ reference_matrix(
   const amrex::Real scale = binary_coefficients(T, rho, Ytr, tp, batm, binv);
 
   amrex::Real s = 0.0;
-  for (int i = 0; i < NS; ++i) {
-    s += Ytr[i];
+  for (const amrex::Real y : Ytr) {
+    s += y;
   }
   std::vector<amrex::Real> A(NS * NS, 0.0);
   for (int i = 0; i < NS; ++i) {

@@ -39,7 +39,7 @@ parseInput(
   initFromChk = 0;
   pp.query("initFromFile", initFromChk);
   chkfile = "";
-  if (initFromChk) {
+  if (initFromChk != 0) {
     pp.query("initFile", chkfile);
   }
   /* react() function version */

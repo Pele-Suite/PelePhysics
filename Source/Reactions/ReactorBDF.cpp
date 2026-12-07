@@ -18,7 +18,7 @@ namespace pele::physics::reactions {
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 get_rho_and_massfracs(
-  amrex::Real soln[NUM_SPECIES + 1],
+  const amrex::Real soln[NUM_SPECIES + 1],
   amrex::Real& rho,
   amrex::Real massfrac[NUM_SPECIES])
 {
@@ -36,8 +36,8 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 get_bdf_matrix_and_rhs(
   amrex::Real soln[NUM_SPECIES + 1],
   amrex::Real soln_n[NUM_SPECIES + 1],
-  amrex::Real soln_nm1[NUM_SPECIES + 1],
-  amrex::Real soln_nm2[NUM_SPECIES + 1],
+  const amrex::Real soln_nm1[NUM_SPECIES + 1],
+  const amrex::Real soln_nm2[NUM_SPECIES + 1],
   int reactor_type,
   int tstepscheme,
   amrex::Real dt,
@@ -52,7 +52,7 @@ get_bdf_matrix_and_rhs(
 #if !defined(AMREX_USE_GPU) || (NUM_SPECIES < 55)
   BDFParams bdfp;
 
-  const int consP = (reactor_type == ReactorTypes::h_reactor_type);
+  const int consP = (reactor_type == ReactorTypes::h_reactor_type) ? 1 : 0;
 
   amrex::Real rho;
   amrex::Real massfrac[NUM_SPECIES] = {0.0};
@@ -220,7 +220,7 @@ ReactorBDF::react(
       soln_nm2[ii] = soln_n[ii];
     }
 
-    int printflag = 0;
+    bool printflag = false;
     // if BDF2 use trapz or BDF1 for first step
     int first_tstepscheme =
       (captured_tstepscheme >= BDF2SCHEME) ? TRPZSCHEME : captured_tstepscheme;
@@ -233,8 +233,8 @@ ReactorBDF::react(
       int tstepscheme =
         (nsteps > schemechangestep) ? captured_tstepscheme : first_tstepscheme;
 
-      for (int ii = 0; ii < neq; ii++) {
-        dsoln0[ii] = 0.0;
+      for (amrex::Real& ds : dsoln0) {
+        ds = 0.0;
       }
       // non-linear iterations for each timestep
       for (int nlit = 0; nlit < captured_nonlinear_iters; nlit++) {
@@ -254,11 +254,7 @@ ReactorBDF::react(
         for (int ii = 0; ii < neq; ii++) {
           soln[ii] += dsoln[ii];
         }
-        amrex::Real norm = 0.0;
-        for (int ii = 0; ii < neq; ii++) {
-          norm += rhs[ii] * rhs[ii];
-        }
-        norm = std::sqrt(norm);
+        const amrex::Real norm = findnorm(rhs);
         if (norm <= captured_nonlin_tol) {
           break;
         }
@@ -399,7 +395,7 @@ ReactorBDF::react(
     }
 
     // begin timestepping
-    int printflag = 0;
+    bool printflag = false;
     // if BDF2 use trapz or BDF1 for first step
     int first_tstepscheme =
       (captured_tstepscheme >= BDF2SCHEME) ? TRPZSCHEME : captured_tstepscheme;
@@ -412,8 +408,8 @@ ReactorBDF::react(
       int tstepscheme =
         (nsteps > schemechangestep) ? captured_tstepscheme : first_tstepscheme;
 
-      for (int ii = 0; ii < neq; ii++) {
-        dsoln0[ii] = 0.0;
+      for (amrex::Real& ds : dsoln0) {
+        ds = 0.0;
       }
       // non-linear iterations for each timestep
       for (int nlit = 0; nlit < captured_nonlinear_iters; nlit++) {
@@ -434,11 +430,7 @@ ReactorBDF::react(
           soln[ii] += dsoln[ii];
         }
 
-        amrex::Real norm = 0.0;
-        for (int ii = 0; ii < neq; ii++) {
-          norm += rhs[ii] * rhs[ii];
-        }
-        norm = std::sqrt(norm);
+        const amrex::Real norm = findnorm(rhs);
         if (norm <= captured_nonlin_tol) {
           break;
         }
