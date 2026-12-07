@@ -14,10 +14,13 @@
 # PELE_ENABLE_FCOMPARE_FOR_TESTS say. Checks (pele_checks.py next to this
 # file, or fcompare):
 #
-#   conservation  totals constant (DOMAIN closed) or budgets closed (DOMAIN
-#                 open), from the code's totals (CONSERVATION_SOURCE)
-#   bounds        no NaN or Inf, T and density positive, mass fractions in
-#                 [0, 1], from the code's extrema (BOUNDS_SOURCE)
+#   conservation  closed domain: volume integrals of the conserved fields
+#                 (QUANTITIES) constant; open domain: PeleLMeX's budgets
+#                 closed (from its temporals, which have the boundary fluxes)
+#   bounds        BOUNDS_FIELDS finite at every step, temperature and density
+#                 positive, mass fractions in [0, 1]
+#   value         summary columns within the case's VALUES file (an MMS
+#                 error below a tolerance, an integral inside a band)
 #   restart       a run restarted at RESTART_STEP matches an unbroken one
 #                 exactly
 #   ranks         a run on one rank matches the PELE_NP-rank run to RANKS_TOL
@@ -26,8 +29,11 @@
 #   order         observed order of accuracy over RESOLUTIONS (ORDER_*)
 #   script        CHECK_SCRIPT (in the case's directory) passes
 #
-# restart and ranks compare plot files with fcompare (PELE_TESTING_FCOMPARE),
-# through pele_checks.py compare.
+# The numbers come from PelePhysics' DiagSummary, which both codes write the
+# same way: each case's run gets a DiagSummary (pele_summary.csv, every
+# step) with the integrals, extrema and norms its checks need, added to the
+# diagnostics its input already has. restart and ranks compare plot files
+# with fcompare (PELE_TESTING_FCOMPARE), and the two runs' summaries too.
 
 set(PELE_TESTING_DIR ${CMAKE_CURRENT_LIST_DIR})
 
@@ -42,23 +48,41 @@ set(PELE_TESTING_DIR ${CMAKE_CURRENT_LIST_DIR})
 #   CHECKPOINT_OPTIONS    options that write a checkpoint at step @STEP@,
 #                         named chk<5 digits>
 #   RESTART_OPTIONS       options that restart from @CHECKPOINT@
-#   CONSERVATION_SOURCE   temporals (PeleLMeX) or datlog (PeleC)
-#   CONSERVATION_OPTIONS  options that write the totals (and, for open
-#                         domains, the boundary fluxes) every step
-#   BOUNDS_SOURCE         temporals (extrema per step) or plotfile (fextrema)
-#   BOUNDS_OPTIONS        options that write the extrema every step
+#   DIAG_PREFIX           the prefix of the code's diagnostics keys (pelec,
+#                         peleLM): <prefix>.diagnostics
+#   CONSERVED             closed domains: the fields whose volume integral is
+#                         conserved, the default QUANTITIES (e.g. density
+#                         rho_E for PeleC, density for PeleLMeX)
+#   BOUNDS_FIELDS         the fields the bounds check takes the extrema of
+#                         (e.g. density Temp Y(*); "(*)" is every species)
+#   OPEN_BUDGET_OPTIONS   open domains: options that write the budgets with
+#                         boundary fluxes every step (PeleLMeX's temporals);
+#                         none: the code cannot check an open domain
 #   NCELL_KEY             the run-time key for the cells per direction
 #   RANKS_IGNORE          variables the ranks check does not compare, as they
 #                         depend on the box layout (e.g. a pressure's constant)
-#   ORDER_SOURCE          mmslog (errors against a manufactured solution,
-#                         <n>/mmslog) or fcompare (first against last plot file)
+#   ORDER_SOURCE          summary (default: norms of error fields, ORDER_VARS,
+#                         in <n>/pele_summary.csv) or fcompare (first against
+#                         last plot file, for a problem that returns to its
+#                         initial state)
 function(pele_testing_setup)
-  set(one MAX_STEP_KEY STEPS CONSERVATION_SOURCE BOUNDS_SOURCE NCELL_KEY ORDER_SOURCE)
+  set(one MAX_STEP_KEY STEPS DIAG_PREFIX NCELL_KEY ORDER_SOURCE)
   set(multi RUNTIME_OPTIONS PLOT_OPTIONS NO_PLOT_OPTIONS CHECKPOINT_OPTIONS RESTART_OPTIONS
-            CONSERVATION_OPTIONS BOUNDS_OPTIONS RANKS_IGNORE)
+            CONSERVED BOUNDS_FIELDS OPEN_BUDGET_OPTIONS RANKS_IGNORE)
   cmake_parse_arguments(PTS "" "${one}" "${multi}" ${ARGN})
   if(NOT PTS_MAX_STEP_KEY)
     message(FATAL_ERROR "pele_testing_setup: MAX_STEP_KEY is required")
+  endif()
+  if(NOT PTS_DIAG_PREFIX)
+    message(FATAL_ERROR "pele_testing_setup: DIAG_PREFIX is required (pelec, peleLM)")
+  endif()
+  if(NOT PTS_CONSERVED)
+    set(PTS_CONSERVED density)
+  endif()
+  if(NOT PTS_ORDER_SOURCE)
+    set(PTS_ORDER_SOURCE summary)
+  elseif(NOT PTS_ORDER_SOURCE MATCHES "^(summary|fcompare)$")
+    message(FATAL_ERROR "pele_testing_setup: ORDER_SOURCE is summary or fcompare")
   endif()
   if(NOT PTS_STEPS)
     set(PTS_STEPS 10)
@@ -71,6 +95,8 @@ function(pele_testing_setup)
   endforeach()
   set(PELE_TESTING_STEPS ${PTS_STEPS} PARENT_SCOPE)
   set(PELE_TESTING_NCELL_KEY ${PTS_NCELL_KEY} PARENT_SCOPE)
+  set(PELE_TESTING_CONSERVED "${PTS_CONSERVED}" PARENT_SCOPE)
+  set(PELE_TESTING_ORDER_SOURCE ${PTS_ORDER_SOURCE} PARENT_SCOPE)
 
   # Gold files, as both codes had them.
   if(PELE_ENABLE_FCOMPARE_FOR_TESTS)
@@ -92,11 +118,6 @@ function(pele_testing_setup)
   if(NOT PELE_TESTING_FCOMPARE)
     set(PELE_TESTING_FCOMPARE
         ${CMAKE_BINARY_DIR}/Submodules/PelePhysics/Submodules/amrex/Tools/Plotfile/amrex_fcompare
-        PARENT_SCOPE)
-  endif()
-  if(NOT PELE_TESTING_FEXTREMA)
-    set(PELE_TESTING_FEXTREMA
-        ${CMAKE_BINARY_DIR}/Submodules/PelePhysics/Submodules/amrex/Tools/Plotfile/amrex_fextrema
         PARENT_SCOPE)
   endif()
 
@@ -131,19 +152,52 @@ function(_pele_subst out template)
   set(${out} "${s}" PARENT_SCOPE)
 endfunction()
 
+# The run-time options of the DiagSummary a run writes to <file>.csv every
+# step: <prefix>.diagnostics is the case's own list (existing) plus
+# pele_summary. Empty when no check needs a summary.
+function(_pele_summary out file existing integrals extrema norms)
+  set(s "")
+  if(integrals OR extrema OR norms)
+    set(p ${PELE_TESTING_DIAG_PREFIX})
+    set(d ${p}.pele_summary)
+    string(REPLACE ";" " " diags "${existing};pele_summary")
+    string(STRIP "${diags}" diags)
+    set(s "${p}.diagnostics='${diags}' ${d}.type=DiagSummary ${d}.int=1 ${d}.file=${file}")
+    foreach(k integrals extrema norms)
+      if(${k})
+        list(REMOVE_DUPLICATES ${k})
+        string(REPLACE ";" " " v "${${k}}")
+        string(APPEND s " ${d}.${k}='${v}'")
+      endif()
+    endforeach()
+  endif()
+  set(${out} "${s}" PARENT_SCOPE)
+endfunction()
+
 # pele_add_case(NAME <name> EXE_DIR <dir>
 #   [EXEC_GROUP RegTests] [INPUT <file>]  default <NAME>.inp
-#   [CHECKS conservation bounds restart ranks order script]
+#   [CHECKS conservation bounds value restart ranks order script]
 #   [DOMAIN closed|open] [QUANTITIES ...] [RTOL <x>] [ATOL <x>]
+#                         QUANTITIES: closed, integrated fields (default the
+#                         adapter's CONSERVED); open, PeleLMeX budgets (mass
+#                         rhoh species, default mass)
+#   [VALUES <file>]       the value check's file, in the case's directory
+#                         (default <NAME>.values): lines of
+#                         <column> <min> <max> [last|all], '-' for no bound
 #   [RESTART_STEP <n>] [RANKS_TOL <x>]
-#   [RESOLUTIONS <n>...] [ORDER_EXPECTED <p>] [ORDER_TOL <t>] [ORDER_VARS ...]
+#   [RESOLUTIONS <n>...] [ORDER_EXPECTED <p>] [ORDER_TOL <t>]
+#   [ORDER_VARS ...]      the error fields (ORDER_SOURCE summary), or the
+#                         variables checked (fcompare)
+#   [ORDER_NORM L1|L2|Linf] (default L2)
 #   [ORDER_OPTIONS ...]   run-time options for the order runs
 #   [CHECK_SCRIPT <file>] [OPTIONS ...]  extra run-time options
 #   [EXTRA_FILES ...] [LABELS ...] [COST <s>] [NO_CI] [WILL_FAIL])
+# A case whose input sets <prefix>.diagnostics keeps them: pele_summary is
+# added to that list (set them in the input, not in OPTIONS).
 function(pele_add_case)
   set(flags NO_CI WILL_FAIL)
-  set(one NAME EXE_DIR EXEC_GROUP INPUT DOMAIN RTOL ATOL RESTART_STEP RANKS_TOL
-          ORDER_EXPECTED ORDER_TOL CHECK_SCRIPT COST)
+  set(one NAME EXE_DIR EXEC_GROUP INPUT DOMAIN RTOL ATOL VALUES RESTART_STEP RANKS_TOL
+          ORDER_EXPECTED ORDER_TOL ORDER_NORM CHECK_SCRIPT COST)
   set(multi CHECKS QUANTITIES RESOLUTIONS ORDER_VARS ORDER_OPTIONS OPTIONS EXTRA_FILES LABELS)
   cmake_parse_arguments(C "${flags}" "${one}" "${multi}" ${ARGN})
   if(NOT C_NAME OR NOT C_EXE_DIR)
@@ -158,6 +212,14 @@ function(pele_add_case)
   if(NOT C_DOMAIN)
     set(C_DOMAIN closed)
   endif()
+  if(NOT C_ORDER_NORM)
+    set(C_ORDER_NORM L2)
+  endif()
+  foreach(check IN LISTS C_CHECKS)
+    if(NOT check MATCHES "^(conservation|bounds|value|restart|ranks|order|script)$")
+      message(FATAL_ERROR "pele_add_case(${C_NAME}): unknown check ${check}")
+    endif()
+  endforeach()
   set(src ${CMAKE_SOURCE_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR})
   set(dir ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${C_NAME})
   set(exe ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${PROJECT_NAME}-${C_EXE_DIR})
@@ -172,7 +234,77 @@ function(pele_add_case)
   if(NOT EXISTS ${src}/${C_INPUT})
     message(FATAL_ERROR "pele_add_case(${C_NAME}): no input ${src}/${C_INPUT}")
   endif()
-  file(GLOB case_files "${src}/*.dat" "${src}/*.py" "${src}/*.stl")
+  # The diagnostics the input already has: pele_summary is added to them.
+  set(existing "")
+  file(STRINGS ${src}/${C_INPUT} dlines REGEX "^[ \t]*${PELE_TESTING_DIAG_PREFIX}\\.diagnostics[ \t]*=")
+  foreach(l IN LISTS dlines)  # the last one wins, as in ParmParse
+    string(REGEX REPLACE "#.*" "" l "${l}")
+    string(REGEX REPLACE "^[^=]*=[ \t]*" "" l "${l}")
+    string(STRIP "${l}" l)
+    string(REGEX REPLACE "[ \t]+" ";" existing "${l}")
+  endforeach()
+
+  # The summary's fields, from the checks.
+  set(integrals "")
+  set(extrema "")
+  set(norms "")
+  if("conservation" IN_LIST C_CHECKS)
+    if(C_DOMAIN STREQUAL "closed")
+      if(NOT C_QUANTITIES)
+        set(C_QUANTITIES ${PELE_TESTING_CONSERVED})
+      endif()
+      list(APPEND integrals ${C_QUANTITIES})
+    else()
+      if(NOT PELE_TESTING_OPEN_BUDGET_OPTIONS)
+        message(FATAL_ERROR "pele_add_case(${C_NAME}): an open domain needs the adapter's OPEN_BUDGET_OPTIONS")
+      endif()
+      if(NOT C_QUANTITIES)
+        set(C_QUANTITIES mass)
+      endif()
+    endif()
+  endif()
+  if("bounds" IN_LIST C_CHECKS)
+    if(NOT PELE_TESTING_BOUNDS_FIELDS)
+      message(FATAL_ERROR "pele_add_case(${C_NAME}): the bounds check needs the adapter's BOUNDS_FIELDS")
+    endif()
+    list(APPEND extrema ${PELE_TESTING_BOUNDS_FIELDS})
+  endif()
+  if("value" IN_LIST C_CHECKS)
+    if(NOT C_VALUES)
+      set(C_VALUES ${C_NAME}.values)
+    endif()
+    if(NOT EXISTS ${src}/${C_VALUES})
+      message(FATAL_ERROR "pele_add_case(${C_NAME}): no values file ${src}/${C_VALUES}")
+    endif()
+    file(STRINGS ${src}/${C_VALUES} vlines)
+    foreach(l IN LISTS vlines)
+      string(REGEX REPLACE "#.*" "" l "${l}")
+      string(STRIP "${l}" l)
+      if(l STREQUAL "")
+        continue()
+      endif()
+      string(REGEX MATCH "^[^ \t]+" col "${l}")
+      if(col MATCHES "^int_(.+)$")
+        list(APPEND integrals "${CMAKE_MATCH_1}")
+      elseif(col MATCHES "^(min|max)_(.+)$")
+        list(APPEND extrema "${CMAKE_MATCH_2}")
+      elseif(col MATCHES "^(L1|L2|Linf)_(.+)$")
+        list(APPEND norms "${CMAKE_MATCH_2}")
+      else()
+        message(FATAL_ERROR "pele_add_case(${C_NAME}): ${C_VALUES}: ${col} is not a summary column "
+                            "(int_, min_, max_, L1_, L2_ or Linf_<field>)")
+      endif()
+    endforeach()
+  endif()
+  if("order" IN_LIST C_CHECKS AND PELE_TESTING_ORDER_SOURCE STREQUAL "summary")
+    if(NOT C_ORDER_VARS)
+      message(FATAL_ERROR "pele_add_case(${C_NAME}): the order check needs ORDER_VARS, the error fields")
+    endif()
+    list(APPEND norms ${C_ORDER_VARS})
+  endif()
+  _pele_summary(summary pele_summary "${existing}" "${integrals}" "${extrema}" "${norms}")
+
+  file(GLOB case_files "${src}/*.dat" "${src}/*.py" "${src}/*.stl" "${src}/*.values")
   file(COPY ${src}/${C_INPUT} ${case_files} DESTINATION ${dir})
   foreach(f IN LISTS C_EXTRA_FILES)
     if(NOT EXISTS ${src}/${f})
@@ -199,24 +331,20 @@ function(pele_add_case)
   if(PELE_ENABLE_FCOMPARE_FOR_TESTS OR PELE_SAVE_GOLDS)
     set(golds ON)
   endif()
-  set(plotting OFF)
-  if(golds OR "restart" IN_LIST C_CHECKS OR "ranks" IN_LIST C_CHECKS
-     OR ("bounds" IN_LIST C_CHECKS AND PELE_TESTING_BOUNDS_SOURCE STREQUAL "plotfile"))
-    set(plotting ON)
+  if(golds OR "restart" IN_LIST C_CHECKS OR "ranks" IN_LIST C_CHECKS)
     _pele_subst(plot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX plt INT ${N})
   else()
     _pele_subst(plot "${PELE_TESTING_NO_PLOT_OPTIONS}")
   endif()
-  if("conservation" IN_LIST C_CHECKS)
-    list(APPEND opts ${PELE_TESTING_CONSERVATION_OPTIONS})
-  endif()
-  if("bounds" IN_LIST C_CHECKS AND PELE_TESTING_BOUNDS_SOURCE STREQUAL "temporals")
-    list(APPEND opts ${PELE_TESTING_BOUNDS_OPTIONS})
+  if("conservation" IN_LIST C_CHECKS AND C_DOMAIN STREQUAL "open")
+    list(APPEND opts ${PELE_TESTING_OPEN_BUDGET_OPTIONS})
   endif()
   string(REPLACE ";" " " opts "${opts}")
   string(REPLACE ";" " " case_opts "${C_OPTIONS}")
-  set(run "${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${plot} ${case_opts}")
-  set(cmd "set -o pipefail && rm -rf temporals datlog plt* chk* && ${PELE_TESTING_MPI} ${run} 2>&1 | tee ${C_NAME}.log")
+  # The case's OPTIONS last, but the summary after them: the diagnostics list
+  # must keep pele_summary.
+  set(run "${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${plot} ${case_opts} ${summary}")
+  set(cmd "set -o pipefail && rm -rf temporals plt* chk* one* rst* pele_summary*.csv && ${PELE_TESTING_MPI} ${run} 2>&1 | tee ${C_NAME}.log")
   set(logs ${dir}/${C_NAME}.log)
 
   # Gold files of the final plot file.
@@ -236,13 +364,10 @@ function(pele_add_case)
   set(labels regression ${C_LABELS})
   foreach(check IN LISTS C_CHECKS)
     if(check STREQUAL "conservation")
-      if(NOT C_QUANTITIES)
-        set(C_QUANTITIES mass)
-      endif()
-      if(PELE_TESTING_CONSERVATION_SOURCE STREQUAL "temporals")
-        set(from "--temporals temporals")
+      if(C_DOMAIN STREQUAL "closed")
+        set(from "--summary pele_summary.csv")
       else()
-        set(from "--datlog datlog")
+        set(from "--temporals temporals")
       endif()
       set(tolopts "")
       if(C_RTOL)
@@ -255,11 +380,10 @@ function(pele_add_case)
       string(APPEND cmd " && ${checks_py} conservation ${from} --domain ${C_DOMAIN} --quantities ${q}${tolopts}")
       list(APPEND labels verification)
     elseif(check STREQUAL "bounds")
-      if(PELE_TESTING_BOUNDS_SOURCE STREQUAL "temporals")
-        string(APPEND cmd " && ${checks_py} bounds --temporals temporals")
-      else()
-        string(APPEND cmd " && ${checks_py} bounds --plotfile plt${N5} --fextrema ${PELE_TESTING_FEXTREMA}")
-      endif()
+      string(APPEND cmd " && ${checks_py} bounds --summary pele_summary.csv")
+    elseif(check STREQUAL "value")
+      string(APPEND cmd " && ${checks_py} value --summary pele_summary.csv --values ${C_VALUES}")
+      list(APPEND labels verification)
     elseif(check STREQUAL "restart")
       if(NOT C_RESTART_STEP)
         message(FATAL_ERROR "pele_add_case(${C_NAME}): the restart check needs RESTART_STEP")
@@ -271,11 +395,17 @@ function(pele_add_case)
       _pele_subst(noplot "${PELE_TESTING_NO_PLOT_OPTIONS}")
       _pele_subst(rst "${PELE_TESTING_RESTART_OPTIONS}" CHECKPOINT chk${R5})
       _pele_subst(rplot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX rst INT ${N})
-      set(base "${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${opts} ${case_opts}")
+      # Its own summary file: the restarted run appends to it, and the
+      # unbroken run's stays for the other checks.
+      _pele_summary(rsum pele_summary_rst "${existing}" "${integrals}" "${extrema}" "${norms}")
+      set(base "${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${opts} ${case_opts} ${rsum}")
       string(APPEND cmd
         " && ${PELE_TESTING_MPI} ${base} ${PELE_TESTING_MAX_STEP_KEY}=${C_RESTART_STEP} ${noplot} ${chk} 2>&1 | tee ${C_NAME}.restart1.log"
         " && ${PELE_TESTING_MPI} ${base} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${rst} ${rplot} 2>&1 | tee ${C_NAME}.restart2.log"
         " && ${checks_py} compare plt${N5} rst${N5} --fcompare ${PELE_TESTING_FCOMPARE}")
+      if(summary)
+        string(APPEND cmd " && ${checks_py} compare-summary pele_summary.csv pele_summary_rst.csv")
+      endif()
       list(APPEND logs ${dir}/${C_NAME}.restart1.log ${dir}/${C_NAME}.restart2.log)
     elseif(check STREQUAL "ranks")
       if(PELE_NP GREATER 1)
@@ -287,9 +417,13 @@ function(pele_add_case)
         if(PELE_TESTING_RANKS_IGNORE)
           string(REPLACE ";" " " ignore " --ignore ${PELE_TESTING_RANKS_IGNORE}")
         endif()
+        _pele_summary(osum pele_summary_one "${existing}" "${integrals}" "${extrema}" "${norms}")
         string(APPEND cmd
-          " && ${PELE_TESTING_MPI1} ${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${oplot} ${case_opts} 2>&1 | tee ${C_NAME}.ranks.log"
+          " && ${PELE_TESTING_MPI1} ${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${oplot} ${case_opts} ${osum} 2>&1 | tee ${C_NAME}.ranks.log"
           " && ${checks_py} compare plt${N5} one${N5} --fcompare ${PELE_TESTING_FCOMPARE} --rtol ${C_RANKS_TOL}${ignore}")
+        if(summary)
+          string(APPEND cmd " && ${checks_py} compare-summary pele_summary.csv pele_summary_one.csv --rtol ${C_RANKS_TOL}")
+        endif()
         list(APPEND logs ${dir}/${C_NAME}.ranks.log)
       endif()
     elseif(check STREQUAL "script")
@@ -298,8 +432,6 @@ function(pele_add_case)
       endif()
       string(APPEND cmd " && ${PELE_TESTING_PYTHON} -m pytest -q ${dir}/${C_CHECK_SCRIPT}")
       list(APPEND labels verification)
-    elseif(NOT check STREQUAL "order")
-      message(FATAL_ERROR "pele_add_case(${C_NAME}): unknown check ${check}")
     endif()
   endforeach()
 
@@ -325,12 +457,12 @@ function(pele_add_case)
       else()
         _pele_subst(rplot "${PELE_TESTING_NO_PLOT_OPTIONS}")
       endif()
-      string(APPEND cmd " && (cd ${n} && rm -rf mmslog datlog && ${PELE_TESTING_MPI} ${exe} ${MPIEXEC_POSTFLAGS} ../${C_INPUT} "
-                        "${opts} ${PELE_TESTING_NCELL_KEY}='${cells}' ${rplot} ${order_opts} ${case_opts} "
+      string(APPEND cmd " && (cd ${n} && rm -f pele_summary.csv && ${PELE_TESTING_MPI} ${exe} ${MPIEXEC_POSTFLAGS} ../${C_INPUT} "
+                        "${opts} ${PELE_TESTING_NCELL_KEY}='${cells}' ${rplot} ${order_opts} ${case_opts} ${summary} "
                         "> ${C_NAME}-${n}.log 2>&1)")
       list(APPEND logs ${dir}/${n}/${C_NAME}-${n}.log)
     endforeach()
-    set(oopts "")
+    set(oopts " --norm ${C_ORDER_NORM}")
     if(C_ORDER_EXPECTED)
       string(APPEND oopts " --expected ${C_ORDER_EXPECTED}")
     endif()
@@ -345,7 +477,7 @@ function(pele_add_case)
       string(REPLACE ";" " " r "${C_RESOLUTIONS}")
       string(APPEND cmd " && ${checks_py} order --fcompare ${PELE_TESTING_FCOMPARE} --plotfiles plt_{n}_ --resolutions ${r}${oopts}")
     else()
-      string(APPEND cmd " && ${checks_py} order --mmslog-root .${oopts}")
+      string(APPEND cmd " && ${checks_py} order --summary-root .${oopts}")
     endif()
     set(labels verification ${C_LABELS})
   endif()

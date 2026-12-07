@@ -15,25 +15,47 @@ def write(path, text):
     return str(path)
 
 
+def summary(path, header, rows):
+    """A DiagSummary CSV: iter,time,<header>, one line per row."""
+    lines = ["iter,time," + ",".join(header)]
+    lines += [",".join(repr(float(v)) for v in (i, 1e-3 * i, *r)) for i, r in enumerate(rows)]
+    return write(path, "\n".join(lines) + "\n")
+
+
 # ------------------------------------------------------------------ readers
-def test_whitespace_table_restarts_on_repeated_header(tmp_path):
-    f = write(tmp_path / "datlog",
-              "time mass\n0 1\n1 1\ntime mass\n0 2\n1 2\n")
-    assert pc.read_whitespace_table(f) == {"time": [0.0, 1.0], "mass": [2.0, 2.0]}
+def test_csv_log_keeps_the_last_run(tmp_path):
+    f = write(tmp_path / "s.csv", "iter,time,int_density\n0,0,1\n1,1,1\n"
+                                  "iter,time,int_density\n5,5,2\n6,6,2\n")
+    assert pc.read_csv_log(f) == {"iter": [5.0, 6.0], "time": [5.0, 6.0], "int_density": [2.0, 2.0]}
+
+
+def test_csv_log_rejects_ragged_rows(tmp_path):
+    f = write(tmp_path / "s.csv", "iter,time,int_density\n0,0\n")
+    with pytest.raises(pc.CheckError):
+        pc.read_csv_log(f)
 
 
 # -------------------------------------------------------------- conservation
+def test_closed_from_summary(tmp_path):
+    f = summary(tmp_path / "s.csv", ["int_density", "int_rho_E"],
+                [(1.0, 5.0), (1.0000000000000002, 5.0)])
+    assert pc.main(["conservation", "--summary", f, "--quantities", "density", "rho_E"]) == 0
+    f = summary(tmp_path / "bad.csv", ["int_density"], [(1.0,), (1.000001,)])
+    assert pc.main(["conservation", "--summary", f]) == 1
+    f = summary(tmp_path / "nan.csv", ["int_density"], [(1.0,), (float("nan"),)])
+    assert pc.main(["conservation", "--summary", f]) == 1
+
+
+def test_closed_needs_its_column_and_a_summary(tmp_path):
+    f = summary(tmp_path / "s.csv", ["int_density"], [(1.0,), (1.0,)])
+    assert pc.main(["conservation", "--summary", f, "--quantities", "rho_E"]) == 2
+    assert pc.main(["conservation", "--temporals", str(tmp_path)]) == 2
+
+
 def temporals(tmp_path, rows, header="iter,time,massNew,dmdt,netMassFlux,balance"):
     d = tmp_path / "temporals"
     write(d / "tempMass", header + "\n" + "\n".join(",".join(map(repr, r)) for r in rows) + "\n")
     return str(d)
-
-
-def test_closed_datlog(tmp_path):
-    f = write(tmp_path / "datlog", "time mass rho_E\n0 1.0 5.0\n1 1.0000000000000002 5.0\n")
-    assert pc.main(["conservation", "--datlog", f, "--quantities", "mass", "rho_E"]) == 0
-    f = write(tmp_path / "bad", "time mass\n0 1.0\n1 1.000001\n")
-    assert pc.main(["conservation", "--datlog", f, "--quantities", "mass"]) == 1
 
 
 def test_open_balance_is_relative_to_total_over_dt(tmp_path):
@@ -49,13 +71,49 @@ def test_open_balance_is_relative_to_total_over_dt(tmp_path):
                     "--domain", "open", "--quantities", "mass", "--rtol", "1e-14"]) == 1
 
 
-def test_species_need_open_domain(tmp_path):
+def test_open_species_and_open_needs_temporals(tmp_path):
     d = tmp_path / "temporals"
     write(d / "tempSpecies", "iter,time,rhoYnew_A,drhoYdt_A,netFlux_A,rxnCons_A,balance_A\n"
                              "0,0,1,0,0,0,0\n1,1,1,1,0.5,0.5,0\n")
-    assert pc.main(["conservation", "--temporals", str(d), "--quantities", "species"]) == 2
     assert pc.main(["conservation", "--temporals", str(d), "--domain", "open",
                     "--quantities", "species"]) == 0
+    f = summary(tmp_path / "s.csv", ["int_density"], [(1.0,), (1.0,)])
+    assert pc.main(["conservation", "--summary", f, "--domain", "open"]) == 2
+
+
+# -------------------------------------------------------------------- bounds
+def test_bounds_from_summary(tmp_path):
+    header = ["min_density", "max_density", "min_temp", "max_temp", "min_Y(O2)", "max_Y(O2)"]
+    f = summary(tmp_path / "s.csv", header, [(1, 1.2, 300, 2000, 0, 0.233)] * 2)
+    assert pc.main(["bounds", "--summary", f]) == 0
+    f = summary(tmp_path / "neg.csv", header, [(1, 1.2, 300, 2000, 0, 0.233), (1, 1.2, -1, 2000, 0, 0.233)])
+    assert pc.main(["bounds", "--summary", f]) == 1  # any step, not only the last
+    f = summary(tmp_path / "y.csv", header, [(1, 1.2, 300, 2000, -1e-3, 0.233)])
+    assert pc.main(["bounds", "--summary", f]) == 1
+    f = summary(tmp_path / "nan.csv", header, [(1, 1.2, 300, 2000, 0, 0.233), (1, float("nan"), 300, 2000, 0, 0.2)])
+    assert pc.main(["bounds", "--summary", f]) == 1
+    f = summary(tmp_path / "Temp.csv", ["min_Temp", "max_Temp"], [(300, 2000)])  # PeleC's name
+    assert pc.main(["bounds", "--summary", f, "--bound", "Temp=:1500"]) == 1
+
+
+def test_bounds_needs_extrema(tmp_path):
+    f = summary(tmp_path / "s.csv", ["int_density"], [(1.0,)])
+    assert pc.main(["bounds", "--summary", f]) == 2
+
+
+# --------------------------------------------------------------------- value
+def test_value(tmp_path):
+    f = summary(tmp_path / "s.csv", ["int_density", "L2_rhommserror"], [(1.0, 1e-3), (1.0, 1e-6)])
+    v = write(tmp_path / "case.values", "# column  min  max\n"
+                                        "L2_rhommserror  -  1e-5\n"
+                                        "int_density  0.99  1.01  all\n")
+    assert pc.main(["value", "--summary", f, "--values", v]) == 0
+    v = write(tmp_path / "all.values", "L2_rhommserror - 1e-5 all\n")  # the first step's 1e-3
+    assert pc.main(["value", "--summary", f, "--values", v]) == 1
+    assert pc.main(["value", "--summary", f, "--bound", "int_density=1.5:"]) == 1
+    assert pc.main(["value", "--summary", f, "--bound", "int_nope=0:"]) == 2
+    v = write(tmp_path / "bad.values", "int_density 0\n")
+    assert pc.main(["value", "--summary", f, "--values", v]) == 2
 
 
 # --------------------------------------------------------------------- order
@@ -70,11 +128,16 @@ def test_order(tmp_path):
     assert pc.main(["order", "--errors", errors_csv(tmp_path, 1.0), "--expected", "1"]) == 0
 
 
-def test_order_from_mmslog(tmp_path):
-    for n in (8, 16):
-        write(tmp_path / str(n) / "mmslog",
-              f"time rho_mms_err u_mms_err\n0 0 0\n1 {n ** -2!r} {n ** -2!r}\n")
-    assert pc.main(["order", "--mmslog-root", str(tmp_path)]) == 0
+def test_order_from_summaries(tmp_path):
+    for n in (8, 16, 32):
+        e = n ** -2.0
+        summary(tmp_path / str(n) / pc.SUMMARY_FILE,
+                ["L1_rhommserror", "L2_rhommserror", "Linf_rhommserror"],
+                [(1.0, 1.0, 1.0), (e, e, n ** -1.0)])  # the last step counts
+    args = ["order", "--summary-root", str(tmp_path), "--vars", "rhommserror"]
+    assert pc.main(args) == 0
+    assert pc.main(args + ["--norm", "Linf"]) == 1
+    assert pc.main(["order", "--summary-root", str(tmp_path)]) == 2  # needs --vars
 
 
 # ------------------------------------------------------------------- compare
@@ -98,14 +161,15 @@ def test_compare(fake_fcompare):
     assert pc.main(args + ["--ignore", "nope"]) == 2  # a misspelt variable is an error
 
 
-# -------------------------------------------------------------------- bounds
-def test_bounds_from_temporals(tmp_path):
-    d = tmp_path / "temporals"
-    write(d / "tempExtremas", "iter,time,min_density,max_density,min_temp,max_temp,"
-                              "min_rho.Y(O2),max_rho.Y(O2)\n0,0,1,1.2,300,2000,0,0.28\n")
-    assert pc.main(["bounds", "--temporals", str(d)]) == 0
-    write(d / "tempExtremas", "iter,time,min_density,max_density,min_temp,max_temp\n"
-                              "0,0,1,1.2,-1,2000\n")
-    assert pc.main(["bounds", "--temporals", str(d)]) == 1
-    write(d / "tempExtremas", "iter,time,min_density,max_density\n0,0,1,nan\n")
-    assert pc.main(["bounds", "--temporals", str(d)]) == 1
+def test_compare_summary(tmp_path):
+    header = ["int_density", "max_temp"]
+    a = summary(tmp_path / "a.csv", header, [(1.0, 300.0), (1.0, 301.0), (1.0, 302.0)])
+    # A restarted run: its file has the restart's rows after a new header.
+    b = write(tmp_path / "b.csv", "iter,time,int_density,max_temp\n0,0,1,300\n1,1,1,301\n"
+                                  "iter,time,int_density,max_temp\n1,1,1,301\n2,2,1.0,302.0\n")
+    assert pc.main(["compare-summary", a, b]) == 0
+    c = summary(tmp_path / "c.csv", header, [(1.0, 300.0), (1.0, 301.0), (1.0, 302.0000001)])
+    assert pc.main(["compare-summary", a, c]) == 1
+    assert pc.main(["compare-summary", a, c, "--rtol", "1e-8"]) == 0
+    d = summary(tmp_path / "d.csv", header, [(1.0, 300.0)])
+    assert pc.main(["compare-summary", a, d]) == 2  # no step 2
