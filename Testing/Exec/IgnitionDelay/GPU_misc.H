@@ -73,12 +73,12 @@ initialize_data(
   // std::sin(2.0*pi*y/P[1]);
   if (energy_type == 1) {
     // get rho and E
-    eos.PYT2R(pressure, &Y[0], temp, density);
-    eos.RTY2E(density, temp, &Y[0], energy);
+    eos.PYT2R(pressure, Y.data(), temp, density);
+    eos.RTY2E(density, temp, Y.data(), energy);
   } else {
     // get rho and H
-    eos.PYT2R(pressure, &Y[0], temp, density);
-    eos.TY2H(temp, &Y[0], energy);
+    eos.PYT2R(pressure, Y.data(), temp, density);
+    eos.TY2H(temp, Y.data(), energy);
   }
   // Fill vect
   for (int n = 0; n < NUM_SPECIES; n++) {

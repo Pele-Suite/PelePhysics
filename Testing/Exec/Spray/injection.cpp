@@ -125,7 +125,7 @@ testJetInjection(Checker& check, Env& env)
     m.pc->Redistribute();
     const Real dt_inj = test_jet.m_totalInjTime - inj_time0;
     for (const auto& kv : collect(m)) {
-      if (seen.count(kv.first) > 0) {
+      if (seen.contains(kv.first)) {
         continue;
       }
       const PType& p = kv.second;
