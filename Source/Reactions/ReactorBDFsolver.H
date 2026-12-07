@@ -83,14 +83,13 @@ precond(
   const amrex::Real X[NEQNS],
   int type)
 {
-  if (type == NOPC) {
-    noprecond(MinvX, A, X);
-  } else if (type == GJPC) {
+  if (type == GJPC) {
     GJprecond(MinvX, A, X);
   } else if (type == SGSPC) {
     SGSprecond(MinvX, A, X);
   } else {
-    amrex::Abort("Unknown preconditioner type in BDF");
+    // NOPC: ReactorBDF::init refuses other types
+    noprecond(MinvX, A, X);
   }
 }
 //==============================================================
@@ -373,7 +372,7 @@ uppertrisolve(
 {
   for (int i = k - 1; i >= 0; i--) {
     y[i] = beta_e1[i];
-    for (int j = i + 1; j <= k; j++) {
+    for (int j = i + 1; j < k; j++) {
       y[i] = y[i] - Hessmat[i][j] * y[j];
     }
     y[i] = y[i] / Hessmat[i][i];
@@ -448,7 +447,7 @@ performgmres(
 
     setkspvector(v1, kspvectors, 0);
 
-    int optkspsize = KSPSIZE;
+    int optkspsize = kspiters;
     for (int kspdim = 0; kspdim < kspiters; kspdim++) {
       copyvector(x, x0);
       // finds the ksp vector at kspdim+1

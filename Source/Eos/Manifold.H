@@ -64,9 +64,9 @@ struct Manifold
   AMREX_FORCE_INLINE
   void molecular_weight(amrex::Real* mw)
   {
-    if (eosparm->has_species_mw) {
-      for (int n = 0; n < eosparm->num_chemspecies; n++) {
-        mw[n] = eosparm->chemSpecies_Mwt[n];
+    if (parm().has_species_mw) {
+      for (int n = 0; n < parm().num_chemspecies; n++) {
+        mw[n] = parm().chemSpecies_Mwt[n];
       }
     } else {
       amrex::Error(
@@ -88,8 +88,8 @@ struct Manifold
   AMREX_FORCE_INLINE
   void Y2WBAR(const amrex::Real* Y, amrex::Real& WBAR)
   {
-    if (eosparm->idx_Wbar >= 0) {
-      manfunc.get_func()->get_value(eosparm->idx_Wbar, Y, WBAR);
+    if (parm().idx_Wbar >= 0) {
+      manfunc.get_func()->get_value(parm().idx_Wbar, Y, WBAR);
     } else {
       amrex::Error("Wbar not in table");
     }
@@ -115,7 +115,7 @@ struct Manifold
     amrex::Real& chem_spec)
   {
     manfunc.get_func()->get_value(
-      eosparm->idx_chemspecies[spec_index], Y, chem_spec);
+      parm().idx_chemspecies[spec_index], Y, chem_spec);
   }
 
   AMREX_GPU_HOST_DEVICE
@@ -194,8 +194,8 @@ struct Manifold
   void TY2Cp(
     const amrex::Real /*T*/, const amrex::Real Y[NUM_SPECIES], amrex::Real& Cp)
   {
-    if (eosparm->idx_Cp >= 0) {
-      manfunc.get_func()->get_value(eosparm->idx_Cp, Y, Cp);
+    if (parm().idx_Cp >= 0) {
+      manfunc.get_func()->get_value(parm().idx_Cp, Y, Cp);
     } else {
       // TODO: FIXME (need to remove enthalpy calculations from
       // PeleLM), then abort here: not implemented for the Manifold EOS
@@ -219,8 +219,8 @@ struct Manifold
   void EY2T(
     const amrex::Real /*E*/, const amrex::Real Y[NUM_SPECIES], amrex::Real& T)
   {
-    if (eosparm->compute_temperature) {
-      manfunc.get_func()->get_value(eosparm->idx_T, Y, T);
+    if (parm().compute_temperature) {
+      manfunc.get_func()->get_value(parm().idx_T, Y, T);
     } else {
       T = 1.0;
     }
@@ -234,8 +234,8 @@ struct Manifold
     const amrex::Real Y[],
     amrex::Real& T)
   {
-    if (eosparm->compute_temperature) {
-      manfunc.get_func()->get_value(eosparm->idx_T, Y, T);
+    if (parm().compute_temperature) {
+      manfunc.get_func()->get_value(parm().idx_T, Y, T);
     } else {
       T = 1.0;
     }
@@ -245,8 +245,8 @@ struct Manifold
   AMREX_FORCE_INLINE
   void HY2T(const amrex::Real /*H*/, const amrex::Real Y[], amrex::Real& T)
   {
-    if (eosparm->compute_temperature) {
-      manfunc.get_func()->get_value(eosparm->idx_T, Y, T);
+    if (parm().compute_temperature) {
+      manfunc.get_func()->get_value(parm().idx_T, Y, T);
     } else {
       T = 1.0;
     }
@@ -260,8 +260,8 @@ struct Manifold
     const amrex::Real Y[],
     amrex::Real& T)
   {
-    if (eosparm->compute_temperature) {
-      manfunc.get_func()->get_value(eosparm->idx_T, Y, T);
+    if (parm().compute_temperature) {
+      manfunc.get_func()->get_value(parm().idx_T, Y, T);
     } else {
       T = 1.0;
     }
@@ -312,7 +312,7 @@ struct Manifold
     const amrex::Real Y[],
     amrex::Real WDOT[])
   {
-    manfunc.get_func()->get_values(NUM_SPECIES - 1, eosparm->idx_Wdot, Y, WDOT);
+    manfunc.get_func()->get_values(NUM_SPECIES - 1, parm().idx_Wdot, Y, WDOT);
 
     // Density source is 0
     WDOT[NUM_SPECIES - 1] = 0.0;
@@ -351,8 +351,8 @@ struct Manifold
   {
     // Get value of Rho consistent with other state variables
     amrex::Real rho_from_table;
-    manfunc.get_func()->get_value(eosparm->idx_density, Y, rho_from_table);
-    switch (eosparm->dens_lookup) {
+    manfunc.get_func()->get_value(parm().idx_density, Y, rho_from_table);
+    switch (parm().dens_lookup) {
     case density_lookup_type::linear:
       break;
     case density_lookup_type::log:
@@ -364,7 +364,7 @@ struct Manifold
     }
 
     // Return pressure is nominal pressure scaled due to density mismatch
-    P = eosparm->Pnom_cgs * R / rho_from_table;
+    P = parm().Pnom_cgs * R / rho_from_table;
   }
 
   AMREX_GPU_HOST_DEVICE
@@ -375,8 +375,8 @@ struct Manifold
     const amrex::Real /*T*/,
     amrex::Real& R)
   {
-    manfunc.get_func()->get_value(eosparm->idx_density, Y, R);
-    switch (eosparm->dens_lookup) {
+    manfunc.get_func()->get_value(parm().idx_density, Y, R);
+    switch (parm().dens_lookup) {
     case density_lookup_type::linear:
       break;
     case density_lookup_type::log:
@@ -392,8 +392,8 @@ struct Manifold
   AMREX_FORCE_INLINE
   void RY2dRdY(const amrex::Real R, const amrex::Real Y[], amrex::Real dRdY[])
   {
-    manfunc.get_func()->get_derivs(eosparm->idx_density, Y, dRdY);
-    switch (eosparm->dens_lookup) {
+    manfunc.get_func()->get_derivs(parm().idx_density, Y, dRdY);
+    switch (parm().dens_lookup) {
     case density_lookup_type::linear:
       break;
     case density_lookup_type::log:
@@ -411,6 +411,7 @@ struct Manifold
 
   AMREX_GPU_HOST_DEVICE
   Manifold(const EosParm<Manifold>* eparm)
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): see parm()
     : eosparm(eparm), manfunc(eparm->manf_data)
   {
   }
@@ -424,7 +425,16 @@ struct Manifold
   }
 
 private:
-  const EosParm<Manifold>* eosparm;
+  // Never null in use: the reactors that build the EOS without its parameters
+  // (CVODE, BDF) refuse the Manifold EOS in set_eos_parm, and the default
+  // constructor is an error, which the analyzer does not see
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE const EosParm<Manifold>& parm() const
+  {
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
+    return *eosparm;
+  }
+
+  const EosParm<Manifold>* eosparm{nullptr};
   BlackBoxFunctionFactory<ManifoldFunctionType> manfunc;
 };
 
