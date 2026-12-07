@@ -44,7 +44,7 @@ main(int argc, char* argv[])
     std::string fuel_name;
     pp.get("fuel_name", fuel_name);
 
-    std::string chem_integrator = "";
+    std::string chem_integrator;
     pp.get("chem_integrator", chem_integrator);
 
     std::string pltfile;
@@ -59,8 +59,8 @@ main(int argc, char* argv[])
     // or read in data from a plotfile like file
     int initFromPlt = 0;
     pp.query("initFromFile", initFromPlt);
-    std::string pltfileIn = "";
-    if (initFromPlt) {
+    std::string pltfileIn;
+    if (initFromPlt != 0) {
       pp.query("initFile", pltfileIn);
     }
 
@@ -417,7 +417,7 @@ main(int argc, char* argv[])
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
       {
-        if (use_typ_vals) {
+        if (use_typ_vals != 0) {
           amrex::Vector<amrex::Real> typ_vals(NUM_SPECIES + 1, 1.0e-10);
           if (ppode.contains("typ_vals")) {
             amrex::Print()
@@ -563,12 +563,12 @@ main(int argc, char* argv[])
             nCells * sizeof(amrex::Real));
 #endif
 
-          auto tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
-          auto tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
-          auto tmp_vect_energy = new amrex::Real[nCells];
-          auto tmp_src_vect_energy = new amrex::Real[nCells];
-          auto tmp_fc = new long int[nCells];
-          auto tmp_mask = new int[nCells];
+          auto* tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
+          auto* tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
+          auto* tmp_vect_energy = new amrex::Real[nCells];
+          auto* tmp_src_vect_energy = new amrex::Real[nCells];
+          auto* tmp_fc = new long int[nCells];
+          auto* tmp_mask = new int[nCells];
 
           BL_PROFILE_VAR_STOP(Allocs);
 

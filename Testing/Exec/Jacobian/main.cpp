@@ -29,7 +29,7 @@ void
 perturb_sc(
   amrex::Real* sc1,
   amrex::Real* sc2,
-  amrex::Real* sc,
+  const amrex::Real* sc,
   amrex::Real perturb,
   int index)
 {
@@ -47,7 +47,7 @@ perturb_T(amrex::Real* T1, amrex::Real* T2, amrex::Real T, amrex::Real perturb)
   *T2 = T - perturb;
 }
 amrex::Real
-frobenius(amrex::Real* J, size_t size)
+frobenius(const amrex::Real* J, size_t size)
 {
   amrex::Real norm = 0;
   for (size_t i = 0; i < size; ++i) {
@@ -62,17 +62,17 @@ main()
 
   int NUM_JAC_ENTRIES = (NUM_SPECIES + 1) * (NUM_SPECIES + 1);
   amrex::Real T = 1000.0;
-  amrex::Real* sc = new amrex::Real[NUM_SPECIES];
-  amrex::Real* sc_pert1 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* sc_pert2 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* wdot_pert1 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* wdot_pert2 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* J_analytical = new amrex::Real[NUM_JAC_ENTRIES];
+  auto* sc = new amrex::Real[NUM_SPECIES];
+  auto* sc_pert1 = new amrex::Real[NUM_SPECIES];
+  auto* sc_pert2 = new amrex::Real[NUM_SPECIES];
+  auto* wdot_pert1 = new amrex::Real[NUM_SPECIES];
+  auto* wdot_pert2 = new amrex::Real[NUM_SPECIES];
+  auto* J_analytical = new amrex::Real[NUM_JAC_ENTRIES];
   // Zeroed: the loop below fills only the species block, and the norms
   // cover all the entries.
-  amrex::Real* J_finite_diff = new amrex::Real[NUM_JAC_ENTRIES]();
+  auto* J_finite_diff = new amrex::Real[NUM_JAC_ENTRIES]();
   amrex::Real pertMag = 1e-4;
-  amrex::Real* error = new amrex::Real[NUM_JAC_ENTRIES]();
+  auto* error = new amrex::Real[NUM_JAC_ENTRIES]();
   int index_sc;
   int index_wdot;
   int index_J;

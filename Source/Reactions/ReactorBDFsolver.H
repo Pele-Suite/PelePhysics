@@ -13,7 +13,7 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 noprecond(
   amrex::Real MinvX[NEQNS],
   amrex::Real /*A*/[NEQNS][NEQNS],
-  amrex::Real X[NEQNS])
+  const amrex::Real X[NEQNS])
 {
   for (int i = 0; i < NEQNS; i++) {
     MinvX[i] = X[i];
@@ -22,7 +22,9 @@ noprecond(
 //==============================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 GJprecond(
-  amrex::Real MinvX[NEQNS], amrex::Real A[NEQNS][NEQNS], amrex::Real X[NEQNS])
+  amrex::Real MinvX[NEQNS],
+  amrex::Real A[NEQNS][NEQNS],
+  const amrex::Real X[NEQNS])
 {
   // solve Dy = X
   for (int i = 0; i < NEQNS; i++) {
@@ -32,7 +34,9 @@ GJprecond(
 //==============================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 SGSprecond(
-  amrex::Real MinvX[NEQNS], amrex::Real A[NEQNS][NEQNS], amrex::Real X[NEQNS])
+  amrex::Real MinvX[NEQNS],
+  amrex::Real A[NEQNS][NEQNS],
+  const amrex::Real X[NEQNS])
 {
   amrex::Real sum;
   amrex::Real y_d[NEQNS], y_dd[NEQNS];
@@ -76,7 +80,7 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 precond(
   amrex::Real MinvX[NEQNS],
   amrex::Real A[NEQNS][NEQNS],
-  amrex::Real X[NEQNS],
+  const amrex::Real X[NEQNS],
   int type)
 {
   if (type == NOPC) {
@@ -91,7 +95,10 @@ precond(
 }
 //==============================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-findAX(amrex::Real AX[NEQNS], amrex::Real A[NEQNS][NEQNS], amrex::Real X[NEQNS])
+findAX(
+  amrex::Real AX[NEQNS],
+  amrex::Real A[NEQNS][NEQNS],
+  const amrex::Real X[NEQNS])
 {
   for (int i = 0; i < NEQNS; i++) {
     AX[i] = 0.0;
@@ -103,7 +110,7 @@ findAX(amrex::Real AX[NEQNS], amrex::Real A[NEQNS][NEQNS], amrex::Real X[NEQNS])
 //========================================================================
 #ifndef AMREX_USE_GPU
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-printvec(std::string str, amrex::Real v[NEQNS])
+printvec(const std::string& str, amrex::Real v[NEQNS])
 {
   amrex::Print() << "\n" << str << "\t";
   for (int i = 0; i < NEQNS; i++) {
@@ -113,7 +120,7 @@ printvec(std::string str, amrex::Real v[NEQNS])
 }
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-printmat(std::string str, amrex::Real mat[NEQNS][NEQNS])
+printmat(const std::string& str, amrex::Real mat[NEQNS][NEQNS])
 {
   amrex::Print() << "\n" << str << "\n";
 
@@ -127,7 +134,7 @@ printmat(std::string str, amrex::Real mat[NEQNS][NEQNS])
 }
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-print_hessmat(std::string str, amrex::Real hmat[KSPSIZE + 1][KSPSIZE])
+print_hessmat(const std::string& str, amrex::Real hmat[KSPSIZE + 1][KSPSIZE])
 {
   amrex::Print() << "\n" << str << "\n";
 
@@ -141,7 +148,8 @@ print_hessmat(std::string str, amrex::Real hmat[KSPSIZE + 1][KSPSIZE])
 }
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-print_arnoldivecs(std::string str, amrex::Real arnoldivecs[KSPSIZE + 1][NEQNS])
+print_arnoldivecs(
+  const std::string& str, amrex::Real arnoldivecs[KSPSIZE + 1][NEQNS])
 {
   amrex::Print() << "\n" << str << "\n";
 
@@ -165,7 +173,9 @@ scalevector(amrex::Real v1[NEQNS], amrex::Real factor)
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 multiplyvectors(
-  amrex::Real v1[NEQNS], amrex::Real v2[NEQNS], amrex::Real v12[NEQNS])
+  const amrex::Real v1[NEQNS],
+  const amrex::Real v2[NEQNS],
+  amrex::Real v12[NEQNS])
 {
   for (int i = 0; i < NEQNS; i++) {
     v12[i] = v1[i] * v2[i];
@@ -173,7 +183,7 @@ multiplyvectors(
 }
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-findnorm(amrex::Real v1[NEQNS])
+findnorm(const amrex::Real v1[NEQNS])
 {
   amrex::Real norm = 0.0;
   for (int i = 0; i < NEQNS; i++) {
@@ -184,7 +194,7 @@ findnorm(amrex::Real v1[NEQNS])
 }
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-innerproduct(amrex::Real v1[NEQNS], amrex::Real v2[NEQNS])
+innerproduct(const amrex::Real v1[NEQNS], const amrex::Real v2[NEQNS])
 {
   amrex::Real innerprod = 0.0;
   for (int i = 0; i < NEQNS; i++) {
@@ -196,8 +206,8 @@ innerproduct(amrex::Real v1[NEQNS], amrex::Real v2[NEQNS])
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 addvectors(
-  amrex::Real v1[NEQNS],
-  amrex::Real v2[NEQNS],
+  const amrex::Real v1[NEQNS],
+  const amrex::Real v2[NEQNS],
   amrex::Real v12[NEQNS],
   amrex::Real a,
   amrex::Real b)
@@ -210,7 +220,7 @@ addvectors(
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 copyvector(
   amrex::Real v1[NEQNS],
-  amrex::Real v2[NEQNS]) //(dest,source,size)
+  const amrex::Real v2[NEQNS]) //(dest,source,size)
 {
   for (int i = 0; i < NEQNS; i++) {
     v1[i] = v2[i];
@@ -228,7 +238,7 @@ getkspvector(
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 setkspvector(
-  amrex::Real vec[NEQNS],
+  const amrex::Real vec[NEQNS],
   amrex::Real kspvectors[KSPSIZE + 1][NEQNS],
   int vecnum)
 {
@@ -247,12 +257,9 @@ isit_NaN(amrex::Real val)
   valplus3 = val + 3.0;
 
   if (val != val) {
-    return (true);
-  } else if ((valbyval != valbyval) && (valplus3 == val)) {
-    return (true);
-  } else {
-    return (false);
+    return true;
   }
+  return (valbyval != valbyval) && (valplus3 == val);
 }
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE bool
@@ -369,7 +376,7 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 uppertrisolve(
   amrex::Real Hessmat[KSPSIZE + 1][KSPSIZE],
   amrex::Real y[KSPSIZE],
-  amrex::Real beta_e1[KSPSIZE + 1],
+  const amrex::Real beta_e1[KSPSIZE + 1],
   int k)
 {
   for (int i = k - 1; i >= 0; i--) {
@@ -391,7 +398,7 @@ performgmres(
   int restart_it,
   int kspiters,
   amrex::Real tol,
-  int printflag)
+  bool printflag)
 {
   amrex::Real beta{0.0};
   bool arnoldistopped{false};
@@ -427,14 +434,16 @@ performgmres(
   copyvector(x, x0);
 
 #ifndef AMREX_USE_GPU
-  if (printflag)
+  if (printflag) {
     amrex::Print() << "initial norm of residual:" << findnorm(r0) << "\n";
+  }
 #endif
 
   for (int it = 0; it < restart_it; it++) {
 #ifndef AMREX_USE_GPU
-    if (printflag)
+    if (printflag) {
       amrex::Print() << "restart iteration:" << it << "\n";
+    }
 #endif
 
     copyvector(x0, x);
@@ -463,16 +472,18 @@ performgmres(
       }
 
 #ifndef AMREX_USE_GPU
-      if (printflag)
+      if (printflag) {
         amrex::Print() << "norm of residual:" << residnorm << "\t" << tol
                        << "\t" << kspdim << "\n";
+      }
 #endif
 
       if (arnoldistopped) {
         optkspsize = kspdim + 1;
 #ifndef AMREX_USE_GPU
-        if (printflag)
+        if (printflag) {
           amrex::Print() << "lucky condition:" << kspdim << "\n";
+        }
 #endif
         break;
       }
