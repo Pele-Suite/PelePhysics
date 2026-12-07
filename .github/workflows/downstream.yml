@@ -114,10 +114,6 @@ jobs:
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     name: ${{ matrix.code }} clang-tidy
     runs-on: ubuntu-24.04
-    # Report-only (see Downstream-Status): the job fails on a finding, but the
-    # run does not, so development's runs stay green. Remove this when the
-    # job is added back to Downstream-Status.
-    continue-on-error: true
     permissions:
       contents: read
       actions: read  # the clang-tidy databases of earlier runs
@@ -161,13 +157,8 @@ jobs:
   # so its per-entry checks never report and a PR requiring them waits
   # forever; skipped jobs pass here. It also fails when Detect-Changes fails,
   # which would otherwise skip every build.
-  #
-  # clang-tidy reports but does not count yet: PeleC, PeleLMeX and
-  # PelePhysics still have findings of the checks it moved to (AMReX's), which
-  # one PR per check family fixes. Add it back to needs once they are fixed
-  # (and remove its continue-on-error).
   Downstream-Status:
-    needs: [Detect-Changes, Run]
+    needs: [Detect-Changes, Run, clang-tidy]
     if: always()
     runs-on: ubuntu-latest
     steps:
