@@ -13,22 +13,22 @@
 // stages and coefficients for rk64
 struct BDFParams
 {
-  // 3 schemes are implemented
-  // BDF1, TRPZ, BDF2
+  // BDF1, TRPZ, BDF2, BDF3 (exact fractions: truncated values make the
+  // schemes inconsistent, so the error stops falling with dt)
 
   // mass matrix multipliers
   const amrex::Real TCOEFFMAT[NBDFSCHEMES][NBDFSTENCIL] = {
-    {1.0000, -1.0000, 0.0000, 0.0000},
-    {1.0000, -1.0000, 0.0000, 0.0000},
-    {1.0000, -1.3333, 0.3333, 0.0000},
-    {1.0000, -1.6363, 0.8181, -0.1818}};
+    {1.0, -1.0, 0.0, 0.0},
+    {1.0, -1.0, 0.0, 0.0},
+    {1.0, -4.0 / 3.0, 1.0 / 3.0, 0.0},
+    {1.0, -18.0 / 11.0, 9.0 / 11.0, -2.0 / 11.0}};
 
   // forcing multipliers
   const amrex::Real FCOEFFMAT[NBDFSCHEMES][NBDFSTENCIL] = {
-    {1.0000, 0.0000, 0.0000, 0.0000},
-    {0.5000, 0.5000, 0.0000, 0.0000},
-    {0.6666, 0.0000, 0.0000, 0.0000},
-    {0.5454, 0.0000, 0.0000, 0.0000}};
+    {1.0, 0.0, 0.0, 0.0},
+    {0.5, 0.5, 0.0, 0.0},
+    {2.0 / 3.0, 0.0, 0.0, 0.0},
+    {6.0 / 11.0, 0.0, 0.0, 0.0}};
 };
 
 namespace pele::physics::reactions {
