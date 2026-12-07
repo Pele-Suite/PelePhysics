@@ -495,6 +495,11 @@ performgmres(
     if ((residnorm <= tol) || (!success) || (arnoldistopped)) {
       break;
     }
+
+    // restart from the updated solution: r = M^-1(b-Ax)
+    findAX(Ax0, Mat, x);
+    addvectors(b, Ax0, tempvec, 1.0, -1.0);
+    precond(r, Mat, tempvec, precond_type);
   }
 
   return (success);
