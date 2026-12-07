@@ -54,6 +54,22 @@ path matches a regular expression; ``--checks`` narrows the checks and
     python3 Submodules/PelePhysics/Support/clang-tidy/pele_clang_tidy.py check \
         --build-dir BUILD_DIR [--checks '-*,performance-avoid-endl'] [--fix] [Source/Spray]
 
+In PelePhysics, the GNUmake test builds give the compile commands instead:
+``gnumake`` adds a build's to a directory's ``compile_commands.json``, without
+compiling, and ``.github/scripts/test_builds.sh`` adds those of every build CI
+checks. Both need the SUNDIALS of ``make TPL COMP=llvm DEBUG=TRUE`` (in any
+test directory) for the builds that use it; give an absolute ``BUILD_DIR``.
+CI adds ``XTRA_CXXFLAGS=-dD``, which only matters for its database of checked
+units::
+
+    cd Testing/Exec/ReactEval
+    make TPL COMP=llvm DEBUG=TRUE
+    python3 ../../../Support/clang-tidy/pele_clang_tidy.py gnumake \
+        --build-dir BUILD_DIR COMP=llvm DEBUG=TRUE Eos_Model=Fuego Chemistry_Model=drm19
+    cd ../../..
+    .github/scripts/test_builds.sh commands 2d BUILD_DIR    # or every build
+    python3 Support/clang-tidy/pele_clang_tidy.py check --build-dir BUILD_DIR
+
 CI uses clang-tidy 21: pass ``--clang-tidy`` to use another executable than
 the ``clang-tidy`` on the ``PATH``. A suppression names its check and gives the
 reason on the line above it::
@@ -61,7 +77,9 @@ reason on the line above it::
     // The layers own their parameters
     // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 
-CI checks only the translation units that changed since its last run on
+CI runs clang-tidy in PeleC's and PeleLMeX's builds (``Downstream-CI``) and
+in PelePhysics' test builds (``Lint-clang-tidy``), each checking only the
+translation units that changed since its last run on
 ``development`` or on the pull request (see
 ``.github/actions/setup-clang-tidy``), with the header filters anchored at the
 checkouts: ``python3 Support/clang-tidy/pele_clang_tidy.py args`` prints those

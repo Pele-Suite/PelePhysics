@@ -49,8 +49,13 @@ ifeq ($(USE_AMREX_LIB), TRUE)
   endif
 else
   Pdirs := Base Boundary AmrCore LinearSolvers
+  Ldirs := Base Boundary AmrCore LinearSolvers/MLMG
+  ifeq ($(USE_EB), TRUE)
+    Pdirs += EB
+    Ldirs += EB
+  endif
   Bpack += $(foreach dir, $(Pdirs), $(AMREX_HOME)/Src/$(dir)/Make.package)
-  Blocs += $(foreach dir, Base Boundary AmrCore LinearSolvers/MLMG, $(AMREX_HOME)/Src/$(dir))
+  Blocs += $(foreach dir, $(Ldirs), $(AMREX_HOME)/Src/$(dir))
 endif
 
 include $(Bpack)
