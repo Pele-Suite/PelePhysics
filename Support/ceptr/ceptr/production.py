@@ -323,7 +323,7 @@ def production_rate(
                     and isclose(reaction.third_body.default_efficiency, 0.0)
                 ):
                     # Avoid float point exception?
-                    cw.writer(fstream, f"Corr = std::max(Corr, 1e-20);")
+                    cw.writer(fstream, "Corr = std::max(Corr, 1e-20);")
                 cw.writer(
                     fstream,
                     "redP = Corr / k_f *"
@@ -755,7 +755,7 @@ def production_rate(
                     and isclose(reaction.third_body.default_efficiency, 0.0)
                 ):
                     # Avoid float point exception?
-                    cw.writer(fstream, f"Corr = std::max(Corr, 1e-20);")
+                    cw.writer(fstream, "Corr = std::max(Corr, 1e-20);")
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
@@ -1647,14 +1647,13 @@ def enhancement_d_with_qss(mechanism, species_info, reaction, syms=None):
                     alpha.append(f"{factor}*{conc}")
                     if record_symbolic_operations:
                         alpha_smp.append(factor_smp * conc_smp)
-    
+
         if record_symbolic_operations:
             alpha_val = alpha_smp[0]
             enhancement_smp = 0.0 + alpha_val
             return " + ".join(alpha).replace("+ -", "- "), enhancement_smp
         else:
-            return " + ".join(alpha).replace("+ -", "- ") 
-        
+            return " + ".join(alpha).replace("+ -", "- ")
 
     alpha = ["mixture"]
     if record_symbolic_operations:
