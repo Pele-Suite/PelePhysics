@@ -123,10 +123,12 @@ main(int argc, char* argv[])
 
         const amrex::Box& box = mfi.tilebox();
 
+#ifndef USE_GAMMALAW_EOS
         auto const& Y_a = mass_frac.const_array(mfi);
         auto const& T_a = temperature.const_array(mfi);
-        auto const& wdot_a = wdot.array(mfi);
         auto const& rho_a = density.array(mfi);
+#endif
+        auto const& wdot_a = wdot.array(mfi);
         amrex::ParallelFor(
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
 #ifndef USE_GAMMALAW_EOS

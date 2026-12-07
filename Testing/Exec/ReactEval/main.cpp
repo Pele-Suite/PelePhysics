@@ -19,10 +19,6 @@
 #include <PelePhysics.H>
 #include <ReactorBase.H>
 
-namespace {
-const std::string level_prefix{"Level_"};
-}
-
 void
 GotoNextLine(std::istream& is)
 {
@@ -370,7 +366,6 @@ main(int argc, char* argv[])
           const amrex::Box& box = mfi.tilebox();
 
           auto const& rhoYs = mf[lev].array(mfi);
-          auto const& temp = mf[lev].array(mfi, NUM_SPECIES);
           auto const& rhoH = mfE[lev].array(mfi);
           auto const& force_Y = rY_source_ext[lev].array(mfi);
           auto const& force_E = rY_source_energy_ext[lev].array(mfi);
@@ -469,7 +464,7 @@ main(int argc, char* argv[])
         omp_thread = omp_get_thread_num();
 #endif
         const amrex::Box& box = mfi.tilebox();
-        const int nc = box.numPts();
+        const auto nc = static_cast<int>(box.numPts());
         int extra_cells = 0;
 
         auto const& rhoY = mf[lev].array(mfi);
@@ -486,7 +481,6 @@ main(int argc, char* argv[])
           amrex::Real time = 0.0;
           amrex::Real dt_lev = (subcycledt) ? dt / std::pow(2, lev) : dt;
           amrex::Real dt_incr = dt_lev / ndt;
-          int tmp_fc;
           if (omp_thread == 0) {
             amrex::Print() << "  [" << lev << "]"
                            << " integrating " << nc << " cells \n";
@@ -494,7 +488,7 @@ main(int argc, char* argv[])
           /* Solve */
           BL_PROFILE_VAR_START(ReactInLoop);
           for (int ii = 0; ii < ndt; ++ii) {
-            tmp_fc = reactor->react(
+            reactor->react(
               box, rhoY, frcExt, T, rhoE, frcEExt, fc, mask, dt_incr, time
 #ifdef AMREX_USE_GPU
               ,

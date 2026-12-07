@@ -19,8 +19,10 @@ using TransParmType = pele::physics::transport::TransParm<
   pele::physics::PhysicsType::eos_type,
   pele::physics::PhysicsType::transport_type>;
 using TransportType = pele::physics::PhysicsType::transport_type;
+#if defined(USE_SIMPLE_TRANSPORT) && defined(PELE_TRANSPORT_LCT)
 using pele::physics::transport::ConductivityModel;
 using pele::physics::transport::TransportOutputs;
+#endif
 using pele::physics::transport::TransportRequest;
 
 constexpr int NS = NUM_SPECIES;
@@ -88,7 +90,7 @@ to_host(const amrex::MultiFab& mf)
 
 // Invert a dense n x n row-major matrix in place with Gauss-Jordan
 // elimination and partial pivoting
-void
+[[maybe_unused]] void
 invert_dense(const int n, std::vector<amrex::Real>& A)
 {
   AMREX_ALWAYS_ASSERT(A.size() == static_cast<std::size_t>(n) * n);

@@ -78,12 +78,11 @@ main()
   int index_J;
   const int consP = 1;
 
-  // Set sc randomly
-  // Reproducibility
-  srand(42);
+  // Set sc randomly, the same with every standard library (mt19937's
+  // output is fixed, the distributions' are not)
+  std::mt19937 gen(42);
   for (int i = 0; i < NUM_SPECIES; ++i) {
-    // dummy numbers
-    sc[i] = ((double)rand() / (RAND_MAX)) + 1e-4; //(i+1)*0.02;
+    sc[i] = static_cast<amrex::Real>(gen()) / std::mt19937::max() + 1e-4;
   }
 
   // Compute analytically

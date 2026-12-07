@@ -212,8 +212,8 @@ testUniformInit(Checker& check)
     for (int dir = 0; dir < 2; ++dir) {
       const Real s = (p.pos(dir) - spec.plo[dir]) / spec.length * np[dir] - 0.5;
       ij[dir] = std::lround(s);
-      vals_ok = vals_ok && std::abs(s - ij[dir]) <= 1.e-12 && ij[dir] >= 0 &&
-                ij[dir] < np[dir];
+      vals_ok = vals_ok && std::abs(s - static_cast<Real>(ij[dir])) <= 1.e-12 &&
+                ij[dir] >= 0 && ij[dir] < np[dir];
     }
     ++lattice[{ij[0], ij[1]}];
     vals_ok = vals_ok && dropVel(p) == vel && p.rdata(SC::pstateDia) == 3.e-3 &&
