@@ -9,6 +9,7 @@ import types
 import cantera as ct
 import pytest
 import symengine
+import yaml
 
 import ceptr.converter as converter
 import ceptr.reaction_info as cri
@@ -28,6 +29,94 @@ def mechanism_path(mname):
 def test_version():
     """Test the version."""
     assert __version__ == "0.1.0"
+
+
+def single_collider_mechanism(tmp_path):
+    """Build a mechanism of the LiDryer species and two forms of H + O2 <=> HO2.
+
+    As in C3MechLite and NUIG2023: a (+M) form with N2 efficiency 0 and the
+    (+N2) form for the specific collider N2, in this order.
+    """
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = [
+        {
+            "equation": "H + O2 (+M) <=> HO2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": {"A": 4.0662e19, "b": -1.4, "Ea": -180.537},
+            "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+            "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
+            "efficiencies": {"N2": 0.0, "H2": 2.0, "H2O": 17.6},
+        },
+        {
+            "equation": "H + O2 (+N2) <=> HO2 (+N2)",
+            "type": "falloff",
+            "low-P-rate-constant": {"A": 1.91e20, "b": -1.5568, "Ea": 253.86},
+            "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+            "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
+        },
+    ]
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    return ct.Solution(fname)
+
+
+def reaction_blocks(text, equation):
+    """Return the generated code blocks that start with the reaction's comment."""
+    blocks = text.split("// reaction ")
+    return [
+        b for b in blocks[1:] if b.split("\n")[0].split(":", 1)[-1].strip() == equation
+    ]
+
+
+def test_single_collider_falloff(tmp_path):
+    """Falloff with a specific collider: [N2] is the collider, not a reactant.
+
+    Regression test: CEPTR used the total concentration as the collider of
+    H + O2 (+N2) <=> HO2 (+N2) and multiplied the rates of progress by [N2].
+    """
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    i_n2 = conv.species_info.ordered_idx_map["N2"]
+    reaction = mechanism.reaction(1)
+    assert cu.enhancement_d(mechanism, conv.species_info, reaction) == f"sc[{i_n2}]"
+
+    text = (tmp_path / "mechanism.H").read_text()
+    blocks = reaction_blocks(text, "H + O2 (+N2) <=> HO2 (+N2)")
+    assert blocks
+    for block in blocks:
+        for line in block.split("\n"):
+            if re.match(r"\s*(amrex::Real )?(Corr|alpha)\s*=", line):
+                assert "mixture" not in line, line
+            if line.lstrip().startswith(("qf", "qr", "const amrex::Real q", "phi_")):
+                assert f"sc[{i_n2}]" not in line, line
+
+
+def test_jacobian_dqdc_complete(tmp_path):
+    """Every reaction writes all dqdc entries before the Jacobian loop uses them.
+
+    Regression test: the constant-volume branch of aJacobian left the zero
+    entries of dqdc unwritten, so they kept the previous reaction's values.
+    """
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    n_species = conv.species_info.n_species
+    text = (tmp_path / "mechanism.H").read_text()
+    loop = f"for (int k=0; k<{n_species}; k++) {{"
+    chunks = text.split(loop)
+    # only the loops that add dqdc to the Jacobian
+    checked = [
+        c for c, body in zip(chunks[:-1], chunks[1:]) if "dqdc[k]" in body.split("}")[0]
+    ]
+    assert checked
+    for chunk in checked:
+        last = chunk.split("// reaction ")[-1]
+        written = {int(i) for i in re.findall(r"dqdc\[(\d+)\] =", last)}
+        missing = sorted(set(range(n_species)) - written)
+        assert not missing, f"{last.splitlines()[0]}: dqdc{missing} not written"
 
 
 def test_air():
