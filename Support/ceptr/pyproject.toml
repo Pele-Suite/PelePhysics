@@ -26,7 +26,9 @@ dependencies = [
     # so that pip installs give the same mechanisms as uv.lock
     "sympy==1.14.0",
     "symengine==0.15.0",
-    # Formats the generated C++: pinned so that the mechanisms do not change
+    # Formats the generated C++: pinned so that the mechanisms do not change.
+    # The one clang-format pin for PelePhysics, PeleC and PeleLMeX: their CI
+    # reads it (.github/actions/check-format)
     "clang-format==22.1.8",
 ]
 
@@ -50,7 +52,7 @@ lint = [
     "ruff>=0.17.6,<0.18",
 ]
 dev = [
-    "pytest>=8.4",
+    "pytest>=9.0.3",
     "ipython>=8.30",
     { include-group = "lint" },
 ]
