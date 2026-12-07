@@ -100,7 +100,6 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
         if (spray_jet->is_dpm_periodic) {
 
           spray_jet->m_nxt_inj_dpm_time = spray_jet->dpm_intial_time();
-          // lineno_next_dpm_time_begin = lineno_first_dpm_time_begin;
         } else {
           amrex::Print() << "\nWARNING! No more injection time found in DPM "
                             "file. To continue the same injection again, set "

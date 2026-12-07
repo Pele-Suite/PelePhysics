@@ -145,11 +145,10 @@ struct Manifold
   static void T2Hi(const amrex::Real /*T*/, amrex::Real Hi[])
   {
     // TODO: FIXME (need to remove enthalpy calculations from
-    // PeleLM)
+    // PeleLM), then abort here: not meaningful for the Manifold EOS
     for (int i = 0; i < NUM_SPECIES; i++) {
       Hi[i] = 0.0;
     }
-    // amrex::Error("T2Hi does not have significance for Manifold EOS");
   }
 
   AMREX_GPU_HOST_DEVICE
@@ -199,9 +198,8 @@ struct Manifold
       manfunc.get_func()->get_value(eosparm->idx_Cp, Y, Cp);
     } else {
       // TODO: FIXME (need to remove enthalpy calculations from
-      // PeleLM)
+      // PeleLM), then abort here: not implemented for the Manifold EOS
       Cp = 1.234e56;
-      // amrex::Error("TY2Cp is not yet implemented for Manifold EOS");
     }
   }
 
@@ -275,8 +273,8 @@ struct Manifold
   TY2H(const amrex::Real /*T*/, const amrex::Real* /*Y[]*/, amrex::Real& H)
   {
     H = 0.0;
-    // TODO: FIXME Eliminate this call from PeleLM?
-    // amrex::Error("TY2H is not yet implemented for Manifold EOS");
+    // TODO: FIXME Eliminate this call from PeleLM, then abort here: not
+    // implemented for the Manifold EOS
   }
 
   AMREX_GPU_HOST_DEVICE
@@ -285,11 +283,11 @@ struct Manifold
   {
     // TODO: FIXME
     // just return Y as a hack for PMF, this should really not be needed
-    // anywhere
+    // anywhere: once nothing calls it, abort here (not meaningful for the
+    // Manifold EOS)
     for (int i = 0; i < NUM_SPECIES; i++) {
       Y[i] = X[i];
     }
-    // amrex::Error("X2Y does not have significance for Manifold EOS");
   }
 
   AMREX_GPU_HOST_DEVICE

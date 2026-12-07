@@ -189,8 +189,6 @@ impose_wall(
     ijkc_prev, vel_part, use_EB, flags, bcent, bnorm,
 #endif
     par_dot, normal);
-  // amrex::IntVect refl_prev = ijkc;
-  // bool do_deposit = false;
   if (do_refl) {
     amrex::Real Nw_Vp = normal.dotProduct(vel_part);
     if (do_splash) {

@@ -59,7 +59,6 @@ SprayParticleContainer::CreateSBDroplets(
       Real rho_part = fdat->liqprops.rho_i(T0, 0);
       Y0[0] = 1.;
 #endif
-      // Real pmass = M_PI / 6. * rho_part * std::pow(ref_dia, 3);
       Real U0mag = vel0.vectorLength();
 
       // Splashing
@@ -74,7 +73,6 @@ SprayParticleContainer::CreateSBDroplets(
         Real U0norm = normal.dotProduct(vel0);
         Real alpha = amrex::max<amrex::Real>(
           M_PI / 6., std::asin(amrex::Math::abs(U0norm) / U0mag));
-        // Real alpha_d = alpha * 180. / M_PI;
         Real U0tan = std::sqrt(U0mag * U0mag - U0norm * U0norm);
         Real uBeta_0, uBeta_half, uBeta_pi, uPsi_coeff, usNorm;
         get_splash_vels(
@@ -133,7 +131,6 @@ SprayParticleContainer::CreateSBDroplets(
         Real N_s = std::pow(num_dens0, m_breakupPPPFact);
         int N_d = amrex::max<int>(1, static_cast<int>(num_dens0 / N_s));
         N_s = num_dens0 / static_cast<Real>(N_d);
-        // Real new_mass = M_PI / 6. * rho_part * std::pow(dmean, 3);
 #if AMREX_SPACEDIM == 3
         RealVect testvec(1., 0., 0.);
         if (testvec.crossProduct(normal).vectorLength() < 1.E-5) {
