@@ -250,16 +250,8 @@ setkspvector(
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE bool
 isit_NaN(amrex::Real val)
 {
-  amrex::Real valbyval;
-  amrex::Real valplus3;
-
-  valbyval = val / val;
-  valplus3 = val + 3.0;
-
-  if (val != val) {
-    return true;
-  }
-  return (valbyval != valbyval) && (valplus3 == val);
+  // NaN or infinite
+  return !amrex::Math::isfinite(val);
 }
 //========================================================================
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE bool
