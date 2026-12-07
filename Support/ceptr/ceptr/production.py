@@ -120,7 +120,7 @@ def production_rate(
 
         # Mixt concentration for PD & TB
         cw.writer(fstream, cw.comment("compute the mixture concentration"))
-        cw.writer(fstream, "amrex::Real mixture = 0.0;")
+        cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
         cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
         cw.writer(fstream, "mixture += sc[i];")
         cw.writer(fstream, "}")
@@ -157,13 +157,13 @@ def production_rate(
             fstream,
             f"amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
-        cw.writer(fstream, "amrex::Real refCinv = 1 / refC;")
+        cw.writer(fstream, "[[maybe_unused]] amrex::Real refCinv = 1 / refC;")
 
         cw.writer(fstream)
 
         # kfs
         cw.writer(fstream, cw.comment("Evaluate the kfs"))
-        cw.writer(fstream, "amrex::Real k_f, Corr;")
+        cw.writer(fstream, "[[maybe_unused]] amrex::Real k_f, Corr;")
         if ntroe > 0:
             cw.writer(
                 fstream,
@@ -449,7 +449,7 @@ def production_rate(
             fstream,
             f"const amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
-        cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1 / refC;")
 
         if nsri > 0:
             cw.writer(fstream, "amrex::Real X, F_sri;")
@@ -474,7 +474,7 @@ def production_rate(
 
         # Mixt concentration for PD & TB
         cw.writer(fstream, cw.comment("compute the mixture concentration"))
-        cw.writer(fstream, "amrex::Real mixture = 0.0;")
+        cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
         cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
         cw.writer(fstream, "mixture += sc[i];")
         cw.writer(fstream, "}")
@@ -517,6 +517,14 @@ def production_rate(
         # Loop like you're going through them in the mech.Linp order
         for orig_idx, _ in reaction_info.idxmap.items():
             reaction = mechanism.reaction(orig_idx)
+            if all(
+                s in species_info.qssa_species_list
+                for s in {**reaction.reactants, **reaction.products}
+            ):
+                # Only QSS species: no wdot to update
+                continue
+            # Without its forward reaction, qf is not written
+            remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
             cw.writer(fstream, "{")
             if bool(reaction.orders):
                 forward_sc, forward_sc_smp = cu.qss_sorted_phase_space(
@@ -636,16 +644,12 @@ def production_rate(
 
             alpha = None
             if not third_body and not falloff:
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real qf = k_f * ({forward_sc});",
-                )
+                if not remove_forward:
+                    cw.writer(fstream, f"const amrex::Real qf = k_f * ({forward_sc});")
                 qf_smp = k_f_smp * forward_sc_smp
             elif cu.is_explicit_collider(reaction):
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real qf = k_f * ({forward_sc});",
-                )
+                if not remove_forward:
+                    cw.writer(fstream, f"const amrex::Real qf = k_f * ({forward_sc});")
                 qf_smp = k_f_smp * forward_sc_smp
             elif not falloff:
                 alpha, alpha_smp = enhancement_d_with_qss(
@@ -653,10 +657,10 @@ def production_rate(
                 )
                 cw.writer(fstream, f"const amrex::Real Corr = {alpha};")
                 corr_smp = alpha_smp
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                )
+                if not remove_forward:
+                    cw.writer(
+                        fstream, f"const amrex::Real qf = Corr * k_f * ({forward_sc});"
+                    )
                 qf_smp = corr_smp * k_f_smp * forward_sc_smp
             else:
                 alpha, alpha_smp = enhancement_d_with_qss(
@@ -770,10 +774,11 @@ def production_rate(
                     f_troe_smp = pow(10, logfcent_smp / (1.0 + troe_smp * troe_smp))
                     cw.writer(fstream, "Corr = F * F_troe;")
                     corr_smp = f_smp * f_troe_smp
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                    )
+                    if not remove_forward:
+                        cw.writer(
+                            fstream,
+                            f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
+                        )
                     qf_smp = corr_smp * k_f_smp * forward_sc_smp
                 elif is_sri:
                     cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
@@ -814,17 +819,19 @@ def production_rate(
                     if syms is not None:
                         raise NotImplementedError("Not done for now")
                     cw.writer(fstream, "Corr = F * F_sri;")
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                    )
+                    if not remove_forward:
+                        cw.writer(
+                            fstream,
+                            f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
+                        )
                 elif nlindemann > 0:
                     cw.writer(fstream, "Corr = redP / (1.0 + redP);")
                     corr_smp = redp_smp / (1.0 + redp_smp)
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                    )
+                    if not remove_forward:
+                        cw.writer(
+                            fstream,
+                            f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
+                        )
                     qf_smp = corr_smp * k_f_smp * forward_sc_smp
             if kc_conv_inv:
                 if alpha is None:
@@ -882,11 +889,8 @@ def production_rate(
                         corr_smp * k_f_smp * sme.exp(-(kc_exp_arg_smp)) * reverse_sc_smp
                     )
 
-            remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
-
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
-                cw.writer(fstream, cw.comment("const amrex::Real qdot = qf - qr;"))
                 cw.writer(fstream, "const amrex::Real qdot = - qr;")
                 qdot_smp = -qr_smp
             else:
@@ -1030,7 +1034,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
             fstream,
             f"const amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
-        cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1 / refC;")
 
         if nsri > 0:
             cw.writer(fstream, "amrex::Real X, F_sri;")
@@ -1047,7 +1051,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
 
         # Mixt concentration for PD & TB
         cw.writer(fstream, cw.comment("compute the mixture concentration"))
-        cw.writer(fstream, "amrex::Real mixture = 0.0;")
+        cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
         cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
         cw.writer(fstream, "mixture += sc[i];")
         cw.writer(fstream, "}")
@@ -1075,6 +1079,14 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
         # Loop like you're going through them in the mech.Linp order
         for orig_idx, _ in reaction_info.idxmap.items():
             reaction = mechanism.reaction(orig_idx)
+            if all(
+                s in species_info.qssa_species_list
+                for s in {**reaction.reactants, **reaction.products}
+            ):
+                # Only QSS species: no wdot to update
+                continue
+            # Without its forward reaction, qf is not written
+            remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
             cw.writer(fstream, "{")
             if bool(reaction.orders):
                 forward_sc = cu.qss_sorted_phase_space(
@@ -1166,22 +1178,18 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
 
             alpha = None
             if not third_body and not falloff:
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real qf = k_f * ({forward_sc});",
-                )
+                if not remove_forward:
+                    cw.writer(fstream, f"const amrex::Real qf = k_f * ({forward_sc});")
             elif cu.is_explicit_collider(reaction):
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real qf = k_f * ({forward_sc});",
-                )
+                if not remove_forward:
+                    cw.writer(fstream, f"const amrex::Real qf = k_f * ({forward_sc});")
             elif not falloff:
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
                 cw.writer(fstream, f"const amrex::Real Corr = {alpha};")
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                )
+                if not remove_forward:
+                    cw.writer(
+                        fstream, f"const amrex::Real qf = Corr * k_f * ({forward_sc});"
+                    )
             else:
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
                 cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
@@ -1243,10 +1251,11 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                         " (1.0 + troe * troe));",
                     )
                     cw.writer(fstream, "Corr = F * F_troe;")
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                    )
+                    if not remove_forward:
+                        cw.writer(
+                            fstream,
+                            f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
+                        )
                 elif is_sri:
                     cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
                     cw.writer(fstream, "const amrex::Real logPred = log10(redP);")
@@ -1273,16 +1282,18 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                         f" exp({sri[4]:.15g} * logT) : 1.0);",
                     )
                     cw.writer(fstream, "Corr = F * F_sri;")
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                    )
+                    if not remove_forward:
+                        cw.writer(
+                            fstream,
+                            f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
+                        )
                 elif nlindemann > 0:
                     cw.writer(fstream, "Corr = redP / (1.0 + redP);")
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
-                    )
+                    if not remove_forward:
+                        cw.writer(
+                            fstream,
+                            f"const amrex::Real qf = Corr * k_f * ({forward_sc});",
+                        )
             if kc_conv_inv:
                 if alpha is None:
                     if reverse_sc == "0.0":
@@ -1321,11 +1332,8 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                         fstream,
                         f"const amrex::Real qr = Corr * k_f * {kc_e} * ({reverse_sc});",
                     )
-            remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
-
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
-                cw.writer(fstream, cw.comment("const amrex::Real qdot = qf - qr;"))
                 cw.writer(fstream, "const amrex::Real qdot = - qr;")
             else:
                 cw.writer(fstream, "const amrex::Real qdot = qf - qr;")
@@ -1386,9 +1394,6 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
             cw.writer(fstream, "}")
             cw.writer(fstream)
 
-    cw.writer(fstream)
-
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     cw.writer(fstream)

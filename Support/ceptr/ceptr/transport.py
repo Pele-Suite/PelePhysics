@@ -1807,7 +1807,10 @@ def critical_parameters(fstream, mechanism, species_info):
     cw.writer(fstream, f"amrex::Real   EPS[{n_species}];")
     cw.writer(fstream, f"amrex::Real   SIG[{n_species}];")
     cw.writer(fstream, f"amrex::Real    wt[{n_species}];")
-    cw.writer(fstream, "amrex::Real Rcst = 83.144598;" + cw.comment("in bar [CGS] !"))
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real Rcst = 83.144598;" + cw.comment("in bar [CGS] !"),
+    )
     if not all(
         (species.name in tabulated_critical_params)
         for species in species_info.nonqssa_species
