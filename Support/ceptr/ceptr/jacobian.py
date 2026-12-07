@@ -1273,7 +1273,9 @@ def ajac_reaction_d(
             )
             if dqdc_s:
                 cw.writer(fstream, f"dqdc[{k}] = {dqdc_s};")
-            elif precond:
+            else:
+                # dqdc is shared by all reactions: an entry left unwritten
+                # would keep the previous reaction's value
                 cw.writer(fstream, f"dqdc[{k}] = 0.0;")
 
         cw.writer(fstream, f"for (int k=0; k<{n_species}; k++) {{")
