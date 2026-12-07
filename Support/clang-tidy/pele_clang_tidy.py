@@ -4,8 +4,8 @@
 PelePhysics, PeleC and PeleLMeX all use this script from PelePhysics (their
 submodule). The checks are in the .clang-tidy at the root of PelePhysics,
 generated from the AMReX next to it and pele-checks.txt; PeleC and PeleLMeX
-link their own .clang-tidy to it, so editors (clangd) and plain clang-tidy
-runs find the same checks as CI.
+keep a copy of it (their CI checks it is the same), so editors (clangd) and
+plain clang-tidy runs find the same checks as CI.
 
   pele_clang_tidy.py config [--check]
       Write the generated .clang-tidy, or with --check fail (and show the
@@ -157,10 +157,11 @@ def generated_config():
         "#",
         "#   python3 Support/clang-tidy/pele_clang_tidy.py config",
         "#",
-        "# PeleC and PeleLMeX link their .clang-tidy to this file, through their",
-        "# PelePhysics submodule. CI anchors the header filters at the checkouts",
-        "# (pele_clang_tidy.py args); these hold for any checkout: the Pele Source",
-        "# and Exec directories, without the third-party code and the mechanisms.",
+        "# PeleC and PeleLMeX keep a copy of this file: their CI checks it is",
+        "# their PelePhysics submodule's (copy it again when bumping). CI anchors",
+        "# the header filters at the checkouts (pele_clang_tidy.py args); these",
+        "# hold for any checkout: the Pele Source and Exec directories, without",
+        "# the third-party code and the mechanisms.",
         "# ExcludeHeaderFilterRegex needs clang-tidy (and clangd) 19 or later.",
         "Checks: >-",
     ]

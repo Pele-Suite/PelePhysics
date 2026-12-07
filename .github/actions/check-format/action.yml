@@ -2,7 +2,7 @@ name: Check formatting
 description: >-
   Runs clang-format on the tracked C++ sources (*.H, *.h, *.cpp) under the
   given top-level directories, and fails on any difference. The style is
-  PelePhysics' .clang-format (PeleC and PeleLMeX link theirs to it), and the
+  PelePhysics' .clang-format (PeleC and PeleLMeX keep a copy, checked by their CI), and the
   version is the one CEPTR formats the generated mechanisms with
   (Support/ceptr/pyproject.toml), so there is one pin for all three codes.
   Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics

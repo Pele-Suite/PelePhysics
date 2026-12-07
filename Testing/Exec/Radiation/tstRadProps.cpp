@@ -155,7 +155,8 @@ check_tables(PeleRad::PlanckMean const& pm, std::string const& path)
   // Units. The TNF fits are not exact, but kp in m^-1 or bar^-1 Pa would be
   // off by orders of magnitude.
   bool gas_units = true;
-  for (Real T = 500.0; T <= 2000.0; T += 100.0) {
+  for (int iT = 5; iT <= 20; ++iT) {
+    Real const T = 100.0 * iT; // 500-2000 K
     Real const rh = interp(T, pm.kph2o()) / tnf_h2o(T);
     Real const rc = interp(T, pm.kpco2()) / tnf_co2(T);
     gas_units =
@@ -276,7 +277,7 @@ check_gas(PeleRad::PlanckMean const& p)
     kappa(p, 0, 0, 0, T, P) == 0.001 &&
       kappa(p, 9e-6, 9e-6, 9e-6, 2000.0, 1e7) == 0.001,
     "with no radiating species kappa is the 0.001 cm^-1 floor");
-  // PeleCRad passes P in dyn/cm^2 and scales kappa by 0.1
+  // In CGS units (PeleC's), P is in dyn/cm^2 and kappa is scaled by 0.1
   check(
     close(0.1 * kappa(p, xc, xh, xo, T, 10.0 * P), k, 1e-13),
     "the PeleC (CGS) pressure convention gives the same kappa");
