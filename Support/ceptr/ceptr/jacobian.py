@@ -27,7 +27,10 @@ def ajac(
     else:
         cw.writer(fstream, cw.comment("compute the reaction Jacobian"))
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    if n_reactions > 0:
+    # Without reactions, and in the stubs that abort (QSS without the symbolic
+    # Jacobian, or no Jacobian), the arguments are unused
+    stub = species_info.n_qssa_species > 0 or not jacobian
+    if n_reactions > 0 and not stub:
         if precond:
             cw.writer(
                 fstream,
@@ -41,17 +44,18 @@ def ajac(
                 " const amrex::Real T, const int consP)",
             )
     else:
+        j = "/*J*/" if stub else "J"
         if precond:
             cw.writer(
                 fstream,
-                "void aJacobian_precond(amrex::Real *  J, const"
+                f"void aJacobian_precond(amrex::Real * {j}, const"
                 " amrex::Real *  /*sc*/, const amrex::Real /*T*/, const"
                 " int /*HP*/)",
             )
         else:
             cw.writer(
                 fstream,
-                "void aJacobian(amrex::Real * J, const amrex::Real *"
+                f"void aJacobian(amrex::Real * {j}, const amrex::Real *"
                 " /*sc*/, const amrex::Real /*T*/, const int /*consP*/)",
             )
     cw.writer(fstream, "{")
@@ -110,12 +114,12 @@ def ajac(
                 fstream,
                 f"amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} / T;",
             )
-            cw.writer(fstream, "amrex::Real refCinv = 1.0 / refC;")
+            cw.writer(fstream, "[[maybe_unused]] amrex::Real refCinv = 1.0 / refC;")
 
             cw.writer(fstream)
 
             cw.writer(fstream, cw.comment("compute the mixture concentration"))
-            cw.writer(fstream, "amrex::Real mixture = 0.0;")
+            cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
             cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
             cw.writer(fstream, "mixture += sc[k];")
             cw.writer(fstream, "}")
@@ -141,7 +145,7 @@ def ajac(
             if species_info.n_qssa_species > 0:
                 cw.writer(
                     fstream,
-                    f"amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
+                    f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
                 )
                 cw.writer(fstream, "speciesEnthalpy_qss(h_RT_qss, T);")
 
@@ -171,24 +175,38 @@ def ajac(
 
             cw.writer(
                 fstream,
-                "amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor, Corr, alpha;",
+                "[[maybe_unused]] amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor,"
+                " Corr, alpha;",
             )
-            cw.writer(fstream, "amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;")
-            cw.writer(fstream, f"amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];")
-            cw.writer(fstream, "amrex::Real Pr, fPr, F, k_0, logPr;")
             cw.writer(
                 fstream,
-                "amrex::Real logFcent, troe_c, troe_n, troePr_den, troePr, troe;",
+                "[[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;",
             )
-            cw.writer(fstream, "amrex::Real Fcent1, Fcent2, Fcent3, Fcent;")
-            cw.writer(fstream, "amrex::Real dlogFdc, dlogFdn, dlogFdcn_fac;")
             cw.writer(
                 fstream,
-                "amrex::Real dlogPrdT, dlogfPrdT, dlogFdT, dlogFcentdT,"
+                f"[[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];",
+            )
+            cw.writer(fstream, "[[maybe_unused]] amrex::Real Pr, fPr, F, k_0, logPr;")
+            cw.writer(
+                fstream,
+                "[[maybe_unused]] amrex::Real logFcent, troe_c, troe_n, troePr_den,"
+                " troePr, troe;",
+            )
+            cw.writer(
+                fstream, "[[maybe_unused]] amrex::Real Fcent1, Fcent2, Fcent3, Fcent;"
+            )
+            cw.writer(
+                fstream, "[[maybe_unused]] amrex::Real dlogFdc, dlogFdn, dlogFdcn_fac;"
+            )
+            cw.writer(
+                fstream,
+                "[[maybe_unused]] amrex::Real dlogPrdT, dlogfPrdT, dlogFdT, dlogFcentdT,"
                 " dlogFdlogPr, dlnCorrdT;",
             )
-            cw.writer(fstream, "const amrex::Real ln10 = log(10.0);")
-            cw.writer(fstream, "const amrex::Real log10e = 1.0/log(10.0);")
+            cw.writer(fstream, "[[maybe_unused]] const amrex::Real ln10 = log(10.0);")
+            cw.writer(
+                fstream, "[[maybe_unused]] const amrex::Real log10e = 1.0/log(10.0);"
+            )
 
             for orig_idx, _ in reaction_info.idxmap.items():
                 reaction = mechanism.reaction(orig_idx)
@@ -349,7 +367,7 @@ def ajac_symbolic(
             fstream,
             f"const amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
-        cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1 / refC;")
 
     cw.writer(fstream, f"amrex::Real g_RT[{species_info.n_species}];")
     cw.writer(fstream, f"amrex::Real h_RT[{n_species}];")
@@ -360,7 +378,7 @@ def ajac_symbolic(
         )
         cw.writer(
             fstream,
-            f"amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
+            f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
         )
         cw.writer(
             fstream,
