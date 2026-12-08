@@ -240,6 +240,61 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
+  # The GNUmake build (Testing/Exec/Make.PelePhysics and the Make.package
+  # files), which the CMake builds above do not read: built, not run (the
+  # CMake tests run the same code). One build per group of Make.package
+  # files, against one AMReX library: a source missing from a Make.package
+  # fails to link here.
+  GNUmake:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      PELE_PHYSICS_HOME: ${{github.workspace}}
+      MAKE_ARGS: COMP=gnu USE_CCACHE=TRUE USE_AMREX_LIB=TRUE
+    steps:
+      - name: Clone PelePhysics
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Set Up Ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ccache-${{github.workflow}}-${{github.job}}
+      - name: SUNDIALS and AMReX
+        working-directory: Testing/Exec/Soot
+        run: |
+          make TPL COMP=gnu
+          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
+          ./configure --dim=2 --comp=gnu --with-mpi=no --enable-particle=yes \
+            --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no \
+            --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./
+          make -j $(nproc) COMP=gnu USE_CCACHE=TRUE USE_SUNDIALS=TRUE \
+            SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
+          make install
+      - name: Build
+        working-directory: Testing/Exec
+        run: |
+          build() {
+            printf '\n-------- %s --------\n' "$*"
+            make -C "$1" -j $(nproc) ${MAKE_ARGS} "${@:2}"
+            make -C "$1" realclean
+          }
+          build UtilityUnitTest
+          build ReactEval
+          build TranEval
+          build TranEval USE_MANIFOLD=TRUE
+          build Soot
+          build Spray
+          build Radiation TEST=POneMultiAF USE_SUNDIALS=TRUE
+      - name: Ccache Report
+        if: always()
+        run: |
+          ccache -s
+          du -hs ${HOME}/.cache/ccache
+      - name: Save Ccache
+        uses: ./.github/actions/save-ccache
+
   # CodeQL over the tests' covering set (pele-covering-set), 2D and 3D EB:
   # the one analysis of PelePhysics' code, which PeleC and PeleLMeX leave out
   # of theirs. Report-only (not in CI-Status), so that a CodeQL or upload
@@ -334,7 +389,7 @@ jobs:
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, Lint-clang-tidy, Testing-Support, CEPTR, Tests-CMake]
+    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, Lint-clang-tidy, Testing-Support, CEPTR, Tests-CMake, GNUmake]
     if: always()
     runs-on: ubuntu-latest
     steps:
