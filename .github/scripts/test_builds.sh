@@ -85,7 +85,13 @@ case "${CONFIG}" in
     for TEST in POneMulti POneSingleEB POneMultiEB; do
       build Radiation TEST=${TEST} USE_SUNDIALS=TRUE
     done
-    build Jacobian
+    # Not for CodeQL (compile): Jacobian exercises the mechanism's code
+    # (dodecane_lu_qss), which is not analysed, and compiling it under CodeQL
+    # takes most of the job (~11 minutes, and its queries); its own main.cpp
+    # is checked by clang-tidy (commands)
+    if [[ "${MODE}" == commands ]]; then
+      build Jacobian
+    fi
     build PMFReader
     ;;
   *) usage ;;
