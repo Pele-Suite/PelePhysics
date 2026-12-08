@@ -10,7 +10,7 @@
   ci_summary.py coverage <summary.json> [--title T] [--root Source]
       Line and function coverage by directory under <root> (gcovr
       --json-summary, run with -r at the checkout), for a coverage build's
-      job (not in PelePhysics' CI yet).
+      job.
 
 A test's area is its label that is not a kind of test (unit, regression,
 verification, no-ci): the PelePhysics directory it checks (eos, transport,

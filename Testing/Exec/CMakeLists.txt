@@ -91,8 +91,8 @@ function(pele_ignition_test name exe case expected factor)
   pele_add_test(NAME ${name} COMMAND "bash ${CMAKE_CURRENT_SOURCE_DIR}/IgnitionDelay/exec_ignDelay.sh"
                 ARGS --check ${expected} ${factor} ${case} $<TARGET_FILE:${exe}>
                 RANKS 1 WORKING_DIRECTORY ${run} LABELS unit ${areas})
-  set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77
-                       ENVIRONMENT PYTHON=${Python3_EXECUTABLE})
+  set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+  set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT PYTHON=${Python3_EXECUTABLE})
 endfunction()
 
 # Adds executables to pele-covering-set (made at the end, with Radiation's).
