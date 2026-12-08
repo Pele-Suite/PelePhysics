@@ -380,7 +380,9 @@ jobs:
   # the one analysis of PelePhysics' code, which PeleC and PeleLMeX leave out
   # of theirs. Report-only (not in CI-Status), so that a CodeQL or upload
   # outage does not block a PR. 2D's set, about three times 3D EB's, is
-  # split in two jobs (pele-covering-set-1 and -2), each its own category.
+  # split in two jobs (pele-covering-set-1 and -2), whose results
+  # Lint-codeql-2D merges into one upload: one category (config:2d), so an
+  # alert keeps its triage whichever part finds it.
   Lint-codeql:
     name: Lint-codeql (${{matrix.label}})
     needs: Detect-Changes
@@ -396,14 +398,20 @@ jobs:
       matrix:
         include:
           - config: 2d-1
+            category: 2d
+            artifact: codeql-2d-1
             label: '2D, covering set 1/2'
             cmake_args: ''
             target: pele-covering-set-1
           - config: 2d-2
+            category: 2d
+            artifact: codeql-2d-2
             label: '2D, covering set 2/2'
             cmake_args: ''
             target: pele-covering-set-2
           - config: 3d-eb
+            category: 3d-eb
+            artifact: ''
             label: '3D EB, covering set'
             cmake_args: '-DPELE_DIM=3 -DPELE_ENABLE_EB=ON'
             target: pele-covering-set
@@ -432,11 +440,39 @@ jobs:
         with:
           # No ccache: CodeQL sees only the compiles that run
           build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) --target ${{matrix.target}}
-          category: /language:cpp/config:${{matrix.config}}
+          category: /language:cpp/config:${{matrix.category}}
+          artifact: ${{matrix.artifact}}
           exclude: |
             -**/Mechanisms/**
       - name: Save Ccache
         uses: ./.github/actions/save-ccache
+
+  # The two parts of 2D's CodeQL analysis, as one run: only when both
+  # succeeded, as an upload of one part would close the other's alerts.
+  Lint-codeql-2D:
+    needs: Lint-codeql
+    if: needs['Lint-codeql'].result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Clone PelePhysics
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+      - name: Download the parts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: codeql-2d-*
+          path: parts
+      - name: Merge
+        run: python3 .github/scripts/merge_sarif.py cpp.sarif parts/*/cpp.sarif
+      - name: Upload CodeQL sarif
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: cpp.sarif
 
   # clang-tidy over the tests' CMake builds, 2D and 3D EB, for the code
   # PeleC's and PeleLMeX's builds (downstream.yml) do not reach: configured
