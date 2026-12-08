@@ -15,8 +15,12 @@ its checks, and everything else is here.
 
   See the comments at the top of the file.
 - `pele_checks.py`: the checks, standard-library Python, also usable by hand.
-- `test_pele_checks.py`: tests of the checks on synthetic outputs
-  (`python3 -m pytest Support/testing`), run by PelePhysics' CI.
+- `ci_summary.py`: GitHub Actions job summaries, by area: ctest's results
+  (`ctest --output-junit`), what a build compiled, and gcovr's coverage. A
+  test's area is its label that is not a kind (`unit`, `regression`,
+  `verification`, `no-ci`).
+- `test_pele_checks.py`, `test_ci_summary.py`: tests of both on synthetic
+  outputs (`python3 -m pytest Support/testing`), run by PelePhysics' CI.
 
 ## Running an executable: `pele_add_test`
 

@@ -79,6 +79,7 @@ jobs:
         run: pipx run pytest -q Support/testing
 
   CEPTR:
+    name: CEPTR (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-latest
@@ -122,7 +123,11 @@ jobs:
   # build everything and run it, with strict warnings counted; the GPU
   # backends only compile, as there is no device to run on, and only the
   # covering set (pele-covering-set: every source and option value once).
+  # Each leg's job summary has its results by area (the tests' labels:
+  # Source's directories), or what it compiled; the coverage leg adds the
+  # line coverage of Source by directory.
   Tests-CMake:
+    name: Tests-CMake (${{matrix.label}})
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-24.04
@@ -131,25 +136,40 @@ jobs:
       # others before they report and save their caches.
       fail-fast: false
       matrix:
-        comp: [gnu, llvm, gnu-3d-eb, cuda, hip, sycl]
+        comp: [gnu, llvm, gnu-3d-eb, coverage, cuda, hip, sycl]
         include:
           - comp: gnu
+            label: 'gcc, 2D: build and run'
             host: true
             cmake_args: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'
           - comp: llvm
+            label: 'clang, 2D: build and run'
             host: true
             cmake_args: '-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++'
           # The 3D and EB code: UtilityUnitTest, PMFReader, the 3D and EB
           # radiation tests, and Spray (built only)
           - comp: gnu-3d-eb
+            label: 'gcc, 3D EB: build and run'
             host: true
             cmake_args: >-
               -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3
               -DPELE_ENABLE_EB=ON
+          # gcc's line coverage of Source while the 2D tests run (gcovr), at
+          # -O0 so that lines map to code
+          - comp: coverage
+            label: 'gcc, 2D: coverage'
+            host: true
+            cmake_args: >-
+              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+              -DCMAKE_C_FLAGS_RELEASE='-O0 -DNDEBUG' -DCMAKE_CXX_FLAGS_RELEASE='-O0 -DNDEBUG'
+              -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage
+              -DCMAKE_EXE_LINKER_FLAGS=--coverage
           - comp: cuda
+            label: 'CUDA: compile the covering set'
             cmake_args: '-DPELE_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=80'
             dependency_cmds: '.github/workflows/dependencies/dependencies_cuda.sh'
           - comp: hip
+            label: 'HIP: compile the covering set'
             # ROCm's clang (dependencies_hip.sh puts it first on PATH)
             cmake_args: >-
               -DPELE_ENABLE_HIP=ON -DCMAKE_C_COMPILER=$(which clang)
@@ -158,6 +178,7 @@ jobs:
               -DGPU_TARGETS=gfx90a -DAMReX_GPU_RDC=OFF
             dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
           - comp: sycl
+            label: 'SYCL: compile the covering set'
             # One device image per link, not one per kernel (AMReX's
             # default): each link compiles the device code, uncached.
             cmake_args: >-
@@ -179,14 +200,15 @@ jobs:
       CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
       BUILD_LOG: ${{github.workspace}}/build-output.txt
     steps:
-      # Python with numpy for IgnitionDelay's scripts, on the host builds
+      # Python with numpy for IgnitionDelay's scripts, on the host builds, and
+      # gcovr for the coverage
       - uses: actions/setup-python@v7
         if: env.HOST_BUILD == 'true'
         with:
           python-version: '3.11'
       - name: Python Dependencies
         if: env.HOST_BUILD == 'true'
-        run: pip install numpy
+        run: pip install numpy ${{matrix.comp == 'coverage' && 'gcovr' || ''}}
       - name: Clone PelePhysics
         uses: actions/checkout@v7
         with:
@@ -228,7 +250,41 @@ jobs:
             | tee "${BUILD_LOG}"
       - name: Test
         if: env.HOST_BUILD == 'true'
-        run: ctest --test-dir build --output-on-failure --parallel $(nproc)
+        run: |
+          ctest --test-dir build --output-on-failure --parallel $(nproc) \
+            --output-junit ${{github.workspace}}/ctest-results.xml
+      # The results by area in the job summary, and an annotation per failed
+      # test
+      - name: Test Summary
+        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
+        run: |
+          python3 Support/testing/ci_summary.py tests ctest-results.xml \
+            --title 'Tests-CMake (${{matrix.label}})'
+      - name: Build Summary
+        if: ${{ !cancelled() && env.HOST_BUILD != 'true' }}
+        run: |
+          python3 Support/testing/ci_summary.py built build/pele-covering-set.txt \
+            --title 'Tests-CMake (${{matrix.label}})'
+      # Of Source only, the code the tests are for; the report by file is
+      # the artifact coverage-report
+      - name: Coverage
+        if: ${{ !cancelled() && matrix.comp == 'coverage' }}
+        run: |
+          # Not CMake's compiler checks, also built with --coverage; a header's
+          # function is on other lines in other configurations' builds
+          mkdir -p coverage
+          gcovr -r . --object-directory build --filter 'Source/' -j $(nproc) \
+            --gcov-exclude-directories '.*/CMakeFiles/[0-9.]+/.*' \
+            --merge-mode-functions=separate \
+            --json-summary coverage.json --html-details coverage/index.html --txt-summary
+          python3 Support/testing/ci_summary.py coverage coverage.json \
+            --title 'Coverage of Source (gcc, 2D)'
+      - name: Upload the Coverage Report
+        if: ${{ !cancelled() && matrix.comp == 'coverage' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage
       - name: Ccache Report
         if: always()
         run: |
@@ -246,6 +302,7 @@ jobs:
   # files, against one AMReX library: a source missing from a Make.package
   # fails to link here.
   GNUmake:
+    name: 'GNUmake (gcc, 2D: build only)'
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-24.04
@@ -276,10 +333,19 @@ jobs:
         working-directory: Testing/Exec
         run: |
           build() {
-            printf '\n-------- %s --------\n' "$*"
-            make -C "$1" -j $(nproc) ${MAKE_ARGS} "${@:2}"
+            echo "::group::$*"
+            if ! make -C "$1" -j $(nproc) ${MAKE_ARGS} "${@:2}"; then
+              echo "::endgroup::"
+              echo "| $* | :x: failed |" >> "${GITHUB_STEP_SUMMARY}"
+              echo "::error title=GNUmake build failed::$*"
+              exit 1
+            fi
             make -C "$1" realclean
+            echo "::endgroup::"
+            echo "| $* | built |" >> "${GITHUB_STEP_SUMMARY}"
           }
+          printf '### GNUmake (gcc, 2D: build only)\n\n| Build | |\n| --- | --- |\n' \
+            >> "${GITHUB_STEP_SUMMARY}"
           build UtilityUnitTest
           build ReactEval
           build TranEval
@@ -300,6 +366,7 @@ jobs:
   # of theirs. Report-only (not in CI-Status), so that a CodeQL or upload
   # outage does not block a PR.
   Lint-codeql:
+    name: Lint-codeql (${{matrix.label}})
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-24.04
@@ -313,8 +380,10 @@ jobs:
       matrix:
         include:
           - config: 2d
+            label: '2D, covering set'
             cmake_args: ''
           - config: 3d-eb
+            label: '3D EB, covering set'
             cmake_args: '-DPELE_DIM=3 -DPELE_ENABLE_EB=ON'
     steps:
       - name: Clone PelePhysics
@@ -351,6 +420,7 @@ jobs:
   # PeleC's and PeleLMeX's builds (downstream.yml) do not reach: configured
   # only (Support/clang-tidy/build.cmake), nothing is built.
   Lint-clang-tidy:
+    name: Lint-clang-tidy (${{matrix.label}})
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-24.04
@@ -363,8 +433,10 @@ jobs:
       matrix:
         include:
           - config: 2d
+            label: '2D'
             cmake_args: ''
           - config: 3d-eb
+            label: '3D EB'
             cmake_args: '-DPELE_DIM=3 -DPELE_ENABLE_EB=ON'
     steps:
       - name: Clone PelePhysics

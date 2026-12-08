@@ -19,13 +19,38 @@
 _pele_link(${CMAKE_CURRENT_SOURCE_DIR}/../../Support ${CMAKE_CURRENT_BINARY_DIR}/Support)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
+# The areas of PelePhysics an executable of the test directory <dir> checks,
+# in <out>: Source's directories (and manifold, for the Manifold models), the
+# labels of its tests, by which CI's summary groups them (ctest -L <area>
+# runs one).
+function(_pele_test_areas out exe dir)
+  set(areas_UtilityUnitTest utility)
+  set(areas_PMFReader utility)
+  set(areas_TranEval transport)
+  set(areas_EosEval eos)
+  set(areas_ReactEval reactions)
+  set(areas_IgnitionDelay reactions)
+  set(areas_Soot soot)
+  set(areas_Spray spray)
+  if(NOT DEFINED areas_${dir})
+    message(FATAL_ERROR "_pele_test_areas: no areas for the test directory ${dir}")
+  endif()
+  set(areas ${areas_${dir}})
+  if(exe MATCHES "Manifold")
+    list(APPEND areas manifold)
+  endif()
+  set(${out} ${areas} PARENT_SCOPE)
+endfunction()
+
 # The executable <exe> of the test directory <dir>: the sources its
 # Make.package lists, and any more given, against the library <lib>.
 function(pele_test_exe exe dir lib)
   _pele_make_package(srcs ${CMAKE_CURRENT_SOURCE_DIR}/${dir})
   add_executable(${exe} ${srcs} ${ARGN})
+  _pele_test_areas(areas ${exe} ${dir})
   set_target_properties(${exe} PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${dir} PELE_TEST_DIR ${dir})
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${dir} PELE_TEST_DIR ${dir}
+    PELE_TEST_AREAS "${areas}")
   # The test's headers, and TestCheck.H
   target_include_directories(${exe} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${dir}
                                             ${CMAKE_CURRENT_SOURCE_DIR})
@@ -50,9 +75,10 @@ endfunction()
 function(pele_test_run name exe input)
   _pele_run_dir(run ${exe} ${name})
   get_target_property(dir ${exe} PELE_TEST_DIR)
+  get_target_property(areas ${exe} PELE_TEST_AREAS)
   pele_add_test(NAME ${name} COMMAND $<TARGET_FILE:${exe}>
                 INPUT ${CMAKE_CURRENT_SOURCE_DIR}/${dir}/${input} ARGS ${ARGN}
-                WORKING_DIRECTORY ${run} LABELS unit)
+                WORKING_DIRECTORY ${run} LABELS unit ${areas})
 endfunction()
 
 # The IgnitionDelay test <name>: exec_ignDelay.sh with <exe> on
@@ -61,9 +87,10 @@ endfunction()
 # runs the executable. Skipped without numpy (the script's exit code 77).
 function(pele_ignition_test name exe case expected factor)
   _pele_run_dir(run ${exe} ${name})
+  get_target_property(areas ${exe} PELE_TEST_AREAS)
   pele_add_test(NAME ${name} COMMAND "bash ${CMAKE_CURRENT_SOURCE_DIR}/IgnitionDelay/exec_ignDelay.sh"
                 ARGS --check ${expected} ${factor} ${case} $<TARGET_FILE:${exe}>
-                RANKS 1 WORKING_DIRECTORY ${run} LABELS unit)
+                RANKS 1 WORKING_DIRECTORY ${run} LABELS unit ${areas})
   set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77
                        ENVIRONMENT PYTHON=${Python3_EXECUTABLE})
 endfunction()
@@ -210,12 +237,13 @@ if(PELE_DIM EQUAL 2 AND AMReX_GPU_BACKEND STREQUAL "NONE")
   set(mech ${CMAKE_CURRENT_SOURCE_DIR}/../../Mechanisms/dodecane_lu_qss)
   add_executable(Jacobian Jacobian/main.cpp ${mech}/mechanism.cpp)
   set_target_properties(Jacobian PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Jacobian PELE_TEST_DIR Jacobian)
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Jacobian PELE_TEST_DIR Jacobian
+    PELE_TEST_AREAS ceptr)
   target_include_directories(Jacobian SYSTEM PRIVATE ${mech})
   target_link_libraries(Jacobian PRIVATE AMReX::amrex)
   _pele_run_dir(run Jacobian Jacobian)
   pele_add_test(NAME Jacobian COMMAND $<TARGET_FILE:Jacobian> WORKING_DIRECTORY ${run}
-                LABELS unit)
+                LABELS unit ceptr)
 endif()
 
 # Spray: the test's own SprayParticlesInitInsert.cpp, which Spray's
@@ -236,3 +264,12 @@ add_subdirectory(Radiation)
 get_property(covering GLOBAL PROPERTY PELE_COVERING_SET)
 add_custom_target(pele-covering-set)
 add_dependencies(pele-covering-set ${covering})
+# Its executables and their areas, one "<exe> <area>..." per line, for CI's
+# summary of the GPU builds (Support/testing/ci_summary.py built)
+set(lines "")
+foreach(exe IN LISTS covering)
+  get_target_property(areas ${exe} PELE_TEST_AREAS)
+  list(JOIN areas " " areas)
+  string(APPEND lines "${exe} ${areas}\n")
+endforeach()
+file(WRITE ${PROJECT_BINARY_DIR}/pele-covering-set.txt "${lines}")

@@ -7,6 +7,8 @@ file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/kpDB" DESTINATION "${CMAKE_CURRENT_BINARY
 function(add_test_rad TEST_NAME)
   add_executable(${TEST_NAME}.exe tst${TEST_NAME}.cpp)
   target_link_libraries(${TEST_NAME}.exe PRIVATE AMReX::amrex)
+  # The area its tests are labelled with (PelePhysics' CI summary groups by it)
+  set_target_properties(${TEST_NAME}.exe PROPERTIES PELE_TEST_AREAS radiation)
   target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../Source/Radiation)
   target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
   if(PELE_ENABLE_CUDA)
@@ -18,10 +20,10 @@ function(add_test_rad TEST_NAME)
 
   set(inputs ${CMAKE_CURRENT_SOURCE_DIR}/inputs/inputs.tst${TEST_NAME})
   pele_add_test(NAME ${TEST_NAME} COMMAND $<TARGET_FILE:${TEST_NAME}.exe>
-                INPUT ${inputs} RANKS 2 LABELS regression)
+                INPUT ${inputs} RANKS 2 LABELS regression radiation)
   if(EXISTS ${inputs}LevbyLev)
     pele_add_test(NAME ${TEST_NAME}_LevbyLev COMMAND $<TARGET_FILE:${TEST_NAME}.exe>
-                  INPUT ${inputs}LevbyLev RANKS 2 LABELS regression)
+                  INPUT ${inputs}LevbyLev RANKS 2 LABELS regression radiation)
   endif()
 endfunction()
 
