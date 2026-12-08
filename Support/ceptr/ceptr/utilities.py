@@ -804,3 +804,42 @@ def plog_sum_smp(rates, plog_pressure, ctuc, aeuc, syms):
             k_sum += pef * sme.exp(beta * syms.logT_smp - ae_r * syms.invT_smp)
         k_smp *= k_sum if weight == 1.0 else k_sum**weight
     return k_smp
+
+
+def forward_rate_code(pef, beta, ae, plog=None, syms=None, beta_parens=True):
+    """Return k_f and dln(k_f)/dT as C++, and k_f as symengine if syms is given.
+
+    pef, beta and ae are the Arrhenius parameters, pef and ae as pint
+    quantities. For a PLOG rate they come from evaluate_plog, and plog is
+    (rates, pressure, ctuc, aeuc): if a pressure used has several expressions,
+    their sum (see plog_sum_code) replaces the Arrhenius expression.
+    beta_parens writes beta in parentheses in k_f.
+    """
+    if plog is not None:
+        code = plog_sum_code(*plog)
+        if code is not None:
+            k_smp = None if syms is None else plog_sum_smp(*plog, syms)
+            return code[0], code[1], k_smp
+    pef = pef.m
+    ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
+    beta_s = f"({beta:.15g})" if beta_parens else f"{beta:.15g}"
+    k_f = f"{pef:.15g}"
+    k_smp = pef
+    if beta == 0 and ae_r == 0:
+        dlnkfdt = "0.0"
+    elif ae_r == 0:
+        k_f += f" * exp({beta_s} * logT)"
+        dlnkfdt = f"{beta:.15g} * invT"
+        if syms is not None:
+            k_smp *= sme.exp(beta * syms.logT_smp)
+    elif beta == 0:
+        k_f += f" * exp(-({ae_r:.15g}) * invT)"
+        dlnkfdt = f"({ae_r:.15g}) * invT2"
+        if syms is not None:
+            k_smp *= sme.exp(-ae_r * syms.invT_smp)
+    else:
+        k_f += f" * exp({beta_s} * logT - ({ae_r:.15g}) * invT)"
+        dlnkfdt = f"{beta:.15g} * invT + ({ae_r:.15g}) * invT2"
+        if syms is not None:
+            k_smp *= sme.exp(beta * syms.logT_smp - ae_r * syms.invT_smp)
+    return k_f, dlnkfdt, (k_smp if syms is not None else None)
