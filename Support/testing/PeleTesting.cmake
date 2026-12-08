@@ -52,7 +52,17 @@
 # (4, or 2 with a GPU) unless the test says otherwise. In a checked build
 # (Support/testing/checked.cmake, PELE_SANITIZERS) the sanitizers' run-time
 # options are set: no leak check yet (AMReX, SUNDIALS and MPI keep memory to
-# the end), and each UndefinedBehaviorSanitizer report with its stack.
+# the end), and each UndefinedBehaviorSanitizer report with its stack; those
+# in ASAN_OPTIONS and UBSAN_OPTIONS when ctest runs come after, and win. A
+# WILL_FAIL test passes on any failure, a sanitizer's report included.
+
+# PELE_SANITIZERS without the sanitizers in the flags: checked.cmake given to
+# a build directory whose cache already had the flags
+if(PELE_SANITIZERS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+  message(FATAL_ERROR "PELE_SANITIZERS is on, but CMAKE_CXX_FLAGS has no "
+    "-fsanitize: configure with Support/testing/checked.cmake in a new build "
+    "directory, or with cmake --fresh")
+endif()
 
 # The ranks a test runs on, and the MPI launch for them ("" without MPI).
 function(_pele_ranks out_np out_mpi ranks)
@@ -99,8 +109,9 @@ function(_pele_register name cmd dir np labels logs timeout cost no_ci will_fail
     set_tests_properties(${name} PROPERTIES WILL_FAIL TRUE)
   endif()
   if(PELE_SANITIZERS)
-    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT
-                 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1)
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                 ASAN_OPTIONS=string_prepend:detect_leaks=0:
+                 UBSAN_OPTIONS=string_prepend:print_stacktrace=1:)
   endif()
 endfunction()
 

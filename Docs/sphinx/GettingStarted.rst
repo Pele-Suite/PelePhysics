@@ -129,9 +129,11 @@ Support/testing/coverage.cmake -B build`` (gcc's coverage, read with gcovr)
 and ``cmake -C Support/testing/checked.cmake -B build`` (AddressSanitizer,
 UndefinedBehaviorSanitizer, and AMReX's assertions, ``Array4`` bounds checks
 and signalling-NaN initialisation), in which ctest runs the tests as usual.
-PelePhysics' CI also builds some of the tests (``ReactEval``, ``TranEval``,
-``Soot``, ``Spray``, one ``Radiation`` test and ``UtilityUnitTest``) with their
-``GNUmakefile`` (built, not run), to check ``Make.PelePhysics`` and the
-``Make.package`` files it includes.
+An initial cache only sets what the cache does not have yet: give it a new
+build directory, or add ``--fresh``. PelePhysics' CI also builds some of
+the tests (``ReactEval``, ``TranEval``, ``Soot``, ``Spray``, one
+``Radiation`` test and ``UtilityUnitTest``) with their ``GNUmakefile``
+(built, not run), to check ``Make.PelePhysics`` and the ``Make.package``
+files it includes.
 ``Support/cmake/PelePhysicsLib.cmake`` builds the PelePhysics library for
 each combination of models, from the same sources as the ``GNUmakefile``.

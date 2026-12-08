@@ -215,7 +215,7 @@ jobs:
           python-version: '3.11'
       - name: Python Dependencies
         if: env.HOST_BUILD == 'true'
-        run: pip install numpy ${{matrix.comp == 'coverage' && 'gcovr' || ''}}
+        run: pip install numpy ${{matrix.comp == 'coverage' && 'gcovr==8.9' || ''}}
       - name: Clone PelePhysics
         uses: actions/checkout@v7
         with:
@@ -278,6 +278,8 @@ jobs:
       # the artifact coverage-report
       - name: Coverage
         if: ${{ !cancelled() && matrix.comp == 'coverage' }}
+        # report-only: a gcovr problem does not fail CI
+        continue-on-error: true
         run: |
           # Not CMake's compiler checks, also built with --coverage; a header's
           # function is on other lines in other configurations' builds
@@ -290,6 +292,8 @@ jobs:
             --title 'Coverage of Source (gcc, 2D)'
       - name: Upload the Coverage Report
         if: ${{ !cancelled() && matrix.comp == 'coverage' }}
+        # report-only: a gcovr problem does not fail CI
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report

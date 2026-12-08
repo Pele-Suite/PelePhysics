@@ -19,9 +19,10 @@ its checks, and everything else is here.
   a checked build (sanitizers and AMReX's checks; `pele_add_test` and
   `pele_add_case` set the sanitizers' run-time options) and a coverage build
   (gcc, read with gcovr): the builds PelePhysics' CI runs its tests in.
+  Give them a new build directory (or `--fresh`): an initial cache does not
+  change what a cache already has.
 - `ci_summary.py`: GitHub Actions job summaries, by area: ctest's results
-  (`ctest --output-junit`), what a build compiled, and gcovr's coverage
-  (not in PelePhysics' CI yet). A
+  (`ctest --output-junit`), what a build compiled, and gcovr's coverage. A
   test's area is its label that is not a kind (`unit`, `regression`,
   `verification`, `no-ci`).
 - `test_pele_checks.py`, `test_ci_summary.py`: tests of both on synthetic
