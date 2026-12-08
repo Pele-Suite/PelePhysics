@@ -149,13 +149,16 @@ endfunction()
 #                         conserved, the default QUANTITIES (e.g. density
 #                         rho_E for PeleC, density for PeleLMeX)
 #   BOUNDS_FIELDS         the fields the bounds check takes the extrema of
-#                         (e.g. density Temp Y(*); "(*)" is every species)
+#                         (e.g. density Temp "Y(*)"; "(*)" is every species,
+#                         quoted, or CMake splits it at the parentheses)
 #   OPEN_BUDGET_OPTIONS   open domains: options that write the budgets with
 #                         boundary fluxes every step (PeleLMeX's temporals);
 #                         none: the code cannot check an open domain
 #   NCELL_KEY             the run-time key for the cells per direction
 #   RANKS_IGNORE          variables the ranks check does not compare, as they
-#                         depend on the box layout (e.g. a pressure's constant)
+#                         depend on the box layout (e.g. a pressure's constant,
+#                         or reaction rates set by the integrator's tolerance:
+#                         "I_R(*)", quoted)
 #   ORDER_SOURCE          summary (default: norms of error fields, ORDER_VARS,
 #                         in <n>/pele_summary.csv) or fcompare (first against
 #                         last plot file, for a problem that returns to its
@@ -171,6 +174,12 @@ function(pele_testing_setup)
   if(NOT PTS_DIAG_PREFIX)
     message(FATAL_ERROR "pele_testing_setup: DIAG_PREFIX is required (pelec, peleLM)")
   endif()
+  foreach(f IN LISTS PTS_BOUNDS_FIELDS PTS_CONSERVED PTS_RANKS_IGNORE)
+    if(f MATCHES "^[()]$")
+      message(FATAL_ERROR "pele_testing_setup: quote a field with parentheses (\"Y(*)\"): "
+                          "CMake splits it into separate arguments")
+    endif()
+  endforeach()
   if(NOT PTS_CONSERVED)
     set(PTS_CONSERVED density)
   endif()
@@ -330,6 +339,12 @@ function(pele_add_case)
       message(FATAL_ERROR "pele_add_case(${C_NAME}): unknown check ${check}")
     endif()
   endforeach()
+  list(LENGTH C_CHECKS nchecks)
+  if("order" IN_LIST C_CHECKS AND nchecks GREATER 1)
+    # The order runs replace the regression run the other checks read.
+    message(FATAL_ERROR "pele_add_case(${C_NAME}): order is a case of its own: register the "
+                        "other checks as another case on the same input")
+  endif()
   set(src ${CMAKE_SOURCE_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR})
   set(dir ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${C_NAME})
   set(exe ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${PROJECT_NAME}-${C_EXE_DIR})
@@ -416,6 +431,12 @@ function(pele_add_case)
 
   file(GLOB case_files "${src}/*.dat" "${src}/*.py" "${src}/*.stl" "${src}/*.values")
   file(COPY ${src}/${C_INPUT} ${case_files} DESTINATION ${dir})
+  # Every file a run may read, relative to the case's directory.
+  set(run_files ${C_INPUT} ${C_EXTRA_FILES})
+  foreach(f IN LISTS case_files)
+    get_filename_component(f ${f} NAME)
+    list(APPEND run_files ${f})
+  endforeach()
   foreach(f IN LISTS C_EXTRA_FILES)
     if(NOT EXISTS ${src}/${f})
       message(FATAL_ERROR "pele_add_case(${C_NAME}): EXTRA_FILES entry ${src}/${f} not found")
@@ -526,14 +547,15 @@ function(pele_add_case)
         _pele_subst(oplot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX one INT ${N})
         set(ignore "")
         if(PELE_TESTING_RANKS_IGNORE)
-          string(REPLACE ";" " " ignore " --ignore ${PELE_TESTING_RANKS_IGNORE}")
+          # Quoted for the shell: "I_R(*)" has parentheses.
+          string(REPLACE ";" "' '" ignore " --ignore '${PELE_TESTING_RANKS_IGNORE}'")
         endif()
         _pele_summary(osum pele_summary_one "${existing}" "${integrals}" "${extrema}" "${norms}")
         string(APPEND cmd
           " && ${PELE_TESTING_MPI1} ${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${oplot} ${case_opts} ${osum} 2>&1 | tee ${C_NAME}.ranks.log"
           " && ${checks_py} compare plt${N5} one${N5} --fcompare ${fcompare} --rtol ${C_RANKS_TOL}${ignore}")
         if(summary)
-          string(APPEND cmd " && ${checks_py} compare-summary pele_summary.csv pele_summary_one.csv --rtol ${C_RANKS_TOL}")
+          string(APPEND cmd " && ${checks_py} compare-summary pele_summary.csv pele_summary_one.csv --rtol ${C_RANKS_TOL}${ignore}")
         endif()
         list(APPEND logs ${dir}/${C_NAME}.ranks.log)
       endif()
@@ -561,14 +583,23 @@ function(pele_add_case)
       foreach(d RANGE 2 ${PELE_DIM})
         string(APPEND cells " ${n}")
       endforeach()
+      # Each run in <n>/, with links to the case's files: relative paths in
+      # the input (data files, an EB surface) work as in the case's directory.
       file(MAKE_DIRECTORY ${dir}/${n})
+      foreach(f IN LISTS run_files)
+        get_filename_component(d ${dir}/${n}/${f} DIRECTORY)
+        file(MAKE_DIRECTORY ${d})
+        file(REMOVE_RECURSE ${dir}/${n}/${f})
+        file(CREATE_LINK ${dir}/${f} ${dir}/${n}/${f} SYMBOLIC COPY_ON_ERROR)
+      endforeach()
       # fcompare: the run's last plot file (written at the end of the run).
       if(PELE_TESTING_ORDER_SOURCE STREQUAL "fcompare")
         _pele_subst(rplot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX ../plt_${n}_ INT 100000000)
       else()
         _pele_subst(rplot "${PELE_TESTING_NO_PLOT_OPTIONS}")
       endif()
-      string(APPEND cmd " && (cd ${n} && rm -f pele_summary.csv && ${PELE_TESTING_MPI} ${exe} ${MPIEXEC_POSTFLAGS} ../${C_INPUT} "
+      # A rerun's outputs would be kept as *.old.*: remove them first.
+      string(APPEND cmd " && (cd ${n} && rm -rf pele_summary.csv temporals plt* chk* ../plt_${n}_* && ${PELE_TESTING_MPI} ${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} "
                         "${opts} ${PELE_TESTING_NCELL_KEY}='${cells}' ${rplot} ${order_opts} ${case_opts} ${summary} "
                         "> ${C_NAME}-${n}.log 2>&1)")
       list(APPEND logs ${dir}/${n}/${C_NAME}-${n}.log)
@@ -594,7 +625,8 @@ function(pele_add_case)
       string(REPLACE ";" " " r "${C_RESOLUTIONS}")
       string(APPEND cmd " && ${checks_py} order --fcompare ${fcompare} --plotfiles plt_{n}_ --resolutions ${r}${oopts}")
     else()
-      string(APPEND cmd " && ${checks_py} order --summary-root .${oopts}")
+      string(REPLACE ";" " " r "${C_RESOLUTIONS}")
+      string(APPEND cmd " && ${checks_py} order --summary-root . --resolutions ${r}${oopts}")
     endif()
     set(labels verification ${C_LABELS})
   endif()

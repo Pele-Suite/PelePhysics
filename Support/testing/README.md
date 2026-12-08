@@ -45,11 +45,11 @@ doesn't set it up itself.
 | Check | Reads |
 |---|---|
 | `conservation`, closed domain | `int_<field>` of `QUANTITIES` (default: the code's `CONSERVED`), constant to `RTOL` (1e-13) |
-| `conservation`, open domain | PeleLMeX's temporals: budgets with boundary fluxes, which `DiagSummary` doesn't compute |
+| `conservation`, open domain | PeleLMeX's temporals: budgets with boundary fluxes, which `DiagSummary` doesn't compute, closed to `RTOL` (1e-12) of the largest term |
 | `bounds` | `min_`/`max_` of the code's `BOUNDS_FIELDS` at every step: finite, temperature and density positive, `Y(*)` in [0, 1] |
 | `value` | the columns listed in the case's `VALUES` file (`<NAME>.values`), at the last step or every step |
-| `order` | `L2_<field>` (or `ORDER_NORM`) of the error fields `ORDER_VARS`, one run per resolution; or fcompare between first and last plot files, for a problem that returns to its initial state |
-| `restart`, `ranks` | plot files (fcompare), and the two runs' summaries (`compare-summary`) |
+| `order` | `L2_<field>` (or `ORDER_NORM`) of the error fields `ORDER_VARS`, one run per resolution (a case of its own: no other checks); or fcompare between first and last plot files, for a problem that returns to its initial state |
+| `restart`, `ranks` | plot files (fcompare), and the two runs' summaries (`compare-summary`): `restart` exactly, `ranks` to `RANKS_TOL` (1e-10; a reacting case needs about 1e-8, as the chemistry integrator's tolerance moves trace species between box layouts) |
 
 A values file has one summary column per line:
 
@@ -67,13 +67,16 @@ pele_testing_setup(
   MAX_STEP_KEY amr.max_step
   DIAG_PREFIX peleLM
   CONSERVED density
-  BOUNDS_FIELDS density temp Y(*)
+  BOUNDS_FIELDS density temp "Y(*)"  # quoted: CMake splits it at the parentheses
   OPEN_BUDGET_OPTIONS peleLM.do_temporals=1 peleLM.temporal_int=1 peleLM.do_mass_balance=1
+                      peleLM.do_energy_balance=1 peleLM.do_species_balance=1
   PLOT_OPTIONS amr.plot_file=@PREFIX@ amr.plot_int=@INT@
   NO_PLOT_OPTIONS amr.plot_int=-1
   CHECKPOINT_OPTIONS amr.check_file=chk amr.check_int=@STEP@
   RESTART_OPTIONS amr.restart=@CHECKPOINT@ amr.check_int=-1
-  RANKS_IGNORE avg_pressure
+  # Diagnostics that the solvers' tolerances, not the state, set: they
+  # differ between box layouts by more than RANKS_TOL (gradpz too in 3D).
+  RANKS_IGNORE avg_pressure gradpx gradpy "I_R(*)" HeatRelease
   ORDER_SOURCE fcompare)
 pele_add_case(NAME covo-2d EXE_DIR PeriodicCases
               CHECKS conservation bounds restart ranks RESTART_STEP 5)
@@ -82,7 +85,7 @@ pele_add_case(NAME flamesheet-drm19-2d EXE_DIR FlameSheet
 ```
 
 PeleC's adapter differs in `DIAG_PREFIX pelec`, `CONSERVED density rho_E`,
-`BOUNDS_FIELDS density Temp Y(*)`, no `OPEN_BUDGET_OPTIONS` and the default
+`BOUNDS_FIELDS density Temp "Y(*)"`, no `OPEN_BUDGET_OPTIONS` and the default
 `ORDER_SOURCE summary`, with its MMS error fields:
 
 ```cmake

@@ -155,6 +155,10 @@ def conservation_open(opts):
             path = os.path.join(opts.temporals, "tempSpecies")
             cols = read_csv_log(path)
             names = [k[len("rhoYnew_"):] for k in cols if k.startswith("rhoYnew_")]
+            if not names:
+                raise CheckError(f"{path}: no rhoYnew_<species> columns")
+            if len(cols["time"]) < 2:
+                raise CheckError(f"{path}: fewer than two steps")
             for n in names:
                 ok &= check_balance(n, cols["time"], cols["rhoYnew_" + n], cols["drhoYdt_" + n],
                                     cols["netFlux_" + n], cols["balance_" + n], opts.rtol,
@@ -173,6 +177,8 @@ def conservation_open(opts):
 
 
 def cmd_conservation(opts):
+    if opts.rtol is None:
+        opts.rtol = 1e-13 if opts.domain == "closed" else 1e-12
     if opts.domain == "closed":
         if not opts.summary:
             raise CheckError("a closed domain is checked from a summary (--summary)")
@@ -285,12 +291,16 @@ def cmd_value(opts):
 
 
 # --------------------------------------------------------------------- order
-def errors_from_summaries(root, fields, norm, filename=SUMMARY_FILE):
+def errors_from_summaries(root, fields, norm, resolutions=None, filename=SUMMARY_FILE):
     """One run per resolution, <root>/<n>/<filename>, n the cells per
     direction: the <norm>_<field> columns at the last step, e.g. the L2 norm
-    of PeleC's MMS error fields (rhommserror, ...)."""
-    dirs = sorted((int(d), os.path.join(root, d)) for d in os.listdir(root)
-                  if re.fullmatch(r"[0-9]+", d) and os.path.isdir(os.path.join(root, d)))
+    of PeleC's MMS error fields (rhommserror, ...). Only the resolutions
+    given, if any: a directory left by an earlier run is not read."""
+    if resolutions:
+        dirs = sorted((n, os.path.join(root, str(n))) for n in resolutions)
+    else:
+        dirs = sorted((int(d), os.path.join(root, d)) for d in os.listdir(root)
+                      if re.fullmatch(r"[0-9]+", d) and os.path.isdir(os.path.join(root, d)))
     if len(dirs) < 2:
         raise CheckError(f"{root}: fewer than two resolution directories")
     errors = {}
@@ -309,8 +319,14 @@ def fcompare_table(fcompare, a, b, *args):
     if "ERROR" in text:
         raise CheckError(f"{fcompare} {a} {b}: " + next(l.strip() for l in text.splitlines() if "ERROR" in l))
     table = {}
+    nan = float("nan")
     for line in out.stdout.splitlines():
         w = line.split()
+        # "<name>  < NaN present in B >", "< variable not present in both files >":
+        # no numbers for that variable, which fails every comparison.
+        if len(w) > 1 and w[1] == "<" and ("NaN present" in line or "not present" in line):
+            table[w[0]] = (nan, nan)
+            continue
         if len(w) != 3 or line.lstrip().startswith("level"):
             continue
         try:
@@ -318,6 +334,8 @@ def fcompare_table(fcompare, a, b, *args):
         except ValueError:
             continue
         old = table.get(w[0], (0.0, 0.0))
+        if any(math.isnan(x) for x in old):
+            continue
         table[w[0]] = (max(old[0], e[0]), max(old[1], e[1]))
     if not table:
         raise CheckError(f"no differences in the output of {fcompare} {a} {b}")
@@ -332,7 +350,8 @@ def errors_from_fcompare(fcompare, pattern, resolutions, norm):
     fnorm = {"L1": "1", "L2": "2", "Linf": "0"}[norm]
     errors = {}
     for n in resolutions:
-        plts = sorted(p for p in glob.glob(pattern.format(n=n) + "*") if os.path.isdir(p))
+        plts = sorted(p for p in glob.glob(pattern.format(n=n) + "*")
+                      if os.path.isdir(p) and ".old." not in os.path.basename(p))
         if len(plts) < 2:
             raise CheckError(f"fewer than two plot files {pattern.format(n=n)}*")
         errors[n] = {k: v[0] for k, v in fcompare_table(fcompare, plts[0], plts[-1], "-n", fnorm).items()}
@@ -352,7 +371,7 @@ def cmd_order(opts):
     if opts.summary_root:
         if not opts.vars:
             raise CheckError("--summary-root needs --vars: the error fields")
-        errors = errors_from_summaries(opts.summary_root, opts.vars, opts.norm)
+        errors = errors_from_summaries(opts.summary_root, opts.vars, opts.norm, opts.resolutions)
     elif opts.fcompare:
         errors = errors_from_fcompare(opts.fcompare, opts.plotfiles, opts.resolutions, opts.norm)
     else:
@@ -389,6 +408,15 @@ def cmd_order(opts):
 
 
 # ------------------------------------------------------------------- compare
+def ignored(name, patterns):
+    """name is one of patterns, or matches one with "(*)" (any species):
+    I_R(*) matches I_R(H2)."""
+    for p in patterns:
+        if name == p or (p.endswith("(*)") and name.startswith(p[:-2]) and name.endswith(")")):
+            return True
+    return False
+
+
 def cmd_compare(opts):
     """Two plot files of the same problem (a restart, another rank count)
     agree to rtol, variable by variable, except the ignored ones (e.g. a
@@ -397,14 +425,14 @@ def cmd_compare(opts):
     print(f"compare {opts.a} {opts.b} (rtol {opts.rtol:g}):")
     ok = True
     for var, (ab, rel) in table.items():
-        if var in opts.ignore:
+        if ignored(var, opts.ignore):
             print(f"  {var}: relative {rel:.3g} (ignored)")
             continue
         good = rel <= opts.rtol or ab <= opts.atol
         if not good or rel > 0:
             print(f"  {var}: absolute {ab:.3g}, relative {rel:.3g} {'ok' if good else 'FAILED'}")
         ok &= good
-    missing = [v for v in opts.ignore if v not in table]
+    missing = [p for p in opts.ignore if not any(ignored(v, [p]) for v in table)]
     if missing:
         raise CheckError(f"ignored variables not in the plot files: {', '.join(missing)}")
     if ok:
@@ -422,15 +450,30 @@ def cmd_compare_summary(opts):
         raise CheckError(f"{opts.b}: no step {it:g} (the last of {opts.a})")
     ia, ib = len(a["iter"]) - 1, b["iter"].index(it)
     print(f"compare-summary {opts.a} {opts.b} at step {it:g} (rtol {opts.rtol:g}):")
+
+    def field(k):  # int_density -> density, min_Y(H2) -> Y(H2)
+        return k.split("_", 1)[1] if "_" in k else k
+
+    def scale(k, x, y):
+        """An extremum is relative to the field's largest magnitude, as
+        fcompare's errors are relative to the field's norm: a minimum near
+        zero is not compared with itself."""
+        s = max(abs(x), abs(y))
+        if k.startswith(("min_", "max_")):
+            for c in ("min_" + field(k), "max_" + field(k)):
+                if c in a and c in b:
+                    s = max(s, abs(a[c][ia]), abs(b[c][ib]))
+        return s
+
     ok = True
     for k in a:
-        if k in ("iter", "time") or k in opts.ignore:
+        if k in ("iter", "time") or ignored(k, opts.ignore) or ignored(field(k), opts.ignore):
             continue
         if k not in b:
             raise CheckError(f"{opts.b}: no column {k}")
         x, y = a[k][ia], b[k][ib]
         d = abs(x - y)
-        rel = d / max(abs(x), abs(y)) if d else 0.0
+        rel = d / scale(k, x, y) if d else 0.0
         good = math.isfinite(x) and math.isfinite(y) and (rel <= opts.rtol or d <= opts.atol)
         if not good or d:
             print(f"  {k}: {x:.17g} and {y:.17g}, relative {rel:.3g} {'ok' if good else 'FAILED'}")
@@ -453,9 +496,10 @@ def main(argv=None):
     p.add_argument("--quantities", nargs="+", default=["density"],
                    help="closed: the integrated fields (density, rho_E, ...); open: PeleLMeX "
                         "budgets (mass, rhoh, species: each species' budget with its reaction source)")
-    p.add_argument("--rtol", type=float, default=1e-13,
-                   help="closed: relative change of an integral; open: |rate - flux - source| "
-                        "relative to the largest term (PeleLMeX's open budgets close to ~1e-9)")
+    p.add_argument("--rtol", type=float,
+                   help="closed: relative change of an integral (default 1e-13); open: "
+                        "|rate - flux - source| relative to the largest term (default 1e-12: "
+                        "PeleLMeX's open budgets close to ~1e-16)")
     p.add_argument("--atol", type=float, default=0.0, help="open domains: absolute floor")
     p.set_defaults(func=cmd_conservation)
 
@@ -477,7 +521,9 @@ def main(argv=None):
     src.add_argument("--fcompare", help="fcompare, for errors between first and last plot files")
     src.add_argument("--errors", help="a CSV: resolution and one column per variable")
     p.add_argument("--plotfiles", default="plt_{n}_", help="with --fcompare: plot file prefix")
-    p.add_argument("--resolutions", type=int, nargs="+", help="with --fcompare")
+    p.add_argument("--resolutions", type=int, nargs="+",
+                   help="the resolutions (needed with --fcompare; with --summary-root, "
+                        "default every <n> directory)")
     p.add_argument("--norm", choices=("L1", "L2", "Linf"), default="L2")
     p.add_argument("--vars", nargs="+", help="variables to check (default: all; "
                                              "with --summary-root, the error fields)")
@@ -493,7 +539,8 @@ def main(argv=None):
     p.add_argument("--fcompare", required=True, help="AMReX's fcompare")
     p.add_argument("--rtol", type=float, default=0.0)
     p.add_argument("--atol", type=float, default=0.0)
-    p.add_argument("--ignore", nargs="*", default=[], help="variables not compared")
+    p.add_argument("--ignore", nargs="*", default=[],
+                   help='variables not compared; "(*)" for every species, e.g. "I_R(*)"')
     p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("compare-summary", help="two summaries of the same problem agree")
@@ -501,7 +548,8 @@ def main(argv=None):
     p.add_argument("b")
     p.add_argument("--rtol", type=float, default=0.0)
     p.add_argument("--atol", type=float, default=0.0)
-    p.add_argument("--ignore", nargs="*", default=[], help="columns not compared")
+    p.add_argument("--ignore", nargs="*", default=[],
+                   help="columns, or fields (every column of the field), not compared")
     p.set_defaults(func=cmd_compare_summary)
 
     opts = parser.parse_args(argv)

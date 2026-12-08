@@ -81,6 +81,16 @@ def test_open_species_and_open_needs_temporals(tmp_path):
     assert pc.main(["conservation", "--summary", f, "--domain", "open"]) == 2
 
 
+def test_open_species_needs_columns_and_steps(tmp_path):
+    d = tmp_path / "temporals"
+    args = ["conservation", "--temporals", str(d), "--domain", "open", "--quantities", "species"]
+    write(d / "tempSpecies", "iter,time,rhoYnew_A,drhoYdt_A,netFlux_A,rxnCons_A,balance_A\n"
+                             "0,0,1,0,0,0,0\n")
+    assert pc.main(args) == 2  # one step: nothing to check
+    write(d / "tempSpecies", "iter,time,other\n0,0,1\n1,1,1\n")
+    assert pc.main(args) == 2  # no species columns
+
+
 # -------------------------------------------------------------------- bounds
 def test_bounds_from_summary(tmp_path):
     header = ["min_density", "max_density", "min_temp", "max_temp", "min_Y(O2)", "max_Y(O2)"]
@@ -138,6 +148,10 @@ def test_order_from_summaries(tmp_path):
     assert pc.main(args) == 0
     assert pc.main(args + ["--norm", "Linf"]) == 1
     assert pc.main(["order", "--summary-root", str(tmp_path)]) == 2  # needs --vars
+    # A directory left by an earlier set of resolutions is not read.
+    summary(tmp_path / "4" / pc.SUMMARY_FILE, ["L2_rhommserror"], [(1.0,), (0.02,)])  # 4->8: order 0.36
+    assert pc.main(args) == 1
+    assert pc.main(args + ["--resolutions", "8", "16", "32"]) == 0
 
 
 # ------------------------------------------------------------------- compare
@@ -154,11 +168,36 @@ def fake_fcompare(tmp_path):
     return str(f)
 
 
+def make_fcompare(tmp_path, lines):
+    out = (" level = 0\n" + "".join(l + "\n" for l in lines))
+    f = tmp_path / "fcompare"
+    f.write_text("#!/bin/sh\ncat <<'EOF'\n" + out + "EOF\n")
+    f.chmod(0o755)
+    return str(f)
+
+
+def test_compare_fails_on_nan_or_missing(tmp_path):
+    ok = " density                               1e-15                    1e-15"
+    for bad in (" x_velocity  < NaN present in B > ",
+                " x_velocity  < variable not present in both files > "):
+        f = make_fcompare(tmp_path, [ok, bad])
+        assert pc.main(["compare", "a", "b", "--fcompare", f, "--rtol", "1e-10"]) == 1
+
+
 def test_compare(fake_fcompare):
     args = ["compare", "a", "b", "--fcompare", fake_fcompare, "--rtol", "1e-10"]
     assert pc.main(args) == 1
     assert pc.main(args + ["--ignore", "avg_pressure"]) == 0
     assert pc.main(args + ["--ignore", "nope"]) == 2  # a misspelt variable is an error
+
+
+def test_compare_ignores_every_species(tmp_path):
+    f = make_fcompare(tmp_path, [" I_R(H2)  1e-8  1e-8", " I_R(CH2*)  1e-8  1.4",
+                                 " density  1e-15  1e-15"])
+    args = ["compare", "a", "b", "--fcompare", f, "--rtol", "1e-10"]
+    assert pc.main(args) == 1
+    assert pc.main(args + ["--ignore", "I_R(*)"]) == 0
+    assert pc.main(args + ["--ignore", "Y(*)"]) == 2  # matches nothing
 
 
 def test_compare_summary(tmp_path):
@@ -173,3 +212,14 @@ def test_compare_summary(tmp_path):
     assert pc.main(["compare-summary", a, c, "--rtol", "1e-8"]) == 0
     d = summary(tmp_path / "d.csv", header, [(1.0, 300.0)])
     assert pc.main(["compare-summary", a, d]) == 2  # no step 2
+
+
+def test_compare_summary_extrema_relative_to_the_field(tmp_path):
+    # A minimum near zero differs by round-off: relative to the field's
+    # largest magnitude (its max), as fcompare would see it, not to itself.
+    header = ["min_Y(HO2)", "max_Y(HO2)", "int_avg_pressure"]
+    a = summary(tmp_path / "a.csv", header, [(1e-22, 1e-4, 1.0)])
+    b = summary(tmp_path / "b.csv", header, [(1.00001e-22, 1e-4, 2.0)])
+    args = ["compare-summary", a, b, "--rtol", "1e-10"]
+    assert pc.main(args) == 1  # int_avg_pressure
+    assert pc.main(args + ["--ignore", "avg_pressure"]) == 0  # a field: all its columns
