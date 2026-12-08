@@ -13,7 +13,10 @@ description: >-
       steps:
         - uses: Pele-Suite/PelePhysics/.github/actions/ci-status@<sha>
           with:
-            needs: ${{ toJSON(needs) }}
+            needs: <the expression toJSON(needs)>
+
+  (not written as an expression here: the runner evaluates expressions in
+  an action's description too, where there is no needs context).
 inputs:
   needs:
     description: The jobs' results, toJSON(needs).
