@@ -81,7 +81,7 @@ class Converter:
             # The pressure for the PLOG evaluation, from the command line
             if plog_pressure is None:
                 raise ValueError(
-                    "The mechanism has PLOG reactions: give the pressure with"
+                    f"{self.mechpath} has PLOG reactions: give the pressure with"
                     " -p/--plog_pressure, or with --plog= in a list file."
                 )
             print(

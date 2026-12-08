@@ -209,7 +209,7 @@ def refc_power(power, syms=None):
         conversion = ""
     elif n == 1:
         conversion = base
-    elif n.is_integer():
+    elif float(n).is_integer():
         conversion = "(" + " * ".join([base] * int(n)) + ")"
     else:
         conversion = f"pow(std::max({base}, {sc_cutoff(n)}), {format_number(n)})"
@@ -219,7 +219,7 @@ def refc_power(power, syms=None):
     conversion_smp = 1 if syms.remove_1 else 1.0
     if n != 0:
         base_smp = syms.refC_smp if power > 0 else syms.refCinv_smp
-        conversion_smp *= base_smp ** (int(n) if n.is_integer() else n)
+        conversion_smp *= base_smp ** (int(n) if float(n).is_integer() else n)
     return conversion, syms.convert_symb_to_int(conversion_smp)
 
 

@@ -11,6 +11,7 @@ import pytest
 import symengine
 import yaml
 
+import ceptr.ceptr as ceptr_cli
 import ceptr.constants as cc
 import ceptr.converter as converter
 import ceptr.jacobian as cj
@@ -479,13 +480,14 @@ def test_kc_unit_conversions():
     def cpp(expr):
         return eval(expr.replace("std::max", "max"), env)
 
-    # Integer mole changes, and fractional ones, which go through pow in C++
-    # (with 6 decimals, so the coefficients here are exact in 6 decimals)
-    moles = [(1, 2), (1, 3), (1, 4), (2, 1), (3, 1), (4, 1)]
+    # Integer mole changes, given as floats (as Cantera does) and as ints, and
+    # fractional ones, which go through pow in C++
+    integral = [(1, 2), (1, 3), (1, 4), (2, 1), (3, 1), (4, 1)]
+    moles = [(float(r), float(p)) for r, p in integral] + integral
     moles += [(1, 1.5), (1, 2.5), (1, 2.75), (1.5, 1), (2.5, 1), (2.75, 1)]
     for n_reac, n_prod in moles:
         reaction = types.SimpleNamespace(
-            reactants={"A": float(n_reac)}, products={"B": float(n_prod)}
+            reactants={"A": n_reac}, products={"B": n_prod}
         )
         dim = n_prod - n_reac
         # Kc = Kp * refC**dim, and fkc_conv_inv converts by its inverse
@@ -531,6 +533,12 @@ def test_parse_lst_file(tmp_path):
     assert names == [tmp_path / "air/mechanism.yaml", tmp_path / "plog/mechanism.yaml"]
     assert pressures == [None, 1e5]
 
+    # A mechanism path may contain spaces
+    lst.write_text("my mechs/air/mechanism.yaml --plog=1e5\n")
+    names, pressures = parse_lst_file(lst)
+    assert names == [tmp_path / "my mechs/air/mechanism.yaml"]
+    assert pressures == [1e5]
+
     lst.write_text("\nqss/mechanism.yaml qss/format.toml\n\n")
     names, formats, pressures = parse_qss_lst_file(lst)
     assert names == [tmp_path / "qss/mechanism.yaml"]
@@ -543,11 +551,32 @@ def test_parse_lst_file(tmp_path):
         ("air/mechanism.yaml --plog=\n", parse_lst_file),
         ("air/mechanism.yaml --plog=1 atm\n", parse_lst_file),
         ("air/mechanism.yaml --plog 1e5\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=inf\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=nan\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=-1e5\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=0\n", parse_lst_file),
         ("qss/mechanism.yaml qss/format.toml qss/skeletal.yaml\n", parse_qss_lst_file),
     ]:
         lst.write_text("# comment\n" + text)
         with pytest.raises(ValueError, match=re.escape(f"{lst}:2: ")):
             parse(lst)
+
+
+def test_pressure():
+    """-p, --plog= and the prompt take a finite, positive pressure."""
+    assert ceptr_cli.pressure(" 101325 ") == 101325.0
+    for value in ("inf", "nan", "-1e5", "0", "1 atm"):
+        with pytest.raises(ValueError):
+            ceptr_cli.pressure(value)
+
+
+def test_plog_pressure_missing(tmp_path):
+    """Without a PLOG pressure, the error names the mechanism."""
+    yaml_file = tmp_path / "plog_mech.yaml"
+    yaml_file.write_text(PLOG_YAML % "H + O <=> OH")
+    mechanism = ct.Solution(yaml_file)
+    with pytest.raises(ValueError, match=re.escape(str(yaml_file))):
+        converter.Converter(mechanism, None, "homogeneous")
 
 
 def test_process_qss_lst(tmp_path, monkeypatch):
