@@ -129,6 +129,11 @@ public:
   }
 
 private:
+  // Create the ARKStep or ERKStep integrator, with the tolerances, the
+  // rk_method table and the sun_controller step-size controller
+  void*
+  create_arkode_mem(sunrealtype time, N_Vector y, ARKODEUserData* user_data);
+
   amrex::Real relTol{1e-6};
   amrex::Real absTol{1e-10};
   int use_erkstep{1};

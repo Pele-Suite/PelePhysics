@@ -345,7 +345,7 @@ ReactorCvode::initCvode(
 #if defined(PELE_USE_KLU) && defined(PELE_CVODE_FORCE_YCORDER)
     // Create sparse SUNMatrix for use in linear solves
     a_A = SUNSparseMatrix(
-      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, CSC_MAT,
+      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, SUN_CSC_MAT,
       *amrex::sundials::The_Sundials_Context());
     if (utils::check_flag(static_cast<void*>(a_A), "SUNSparseMatrix", 0))
       return (1);
@@ -366,11 +366,11 @@ ReactorCvode::initCvode(
 
   } else if (a_udata->solve_type == cvode::customDirect) {
 #ifdef PELE_CVODE_FORCE_YCORDER
-    // Create dense SUNMatrix for use in linear solves
+    // Create sparse SUNMatrix for use in linear solves
     a_A = SUNSparseMatrix(
-      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, CSR_MAT,
+      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(static_cast<void*>(a_A), "SUNDenseMatrix", 0) != 0) {
+    if (utils::check_flag(static_cast<void*>(a_A), "SUNSparseMatrix", 0) != 0) {
       return (1);
     }
 
@@ -853,7 +853,7 @@ ReactorCvode::checkCvodeOptions(
                    << " % fill-in pattern\n";
     SUNMatrix PS;
     PS = SUNSparseMatrix(
-      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, CSR_MAT,
+      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     auto* rowCount = static_cast<int*>(SUNSparseMatrix_IndexPointers(PS));
     auto* colIdx = static_cast<int*>(SUNSparseMatrix_IndexValues(PS));
@@ -875,7 +875,7 @@ ReactorCvode::checkCvodeOptions(
                         100.0
                    << " % fill-in pattern\n";
     PS = SUNSparseMatrix(
-      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, CSR_MAT,
+      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     rowCount = static_cast<int*>(SUNSparseMatrix_IndexPointers(PS));
     colIdx = static_cast<int*>(SUNSparseMatrix_IndexValues(PS));
@@ -897,7 +897,7 @@ ReactorCvode::checkCvodeOptions(
            100.0
       << " % fill-in pattern\n";
     PS = SUNSparseMatrix(
-      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, CSR_MAT,
+      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     rowCount = static_cast<int*>(SUNSparseMatrix_IndexPointers(PS));
     colIdx = static_cast<int*>(SUNSparseMatrix_IndexValues(PS));
@@ -1054,7 +1054,7 @@ ReactorCvode::allocUserData(
     (udata->PS) = new SUNMatrix[1];
     (udata->PS)[0] = SUNSparseMatrix(
       (NUM_SPECIES + 1) * udata->ncells, (NUM_SPECIES + 1) * udata->ncells,
-      udata->NNZ * udata->ncells, CSC_MAT,
+      udata->NNZ * udata->ncells, SUN_CSC_MAT,
       *amrex::sundials::The_Sundials_Context());
     udata->colPtrs[0] =
       static_cast<int*>(SUNSparseMatrix_IndexPointers((udata->PS)[0]));
@@ -1070,7 +1070,7 @@ ReactorCvode::allocUserData(
     // Build the SUNmatrix as CSR sparse and fill ptrs to row/Vals
     udata->PSc = SUNSparseMatrix(
       (NUM_SPECIES + 1) * udata->ncells, (NUM_SPECIES + 1) * udata->ncells,
-      udata->NNZ * udata->ncells, CSR_MAT,
+      udata->NNZ * udata->ncells, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     udata->rowPtrs_c =
       static_cast<int*>(SUNSparseMatrix_IndexPointers(udata->PSc));
@@ -1202,7 +1202,7 @@ ReactorCvode::allocUserData(
     udata->JSPSmat = new amrex::Real*[udata->ncells];
     for (int i = 0; i < udata->ncells; ++i) {
       (udata->PS)[i] = SUNSparseMatrix(
-        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, CSC_MAT,
+        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, SUN_CSC_MAT,
         *amrex::sundials::The_Sundials_Context());
       udata->colPtrs[i] = (int*)SUNSparseMatrix_IndexPointers((udata->PS)[i]);
       udata->rowVals[i] = (int*)SUNSparseMatrix_IndexValues((udata->PS)[i]);
@@ -1229,7 +1229,7 @@ ReactorCvode::allocUserData(
     SPARSITY_INFO_SYST_SIMPLIFIED(&(udata->NNZ), &HP);
     for (int i = 0; i < udata->ncells; ++i) {
       (udata->PS)[i] = SUNSparseMatrix(
-        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, CSR_MAT,
+        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, SUN_CSR_MAT,
         *amrex::sundials::The_Sundials_Context());
       udata->rowPtrs[i] =
         static_cast<int*>(SUNSparseMatrix_IndexPointers((udata->PS)[i]));
