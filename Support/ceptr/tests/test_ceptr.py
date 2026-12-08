@@ -295,6 +295,12 @@ def test_plog_summed_expressions(tmp_path):
     rates = mechanism.reaction(0).rate.rates
     one = cc.ureg.Quantity(1.0)
     aeuc = cu.activation_energy_units()
+    # 0.001 and 50 atm lie outside the tabulated 0.01 to 10 atm: Cantera 3.x,
+    # and CEPTR, use the end pressure there
+    for atm, end in ((0.001, 0.01), (50.0, 10.0)):
+        assert cu.plog_sum_code(rates, atm * cc.Patm_pa, one, aeuc) == (
+            cu.plog_sum_code(rates, end * cc.Patm_pa, one, aeuc)
+        )
     for atm in (0.001, 0.01, 0.3, 1.0, 3.0, 10.0, 50.0):
         pressure = atm * cc.Patm_pa
         k_code, dlnk_code = cu.plog_sum_code(rates, pressure, one, aeuc)
@@ -317,6 +323,23 @@ def test_plog_summed_expressions(tmp_path):
             k_m = mechanism.forward_rate_constants[0]
             dlnk_ref = (math.log(k_p) - math.log(k_m)) / (2 * h)
             assert math.isclose(eval(dlnk_code, env), dlnk_ref, rel_tol=1e-5)
+
+
+def test_plog_sum_not_positive():
+    """A summed PLOG expression that is not positive is rejected."""
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    # k = 1e10 - 2e10 * exp(-Ea / (R T)) is negative above T = Ea / (R ln 2):
+    # 3.5e5 K for Ea = 2e9 J/kmol (accepted), 3500 K for Ea = 2e7 J/kmol
+    positive = ct.ArrheniusRate(1.0e10, 0.0, 0.0)
+    for ea, ok in ((2.0e9, True), (2.0e7, False)):
+        negative = ct.ArrheniusRate(-2.0e10, 0.0, ea)
+        rates = [(1.0e3, positive), (1.0e3, negative), (1.0e5, positive)]
+        if ok:
+            assert cu.plog_sum_code(rates, 1.0e3, one, aeuc) is not None
+        else:
+            with pytest.raises(ValueError, match="not positive"):
+                cu.plog_sum_code(rates, 1.0e3, one, aeuc)
 
 
 def test_fractional_coefficients_full_precision(tmp_path):

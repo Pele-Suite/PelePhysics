@@ -515,6 +515,9 @@ def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
 # has_collider_floor), so that log10 of the reduced pressure stays finite
 COLLIDER_FLOOR = 1e-20
 
+# Temperature range (K) in which a summed PLOG expression must be positive
+PLOG_CHECK_TEMPERATURES = (200.0, 10000.0)
+
 
 def collider_coefficients(reaction):
     """Return the collider concentration of a reaction as coefficients.
@@ -745,6 +748,20 @@ def plog_sum_terms(rates, plog_pressure, ctuc, aeuc):
             ae = (rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
             ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
             arrhenius.append((pef, rate.temperature_exponent, ae_r))
+        if any(pef <= 0 for pef, _, _ in arrhenius):
+            # pow(sum, weight) and dsum / sum need a positive sum
+            temp = np.geomspace(PLOG_CHECK_TEMPERATURES[0], PLOG_CHECK_TEMPERATURES[1])
+            k_sum = sum(
+                pef * np.exp(beta * np.log(temp) - ae_r / temp)
+                for pef, beta, ae_r in arrhenius
+            )
+            if np.any(k_sum <= 0):
+                raise ValueError(
+                    "PLOG rate with several expressions at one pressure: the sum"
+                    f" {arrhenius} is not positive for all temperatures from"
+                    f" {PLOG_CHECK_TEMPERATURES[0]:g} to"
+                    f" {PLOG_CHECK_TEMPERATURES[1]:g} K"
+                )
         terms.append((weight, arrhenius))
     return terms
 
