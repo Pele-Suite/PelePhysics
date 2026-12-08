@@ -11,6 +11,7 @@ import pytest
 import symengine
 import yaml
 
+import ceptr.constants as cc
 import ceptr.converter as converter
 import ceptr.jacobian as cj
 import ceptr.reaction_info as cri
@@ -250,6 +251,60 @@ def test_qss_collider_not_supported():
     )
     with pytest.raises(NotImplementedError, match="QSS"):
         cu.enhancement_d(None, species_info, reaction)
+
+
+PLOG_SUM = {
+    "equation": "H + HO2 <=> H2 + O2",
+    "type": "pressure-dependent-Arrhenius",
+    "rate-constants": [
+        {"P": "0.01 atm", "A": 1.54e09, "b": 1.35, "Ea": 2542.0},
+        {"P": "0.01 atm", "A": 1.0e-10, "b": 0.0, "Ea": 0.0},
+        {"P": "1.0 atm", "A": 2.67e12, "b": 0.47, "Ea": 5431.1},
+        {"P": "1.0 atm", "A": 1.0e-10, "b": 0.0, "Ea": 0.0},
+        {"P": "10.0 atm", "A": 9.25e22, "b": -2.6, "Ea": 12898.0},
+        {"P": "10.0 atm", "A": 1.24e05, "b": 2.52, "Ea": 3679.1},
+    ],
+}
+
+
+def test_plog_summed_expressions(tmp_path):
+    """PLOG expressions at one pressure are summed, as in Cantera.
+
+    Regression test: CEPTR used only one of them, here the placeholders with
+    A = 1e-10 at 0.01 and 1 atm.
+    """
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = [PLOG_SUM]
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    mechanism = ct.Solution(fname)
+    rates = mechanism.reaction(0).rate.rates
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    for atm in (0.001, 0.01, 0.3, 1.0, 3.0, 10.0, 50.0):
+        pressure = atm * cc.Patm_pa
+        k_code, dlnk_code = cu.plog_sum_code(rates, pressure, one, aeuc)
+        for temp in (300.0, 1000.0, 2500.0):
+            env = {
+                "exp": math.exp,
+                "pow": math.pow,
+                "logT": math.log(temp),
+                "invT": 1.0 / temp,
+                "invT2": 1.0 / temp**2,
+            }
+            mechanism.TP = temp, pressure
+            k_ref = mechanism.forward_rate_constants[0]
+            assert math.isclose(eval(k_code, env), k_ref, rel_tol=1e-12), (atm, temp)
+            # dln(k)/dT against central differences
+            h = 1e-3 * temp
+            mechanism.TP = temp + h, pressure
+            k_p = mechanism.forward_rate_constants[0]
+            mechanism.TP = temp - h, pressure
+            k_m = mechanism.forward_rate_constants[0]
+            dlnk_ref = (math.log(k_p) - math.log(k_m)) / (2 * h)
+            assert math.isclose(eval(dlnk_code, env), dlnk_ref, rel_tol=1e-5)
 
 
 def test_air():

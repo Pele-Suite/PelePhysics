@@ -4,6 +4,7 @@ from collections import Counter
 from math import exp, isclose, log
 
 import numpy as np
+import symengine as sme
 
 import ceptr.constants as cc
 import ceptr.writer as cw
@@ -678,3 +679,101 @@ def evaluate_plog(rates, plog_pressure):
                     + rate_high.activation_energy * interp_fac
                 )
                 return pef, beta, ae
+
+
+def plog_pressure_groups(rates):
+    """Group the PLOG rate expressions by pressure, keeping their order.
+
+    Cantera sums the expressions given for the same pressure.
+    """
+    groups = []
+    for pressure, rate in rates:
+        if groups and pressure == groups[-1][0]:
+            groups[-1][1].append(rate)
+        else:
+            groups.append((pressure, [rate]))
+    return groups
+
+
+def plog_weighted_sums(rates, plog_pressure):
+    """Return a PLOG rate at a pressure as weighted sums of Arrhenius rates.
+
+    The rate is k = prod_i (sum_j k_ij)^w_i, with the sums over the expressions
+    at one pressure. At or beyond the ends of the pressure range, and at a
+    listed pressure, this is one sum with weight 1. In between, log(k) is
+    interpolated linearly in log(P), which gives the weights 1 - f and f.
+    """
+    groups = plog_pressure_groups(rates)
+    if plog_pressure <= groups[0][0]:
+        return [(1.0, groups[0][1])]
+    if plog_pressure >= groups[-1][0]:
+        return [(1.0, groups[-1][1])]
+    for (p_low, low), (p_high, high) in zip(groups, groups[1:]):
+        if plog_pressure == p_low:
+            return [(1.0, low)]
+        if p_low < plog_pressure < p_high:
+            f = (log(plog_pressure) - log(p_low)) / (log(p_high) - log(p_low))
+            return [(1.0 - f, low), (f, high)]
+    raise ValueError(f"No PLOG interval for the pressure {plog_pressure}")
+
+
+def plog_sum_terms(rates, plog_pressure, ctuc, aeuc):
+    """Return a PLOG rate with summed expressions as weighted Arrhenius sums.
+
+    Each sum is (weight, [(A, beta, Ea/R)]) in the units of ctuc and aeuc, see
+    plog_weighted_sums. Return None if every pressure used has a single
+    expression: such a rate is one Arrhenius expression, see evaluate_plog.
+    """
+    sums = plog_weighted_sums(rates, plog_pressure)
+    if all(len(group) == 1 for _, group in sums):
+        return None
+    terms = []
+    for weight, group in sums:
+        arrhenius = []
+        for rate in group:
+            pef = (rate.pre_exponential_factor * ctuc).to_base_units().m
+            ae = (rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
+            ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
+            arrhenius.append((pef, rate.temperature_exponent, ae_r))
+        terms.append((weight, arrhenius))
+    return terms
+
+
+def plog_sum_code(rates, plog_pressure, ctuc, aeuc):
+    """Return C++ for k_f and dln(k_f)/dT of a PLOG rate with summed expressions.
+
+    Return None if every pressure used has a single expression, see
+    plog_sum_terms.
+    """
+    sums = plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
+    if sums is None:
+        return None
+    k_parts = []
+    dlnk_parts = []
+    for weight, arrhenius in sums:
+        terms = []
+        dterms = []
+        for pef, beta, ae_r in arrhenius:
+            term = f"{pef:.15g} * exp(({beta:.15g}) * logT - ({ae_r:.15g}) * invT)"
+            terms.append(term)
+            dterms.append(f"{term} * (({beta:.15g}) * invT + ({ae_r:.15g}) * invT2)")
+        k_sum = "(" + " + ".join(terms) + ")"
+        dk_sum = "(" + " + ".join(dterms) + ")"
+        if weight == 1.0:
+            k_parts.append(k_sum)
+            dlnk_parts.append(f"{dk_sum} / {k_sum}")
+        else:
+            k_parts.append(f"pow({k_sum}, {weight:.15g})")
+            dlnk_parts.append(f"{weight:.15g} * {dk_sum} / {k_sum}")
+    return " * ".join(k_parts), " + ".join(dlnk_parts)
+
+
+def plog_sum_smp(rates, plog_pressure, ctuc, aeuc, syms):
+    """Return the symbolic k_f of a PLOG rate with summed expressions."""
+    k_smp = 1.0
+    for weight, arrhenius in plog_sum_terms(rates, plog_pressure, ctuc, aeuc):
+        k_sum = 0.0
+        for pef, beta, ae_r in arrhenius:
+            k_sum += pef * sme.exp(beta * syms.logT_smp - ae_r * syms.invT_smp)
+        k_smp *= k_sum if weight == 1.0 else k_sum**weight
+    return k_smp

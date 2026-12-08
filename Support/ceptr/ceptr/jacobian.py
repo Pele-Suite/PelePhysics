@@ -571,6 +571,7 @@ def ajac_reaction_d(
     else:
         plog = False
     falloff = reaction.rate.type == "falloff"
+    plog_code = None
     is_troe = reaction.rate.sub_type == "Troe"
     is_sri = reaction.rate.sub_type == "Sri"
     is_lindemann = reaction.rate.sub_type == "Lindemann"
@@ -608,6 +609,7 @@ def ajac_reaction_d(
         pef = (plog_pef * ctuc).to_base_units()
         beta = plog_beta
         ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
+        plog_code = cu.plog_sum_code(reaction.rate.rates, mechanism.P, ctuc, aeuc)
     elif third_body and not falloff and plog:
         # Case 5 TB, PLOG
         cw.writer(
@@ -621,6 +623,7 @@ def ajac_reaction_d(
         pef = (plog_pef * ctuc).to_base_units()
         beta = plog_beta
         ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
+        plog_code = cu.plog_sum_code(reaction.rate.rates, mechanism.P, ctuc, aeuc)
     else:
         # Case 1 PD, TB
         cw.writer(
@@ -776,26 +779,30 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    cw.writer(fstream, f"k_f = {pef.m:.15g}")
-    if (ae.m == 0) and (beta == 0):
-        cw.writer(fstream, "           ;")
-    elif ae.m == 0:
-        cw.writer(
-            fstream,
-            f"            * exp({beta:.15g} * logT);",
-        )
-    elif beta == 0:
-        cw.writer(
-            fstream,
-            "            * exp(-"
-            f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-        )
+    if plog_code:
+        # PLOG with several expressions at one pressure: their sum
+        cw.writer(fstream, f"k_f = {plog_code[0]};")
     else:
-        cw.writer(
-            fstream,
-            f"            * exp({beta:.15g} * logT -"
-            f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-        )
+        cw.writer(fstream, f"k_f = {pef.m:.15g}")
+        if (ae.m == 0) and (beta == 0):
+            cw.writer(fstream, "           ;")
+        elif ae.m == 0:
+            cw.writer(
+                fstream,
+                f"            * exp({beta:.15g} * logT);",
+            )
+        elif beta == 0:
+            cw.writer(
+                fstream,
+                "            * exp(-"
+                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
+            )
+        else:
+            cw.writer(
+                fstream,
+                f"            * exp({beta:.15g} * logT -"
+                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
+            )
     if remove_forward:
         cw.writer(fstream, cw.comment("Remove forward reaction"))
         cw.writer(
@@ -807,27 +814,30 @@ def ajac_reaction_d(
         )
         cw.writer(fstream, "dlnkfdT = 0.0;")
     else:
-        if (beta == 0) and (ae.m == 0):
-            cw.writer(
-                fstream,
-                "dlnkfdT = 0.0;",
-            )
-        elif ae.m == 0:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = {beta:.15g} * invT;",
-            )
-        elif beta == 0:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
-            )
+        if plog_code:
+            cw.writer(fstream, f"dlnkfdT = {plog_code[1]};")
         else:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = {beta:.15g} * invT +"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
-            )
+            if (beta == 0) and (ae.m == 0):
+                cw.writer(
+                    fstream,
+                    "dlnkfdT = 0.0;",
+                )
+            elif ae.m == 0:
+                cw.writer(
+                    fstream,
+                    f"dlnkfdT = {beta:.15g} * invT;",
+                )
+            elif beta == 0:
+                cw.writer(
+                    fstream,
+                    f"dlnkfdT = ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
+                )
+            else:
+                cw.writer(
+                    fstream,
+                    f"dlnkfdT = {beta:.15g} * invT +"
+                    f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
+                )
 
     if falloff:
         cw.writer(fstream, cw.comment("pressure-fall-off"))
