@@ -24,6 +24,16 @@ def intersection(lst1, lst2):
     return list(set(lst1).intersection(lst2))
 
 
+def format_number(value):
+    """Format a stoichiometric coefficient, order or exponent for C++.
+
+    Integral values keep the fixed format ("2.000000"); others get full
+    precision instead of six decimals.
+    """
+    value = float(value)
+    return f"{value:f}" if value.is_integer() else f"{value:.15g}"
+
+
 def sc_cutoff(exponent):
     """Return cutoff for sc when using a fractional exponent."""
     if exponent < 0:
@@ -81,9 +91,9 @@ def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=Non
                     )
                 else:
                     conc = (
-                        "pow(sc_qss[std::max("
-                        f"{species_info.ordered_idx_map[symbol] - n_species}],"
-                        f" {sc_cutoff(order)}), {float(order):f})"
+                        "pow(std::max(sc_qss"
+                        f"[{species_info.ordered_idx_map[symbol] - n_species}],"
+                        f" {sc_cutoff(order)}), {format_number(order)})"
                     )
                 if record_symbolic_operations:
                     conc_smp = pow(
@@ -132,7 +142,7 @@ def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=Non
                 else:
                     conc = (
                         f"pow(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
-                        f" {sc_cutoff(order)}), {float(order):f})"
+                        f" {sc_cutoff(order)}), {format_number(order)})"
                     )
                     if record_symbolic_operations:
                         conc_smp = pow(
@@ -202,7 +212,7 @@ def refc_power(power, syms=None):
     elif n.is_integer():
         conversion = "(" + " * ".join([base] * int(n)) + ")"
     else:
-        conversion = f"pow(std::max({base}, {sc_cutoff(n)}), {n:f})"
+        conversion = f"pow(std::max({base}, {sc_cutoff(n)}), {format_number(n)})"
     if syms is None:
         return conversion
 
@@ -429,7 +439,7 @@ def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
             if record_symbolic_operations:
                 factor_smp = 1.0
         else:
-            factor = f" + {coefficient:f}*"
+            factor = f" + {format_number(coefficient)}*"
             if record_symbolic_operations:
                 factor_smp = coefficient
 
@@ -452,7 +462,7 @@ def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
             if record_symbolic_operations:
                 factor_smp = -1.0
         else:
-            factor = f" - {coefficient:f}*"
+            factor = f" - {format_number(coefficient)}*"
             if record_symbolic_operations:
                 factor_smp = -coefficient
 

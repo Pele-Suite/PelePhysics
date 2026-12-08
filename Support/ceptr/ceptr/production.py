@@ -1029,7 +1029,7 @@ def production_rate(
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" -= {coefficient:f} * qdot;",
+                                f" -= {cu.format_number(coefficient)} * qdot;",
                             )
                             coefficient = syms.convert_number_to_int(coefficient)
                             syms.wdot_smp[species_info.ordered_idx_map[symbol]] -= (
@@ -1050,7 +1050,7 @@ def production_rate(
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" += {coefficient:f} * qdot;",
+                                f" += {cu.format_number(coefficient)} * qdot;",
                             )
                             coefficient = syms.convert_number_to_int(coefficient)
                             syms.wdot_smp[species_info.ordered_idx_map[symbol]] += (
@@ -1485,7 +1485,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" -= {coefficient:f} * qdot;",
+                                f" -= {cu.format_number(coefficient)} * qdot;",
                             )
                 for b in reaction.products:
                     if b == a[0] and reaction.products[b] == a[1]:
@@ -1499,7 +1499,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" += {coefficient:f} * qdot;",
+                                f" += {cu.format_number(coefficient)} * qdot;",
                             )
             cw.writer(fstream, "}")
             cw.writer(fstream)

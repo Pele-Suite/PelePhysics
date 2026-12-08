@@ -307,6 +307,31 @@ def test_plog_summed_expressions(tmp_path):
             assert math.isclose(eval(dlnk_code, env), dlnk_ref, rel_tol=1e-5)
 
 
+def test_fractional_coefficients_full_precision(tmp_path):
+    """Fractional coefficients keep full precision in the generated code.
+
+    Regression test: productionRate rounded them to six decimals.
+    """
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = [
+        {
+            "equation": "0.123456789 H2 + 0.0617283945 O2 => 0.123456789 H2O",
+            "rate-constant": {"A": 1.0e10, "b": 0.0, "Ea": 0.0},
+        }
+    ]
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    conv = converter.Converter(ct.Solution(fname), None, "homogeneous")
+    conv.writer()
+    text = conv.hdrname.read_text()
+    assert "0.123456789 * qdot" in text
+    assert "0.0617283945 * qdot" in text
+    assert "0.123457 * qdot" not in text and "0.061728 * qdot" not in text
+    assert "pow(std::max(sc[0], 0.0), 0.123456789)" in text
+
+
 def test_air():
     """Test mechanism generation of air."""
     mech_path = mechanism_path("air")

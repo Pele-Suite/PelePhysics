@@ -2847,7 +2847,7 @@ def qssa_return_coeff(mechanism, species_info, reaction, reagents, syms):
                 else:
                     conc = (
                         f"pow(sc[{species_info.ordered_idx_map[symbol]}],"
-                        f" {float(coefficient):f})"
+                        f" {cu.format_number(coefficient)})"
                     )
                 conc_smp = syms.sc_smp[species_info.ordered_idx_map[symbol]] ** float(
                     coefficient

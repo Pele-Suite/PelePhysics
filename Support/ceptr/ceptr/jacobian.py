@@ -1043,12 +1043,14 @@ def ajac_reaction_d(
                 if coefficient == 1.0:
                     terms.append(f"h_RT[{k}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT[{k}]")
+                    terms.append(f"{cu.format_number(coefficient)}*h_RT[{k}]")
             else:
                 if coefficient == 1.0:
                     terms.append(f"h_RT_qss[{k - n_species}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT_qss[{k - n_species}]")
+                    terms.append(
+                        f"{cu.format_number(coefficient)}*h_RT_qss[{k - n_species}]"
+                    )
         dlnkcdt_s += "-(" + " + ".join(terms) + ")"
         terms = []
         for symbol, coefficient in sorted(
@@ -1059,17 +1061,19 @@ def ajac_reaction_d(
                 if coefficient == 1.0:
                     terms.append(f"h_RT[{k}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT[{k}]")
+                    terms.append(f"{cu.format_number(coefficient)}*h_RT[{k}]")
             else:
                 if coefficient == 1.0:
                     terms.append(f"h_RT_qss[{k - n_species}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT_qss[{k - n_species}]")
+                    terms.append(
+                        f"{cu.format_number(coefficient)}*h_RT_qss[{k - n_species}]"
+                    )
         dlnkcdt_s += " + (" + " + ".join(terms) + ")"
         if sum_nuk > 0:
-            dlnkcdt_s += f" - {sum_nuk:f}"
+            dlnkcdt_s += f" - {cu.format_number(sum_nuk)}"
         elif sum_nuk < 0:
-            dlnkcdt_s += f" + {-sum_nuk:f}"
+            dlnkcdt_s += f" + {cu.format_number(-sum_nuk)}"
         dlnkcdt_s += ")"
         cw.writer(fstream, f"dlnKcdT = {dlnkcdt_s};")
 
@@ -1426,7 +1430,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
         if symbol not in species_info.qssa_species_list:
             if symbol == r:
                 if order > 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     if (order - 1) == 1.0:
                         conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
                     else:
@@ -1445,16 +1449,16 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
                                 f"pow(std::max(sc[{idx}],"
-                                f" {cu.sc_cutoff(exponent)}),{exponent:f})"
+                                f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                             )
                     phi += [conc]
                 elif order < 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     exponent = order - 1.0
                     idx = species_info.ordered_idx_map[symbol]
                     conc = (
                         f"pow(std::max(sc[{idx}],"
-                        f" {cu.sc_cutoff(exponent)}),{exponent:f})"
+                        f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                     )
                     phi += [conc]
             else:
@@ -1473,14 +1477,14 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                     else:
                         conc = (
                             f"pow(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
-                            f" {cu.sc_cutoff(order)}), {order:f})"
+                            f" {cu.sc_cutoff(order)}), {cu.format_number(order)})"
                         )
                 phi += [conc]
         # Symbol is in qssa_species_list
         else:
             if symbol == r:
                 if order > 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     if (order - 1) == 1.0:
                         idx = (
                             species_info.ordered_idx_map[symbol]
@@ -1499,7 +1503,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                                 species_info.ordered_idx_map[symbol]
                                 - species_info.n_species
                             )
-                            conc = f"pow(sc_qss[{idx}],{exponent:f})"
+                            conc = f"pow(sc_qss[{idx}],{cu.format_number(exponent)})"
                     phi += [conc]
             else:
                 if order == 1.0:
@@ -1515,7 +1519,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                             species_info.ordered_idx_map[symbol]
                             - species_info.n_species
                         )
-                        conc = f"pow(sc_qss[{idx}], {order:f})"
+                        conc = f"pow(sc_qss[{idx}], {cu.format_number(order)})"
                 phi += [conc]
 
     if phi:
