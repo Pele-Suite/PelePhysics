@@ -105,11 +105,13 @@ from the top of PelePhysics, with AMReX and `SUNDIALS` from the submodules
   cmake --build build --parallel 4
   ctest --test-dir build --output-on-failure
 
-This builds and runs the 2D tests that CI runs; ``-DPELE_DIM=3
--DPELE_ENABLE_EB=ON`` builds the 3D ones (``UtilityUnitTest``, ``PMFReader``,
-``Spray``, not run with EB, and the 3D and EB radiation tests), and ``-DPELE_ENABLE_MPI``,
-``-DPELE_ENABLE_CUDA``, ``-DPELE_ENABLE_HIP`` or ``-DPELE_ENABLE_SYCL`` build
-for MPI or a GPU. Each test runs in its own directory under
+This builds and runs the 2D tests that CI runs, but for ``IgnitionDelay`` and
+``Jacobian``, which only the ``GNUmakefile`` builds for now. ``-DPELE_DIM=3
+-DPELE_ENABLE_EB=ON`` builds the 3D ones (``UtilityUnitTest``, ``PMFReader``
+and the 3D and EB radiation tests, and ``Spray``, which only runs in 2D
+without EB), and ``-DPELE_ENABLE_MPI=ON``, ``-DPELE_ENABLE_CUDA=ON``,
+``-DPELE_ENABLE_HIP=ON`` or ``-DPELE_ENABLE_SYCL=ON`` build for MPI or a
+GPU. Each test runs in its own directory under
 ``build/Testing/Exec``, with its output in ``<test>.log``.
 ``Support/cmake/PelePhysicsLib.cmake`` builds the PelePhysics library for
 each combination of models, from the same sources as the ``GNUmakefile``.

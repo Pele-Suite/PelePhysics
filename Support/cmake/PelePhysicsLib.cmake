@@ -22,14 +22,20 @@
 # makes the OBJECT library <target>. Its compile definitions are PUBLIC: they
 # change PelePhysics' headers (EosParams.H with spray, say), so the code that
 # includes them must have them too. It links AMReX::amrex and SUNDIALS
-# (sundials_cvode, sundials_arkode), which must be targets already: AMReX
-# added with add_subdirectory (built without SUNDIALS: its SUNDIALS interface,
-# from AMReX_SOURCE_DIR, is compiled in here). The dimension and GPU backend
-# are AMReX's. A source a Make.package lists
-# that is not in PelePhysics is the code's own (Spray's
-# SprayParticlesInitInsert.cpp), and is left out.
+# (sundials_cvode, sundials_arkode), which must be targets already, AMReX
+# added with add_subdirectory. When AMReX is built without SUNDIALS, its
+# SUNDIALS interface (from AMReX_SOURCE_DIR) is compiled in here, and the
+# code sets up the SUNDIALS context (amrex::sundials::Initialize). The
+# dimension (AMReX built for one) and the GPU backend are AMReX's. A source a
+# Make.package lists that is the code's own (Spray's
+# SprayParticlesInitInsert.cpp) is left out.
+# A second call with the same <target> and the same options does nothing.
 
-# The sources a Make.package lists (CEXE_sources), as paths in its directory.
+# The sources Make.package files list that each code provides itself.
+set(PELE_PHYSICS_CODE_SOURCES SprayParticlesInitInsert.cpp)
+
+# The sources a Make.package lists (CEXE_sources), as paths in its directory,
+# but for the code's own (PELE_PHYSICS_CODE_SOURCES).
 function(_pele_make_package out dir)
   set(mp ${dir}/Make.package)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${mp})
@@ -39,8 +45,12 @@ function(_pele_make_package out dir)
     string(REGEX REPLACE "^[ \t]*CEXE_sources[ \t]*\\+?=[ \t]*" "" line "${line}")
     string(REGEX REPLACE "[ \t]+" ";" files "${line}")
     foreach(f IN LISTS files)
-      if(f AND EXISTS ${dir}/${f})
+      if(NOT f)
+        continue()
+      elseif(EXISTS ${dir}/${f})
         list(APPEND srcs ${dir}/${f})
+      elseif(NOT f IN_LIST PELE_PHYSICS_CODE_SOURCES)
+        message(FATAL_ERROR "${mp} lists ${f}, which is not there")
       endif()
     endforeach()
   endforeach()
@@ -59,6 +69,10 @@ function(pele_physics_lib target)
     message(FATAL_ERROR "pele_physics_lib(${target}): EOS, CHEMISTRY and TRANSPORT are required")
   endif()
   if(TARGET ${target})
+    get_target_property(prev ${target} PELE_PHYSICS_LIB_OPTIONS)
+    if(NOT prev STREQUAL "${ARGN}")
+      message(FATAL_ERROR "pele_physics_lib(${target}): already made with other options (${prev})")
+    endif()
     return()
   endif()
 
@@ -142,6 +156,7 @@ function(pele_physics_lib target)
   endif()
 
   add_library(${target} OBJECT)
+  set_target_properties(${target} PROPERTIES PELE_PHYSICS_LIB_OPTIONS "${ARGN}")
   set(dirs ${src} ${src}/Eos ${pp}/Mechanisms)
   foreach(p IN LISTS packages)
     _pele_make_package(s ${src}/${p})
@@ -154,16 +169,18 @@ function(pele_physics_lib target)
   target_include_directories(${target} SYSTEM PUBLIC ${mech})
   target_compile_definitions(${target} PUBLIC ${defs})
 
-  # AMReX's SUNDIALS interface, which the reactors use.
-  set(amrex_sundials ${AMReX_SOURCE_DIR}/Src/Extern/SUNDIALS)
-  if(NOT EXISTS ${amrex_sundials}/AMReX_Sundials_Core.cpp)
-    message(FATAL_ERROR "pele_physics_lib(${target}): AMReX's sources not found (AMReX_SOURCE_DIR)")
+  # AMReX's SUNDIALS interface, which the reactors use, unless AMReX has it.
+  if(NOT AMReX_SUNDIALS)
+    set(amrex_sundials ${AMReX_SOURCE_DIR}/Src/Extern/SUNDIALS)
+    if(NOT EXISTS ${amrex_sundials}/AMReX_Sundials_Core.cpp)
+      message(FATAL_ERROR "pele_physics_lib(${target}): AMReX's sources not found (AMReX_SOURCE_DIR)")
+    endif()
+    target_sources(${target} PRIVATE
+      ${amrex_sundials}/AMReX_Sundials_Core.cpp
+      ${amrex_sundials}/AMReX_NVector_MultiFab.cpp
+      ${amrex_sundials}/AMReX_SUNMemory.cpp)
+    target_include_directories(${target} SYSTEM PUBLIC ${amrex_sundials})
   endif()
-  target_sources(${target} PRIVATE
-    ${amrex_sundials}/AMReX_Sundials_Core.cpp
-    ${amrex_sundials}/AMReX_NVector_MultiFab.cpp
-    ${amrex_sundials}/AMReX_SUNMemory.cpp)
-  target_include_directories(${target} SYSTEM PUBLIC ${amrex_sundials})
 
   target_link_libraries(${target} PUBLIC sundials_arkode sundials_cvode AMReX::amrex)
   if(AMReX_GPU_BACKEND STREQUAL "CUDA")

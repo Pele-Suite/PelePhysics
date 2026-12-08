@@ -179,9 +179,10 @@ endif()
 # Make.package names and each code provides
 pele_physics_lib(pp_spray EOS Fuego CHEMISTRY heptane_3sp TRANSPORT Simple SPRAY_FUEL_NUM 1)
 pele_test_exe(Spray Spray pp_spray ${PELE_TESTS_SRC}/Spray/SprayParticlesInitInsert.cpp)
-# Built, not run, with EB: SprayParticleContainer needs an EB factory there
-# (updateParticles), which the test's MultiFabs do not have
-if(NOT PELE_ENABLE_EB)
+# Run in 2D without EB only, built in every build: its inputs are 2D, and
+# with EB SprayParticleContainer needs an EB factory (updateParticles), which
+# the test's MultiFabs do not have
+if(PELE_DIM EQUAL 2 AND NOT PELE_ENABLE_EB)
   pele_test_run(Spray Spray Spray inputs)
 endif()
 
