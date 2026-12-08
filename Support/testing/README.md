@@ -39,8 +39,18 @@ pele_add_test(NAME POneSingle COMMAND $<TARGET_FILE:POneSingle.exe>
 
 Both functions run every test the same way: under MPI on `PELE_NP` ranks (4,
 or 2 with a GPU; `RANKS` overrides) when `PELE_ENABLE_MPI` is on, with
-AMReX's FPE traps when `PELE_ENABLE_FPE_TRAP_FOR_TESTS` is on (not on
-macOS), and with the output kept in `<NAME>.log`.
+AMReX's FPE traps when `PELE_ENABLE_FPE_TRAP_FOR_TESTS` is on and AMReX is
+built for them (`-DAMReX_TESTING=ON`, or a GCC Debug build; not on macOS:
+see `pele_fpe_options`), and with the output kept in `<NAME>.log`.
+
+The traps need AMReX compiled for them: a code calls
+`pele_testing_amrex_options()` before adding AMReX. It defines
+`PELE_ENABLE_FPE_TRAP_FOR_TESTS` (off by default; CI turns it on) and, when
+it is on, builds AMReX in testing mode (`AMReX_TESTING`). Tests in a build
+whose AMReX is not built for traps run without them, with a warning. Optimized code
+otherwise evaluates both sides of guarded expressions such as `b > 0 ? a/b :
+0`, and the traps report the exceptions, which change no result
+(AMReX-Codes/amrex#6309).
 
 ## Where the numbers come from
 
