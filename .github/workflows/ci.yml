@@ -379,7 +379,8 @@ jobs:
   # CodeQL over the tests' covering set (pele-covering-set), 2D and 3D EB:
   # the one analysis of PelePhysics' code, which PeleC and PeleLMeX leave out
   # of theirs. Report-only (not in CI-Status), so that a CodeQL or upload
-  # outage does not block a PR.
+  # outage does not block a PR. 2D's set, about three times 3D EB's, is
+  # split in two jobs (pele-covering-set-1 and -2), each its own category.
   Lint-codeql:
     name: Lint-codeql (${{matrix.label}})
     needs: Detect-Changes
@@ -394,12 +395,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - config: 2d
-            label: '2D, covering set'
+          - config: 2d-1
+            label: '2D, covering set 1/2'
             cmake_args: ''
+            target: pele-covering-set-1
+          - config: 2d-2
+            label: '2D, covering set 2/2'
+            cmake_args: ''
+            target: pele-covering-set-2
           - config: 3d-eb
             label: '3D EB, covering set'
             cmake_args: '-DPELE_DIM=3 -DPELE_ENABLE_EB=ON'
+            target: pele-covering-set
     steps:
       - name: Clone PelePhysics
         uses: actions/checkout@v7
@@ -424,7 +431,7 @@ jobs:
         uses: ./.github/actions/codeql
         with:
           # No ccache: CodeQL sees only the compiles that run
-          build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) --target pele-covering-set
+          build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) --target ${{matrix.target}}
           category: /language:cpp/config:${{matrix.config}}
           exclude: |
             -**/Mechanisms/**
