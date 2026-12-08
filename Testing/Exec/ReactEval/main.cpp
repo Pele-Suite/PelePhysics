@@ -9,9 +9,8 @@
 #include <AMReX_ParmParse.H>
 #include <PltFileManager.H>
 
-#ifdef AMREX_USE_GPU
-#include <AMReX_SUNMemory.H>
-#endif
+#include <AMReX_OpenMP.H>
+#include <AMReX_Sundials.H>
 
 #include "mechanism.H"
 #include <GPU_misc.H>
@@ -30,6 +29,11 @@ int
 main(int argc, char* argv[])
 {
   amrex::Initialize(argc, argv);
+  // AMReX built with SUNDIALS (GNU make) sets up its SUNDIALS context;
+  // without (CMake), it is set up here, as in PeleC and PeleLMeX
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Initialize(amrex::OpenMP::get_max_threads());
+#endif
   {
 
     amrex::Real strt_time = amrex::ParallelDescriptor::second();
@@ -697,6 +701,9 @@ main(int argc, char* argv[])
     amrex::Print() << " \n >> React::main() " << run_time << "\n\n";
   }
 
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Finalize();
+#endif
   amrex::Finalize();
 
   return 0;

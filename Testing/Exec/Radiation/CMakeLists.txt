@@ -1,4 +1,4 @@
-# Radiation unit tests, built and run by PeleLMeX's CMake
+# Radiation unit tests, built and run by PelePhysics' CMake and PeleLMeX's
 # (add_subdirectory). Each test's Checker sets its exit code.
 include(${CMAKE_CURRENT_LIST_DIR}/../../../Support/testing/PeleTesting.cmake)
 
@@ -7,7 +7,7 @@ file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/kpDB" DESTINATION "${CMAKE_CURRENT_BINARY
 function(add_test_rad TEST_NAME)
   add_executable(${TEST_NAME}.exe tst${TEST_NAME}.cpp)
   target_link_libraries(${TEST_NAME}.exe PRIVATE AMReX::amrex)
-  target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_SOURCE_DIR}/Submodules/PelePhysics/Source/Radiation)
+  target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../Source/Radiation)
   target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
   if(PELE_ENABLE_CUDA)
     setup_target_for_cuda_compilation(${TEST_NAME}.exe)
@@ -31,7 +31,7 @@ else()
   add_test_rad(POneSingle)
   add_test_rad(POneSingleAF)
   add_test_rad(POneMultiAF)
-  if(PELE_DIM GREATER 2)
-    add_test_rad(POneMulti)
-  endif()
+endif()
+if(PELE_DIM GREATER 2)
+  add_test_rad(POneMulti)
 endif()
