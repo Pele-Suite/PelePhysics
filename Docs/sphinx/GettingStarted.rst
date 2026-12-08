@@ -114,8 +114,10 @@ without EB), and ``-DPELE_ENABLE_MPI=ON``, ``-DPELE_ENABLE_CUDA=ON``,
 GPU (CI only compiles the GPU builds, and only their covering set:
 ``cmake --build build --target pele-covering-set`` builds every source and
 compile-time option once). ``Jacobian`` checks the analytical Jacobian of
-``dodecane_lu_qss``; CI first regenerates that mechanism with CEPTR's
-``--qss_symbolic_jacobian``. Each test runs in its own directory under
-``build/Testing/Exec``, with its output in ``<test>.log``.
+``dodecane_lu_qss`` as committed; CI's gcc build first regenerates that
+mechanism with CEPTR's ``--qss_symbolic_jacobian``. Each test runs in its
+own directory under ``build/Testing/Exec``, with its output in
+``<test>.log``. PelePhysics' CI builds the tests with CMake only, not with
+their ``GNUmakefile``.
 ``Support/cmake/PelePhysicsLib.cmake`` builds the PelePhysics library for
 each combination of models, from the same sources as the ``GNUmakefile``.

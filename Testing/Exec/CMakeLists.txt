@@ -9,7 +9,15 @@
 # compile-time option (EOS, transport, LCT, manifold, soot, spray,
 # radiation), at least once, rather than every combination. CI's GPU builds
 # (compile only) and CodeQL build it; a new option value or test needs an
-# executable in it (pele_cover).
+# executable in it (pele_cover). A test's mechanism-specific code (#ifdef
+# <species>_ID) is covered only for the mechanisms in the set; left out:
+# IgnitionDelay's Fuego build (dodecane_lu, a large mechanism), and with SYCL
+# all of IgnitionDelay (Manifold only), and Jacobian.
+
+# Support, which the inputs' ../../../Support/... paths reach from the run
+# directories (_pele_run_dir); and Python, for IgnitionDelay's scripts
+_pele_link(${CMAKE_CURRENT_SOURCE_DIR}/../../Support ${CMAKE_CURRENT_BINARY_DIR}/Support)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 # The executable <exe> of the test directory <dir>: the sources its
 # Make.package lists, and any more given, against the library <lib>.
@@ -27,40 +35,38 @@ function(pele_test_exe exe dir lib)
   endif()
 endfunction()
 
-# The test <name>: <exe> on <input> of its test directory, then run-time
-# options, in <dir>/runs/<name>: a directory of its own (tests of one
-# executable can run at once), three levels below this one, as the inputs
-# are below PelePhysics, so that their ../../../Support/... paths reach
-# Support (linked here).
-function(pele_test_run name exe input)
+# The run directory of the test <name> of <exe>, in <out>: <dir>/runs/<name>,
+# a directory of its own (tests of one executable can run at once), three
+# levels below this one, as the inputs are below PelePhysics.
+function(_pele_run_dir out exe name)
   get_target_property(dir ${exe} PELE_TEST_DIR)
   set(run ${CMAKE_CURRENT_BINARY_DIR}/${dir}/runs/${name})
   file(MAKE_DIRECTORY ${run})
+  set(${out} ${run} PARENT_SCOPE)
+endfunction()
+
+# The test <name>: <exe> on <input> of its test directory, then run-time
+# options.
+function(pele_test_run name exe input)
+  _pele_run_dir(run ${exe} ${name})
+  get_target_property(dir ${exe} PELE_TEST_DIR)
   pele_add_test(NAME ${name} COMMAND $<TARGET_FILE:${exe}>
                 INPUT ${CMAKE_CURRENT_SOURCE_DIR}/${dir}/${input} ARGS ${ARGN}
                 WORKING_DIRECTORY ${run} LABELS unit)
 endfunction()
-# IgnitionDelay's scripts
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-# The IgnitionDelay test <name>: exec_ignDelay.sh's estimate and refinement
-# with <exe> on inputs/inputs.0d_<case>, then check_ignDelay.py with the
-# expected delay and tolerance given (default: its own). Skipped (exit code
-# 77) without numpy, but in CI.
-function(pele_ignition_test name exe case)
-  get_target_property(dir ${exe} PELE_TEST_DIR)
-  set(run ${CMAKE_CURRENT_BINARY_DIR}/${dir}/runs/${name})
-  file(MAKE_DIRECTORY ${run})
-  set(src ${CMAKE_CURRENT_SOURCE_DIR}/${dir})
-  _pele_fpe_options(fpe)
-  _pele_sh(options ${fpe})
-  _pele_sh(check ${ARGN})
-  set(py ${Python3_EXECUTABLE})
-  set(cmd "if ! ${py} -c 'import numpy' 2>/dev/null; then echo '${name}: no numpy'; [ -n \"$CI\" ] && exit 1; exit 77; fi && set -o pipefail && (PYTHON=${py} bash ${src}/exec_ignDelay.sh ${case} $<TARGET_FILE:${exe}> ${options} && ${py} ${src}/check_ignDelay.py ${check}) 2>&1 | tee ${name}.log")
-  _pele_register(${name} "${cmd}" ${run} 1 unit ${run}/${name}.log 7200 "" FALSE FALSE)
-  set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+# The IgnitionDelay test <name>: exec_ignDelay.sh with <exe> on
+# inputs/inputs.0d_<case>, its delay checked against <expected> within
+# <factor> times its uncertainty (check_ignDelay.py). One rank: the script
+# runs the executable. Skipped without numpy (the script's exit code 77).
+function(pele_ignition_test name exe case expected factor)
+  _pele_run_dir(run ${exe} ${name})
+  pele_add_test(NAME ${name} COMMAND "bash ${CMAKE_CURRENT_SOURCE_DIR}/IgnitionDelay/exec_ignDelay.sh"
+                ARGS --check ${expected} ${factor} ${case} $<TARGET_FILE:${exe}>
+                RANKS 1 WORKING_DIRECTORY ${run} LABELS unit)
+  set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77
+                       ENVIRONMENT PYTHON=${Python3_EXECUTABLE})
 endfunction()
-_pele_link(${CMAKE_CURRENT_SOURCE_DIR}/../../Support ${CMAKE_CURRENT_BINARY_DIR}/Support)
 
 # Adds executables to pele-covering-set (made at the end, with Radiation's).
 function(pele_cover)
@@ -93,8 +99,9 @@ if(PELE_DIM EQUAL 2)
   pele_test_exe(TranEval-LiDryer-noLCT TranEval pp_LiDryer_Simple)
   pele_test_run(TranEval.LiDryer-noLCT TranEval-LiDryer-noLCT inputs.2d_Simple)
   pele_test_run(TranEval.LiDryer-noLCT.Matrix TranEval-LiDryer-noLCT inputs.2d_Simple_Matrix)
-  # Constant transport is in pp_gammalaw's, and Simple's in the LiDryer ones
-  pele_cover(TranEval-Sutherland TranEval-LiDryer TranEval-LiDryer-noLCT)
+  # Constant transport is in pp_gammalaw's, and Simple's without LCT in
+  # ReactEval-drm19's
+  pele_cover(TranEval-Sutherland TranEval-LiDryer)
   # Simple's matrix diffusion and LCT conductivity, with air and LiDryer
   foreach(x Simple LiDryer)
     set(n TranEval.${x})
@@ -138,7 +145,7 @@ if(PELE_DIM EQUAL 2)
     pele_test_exe(EosEval-Manifold EosEval pp_eos_Manifold)
     pele_test_run(EosEval.Manifold.Table EosEval-Manifold inputs.2d.table2d)
     pele_test_run(EosEval.Manifold.Network EosEval-Manifold inputs.2d.network)
-    pele_cover(TranEval-Manifold)
+    pele_cover(TranEval-Manifold EosEval-Manifold)
   endif()
 
   # ReactEval: each reactor, on both data layouts, with drm19 and LiDryer
@@ -158,7 +165,8 @@ if(PELE_DIM EQUAL 2)
       endforeach()
     endforeach()
   endforeach()
-  pele_cover(ReactEval-LiDryer)
+  # drm19: ReactEval's CH4 fuel (#ifdef CH4_ID)
+  pele_cover(ReactEval-drm19)
 
   # IgnitionDelay: a 0D reactor's ignition delay, estimated, refined and
   # checked by its Python scripts (with numpy), for dodecane_lu and a 1D
@@ -166,7 +174,7 @@ if(PELE_DIM EQUAL 2)
   pele_physics_lib(pp_ign_dodecane EOS Fuego CHEMISTRY dodecane_lu TRANSPORT Simple
                    DEFINITIONS MOD_REACTOR)
   pele_test_exe(IgnitionDelay-dodecane IgnitionDelay pp_ign_dodecane)
-  pele_ignition_test(IgnitionDelay.dodecane IgnitionDelay-dodecane firstpass)
+  pele_ignition_test(IgnitionDelay.dodecane IgnitionDelay-dodecane firstpass 0.0763 10)
   if(NOT PELE_ENABLE_SYCL)
     pele_physics_lib(pp_ign_manifold EOS Manifold CHEMISTRY Null TRANSPORT Manifold
                      MANIFOLD_DIM 1 DEFINITIONS MOD_REACTOR)
@@ -193,20 +201,21 @@ if(PELE_DIM EQUAL 3)
   pele_cover(PMFReader)
 endif()
 
-# Jacobian: the analytical Jacobian of dodecane_lu_qss against finite
-# differences. Its main needs only the mechanism, so it is built from the
-# two, on the host (a check of what CEPTR generates; CI regenerates the
-# mechanism first, with --qss_symbolic_jacobian). Not in pele-covering-set:
+# Jacobian: dodecane_lu_qss's analytical Jacobian against finite
+# differences, a check of what CEPTR generates (CI regenerates the mechanism
+# first, with --qss_symbolic_jacobian). Its main needs only the mechanism,
+# so it is built from the two, on the host, in 2D. Not in pele-covering-set:
 # its mechanism is one of the largest, and CodeQL leaves the mechanisms out.
-if(AMReX_GPU_BACKEND STREQUAL "NONE")
+if(PELE_DIM EQUAL 2 AND AMReX_GPU_BACKEND STREQUAL "NONE")
   set(mech ${CMAKE_CURRENT_SOURCE_DIR}/../../Mechanisms/dodecane_lu_qss)
   add_executable(Jacobian Jacobian/main.cpp ${mech}/mechanism.cpp)
   set_target_properties(Jacobian PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Jacobian)
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Jacobian PELE_TEST_DIR Jacobian)
   target_include_directories(Jacobian SYSTEM PRIVATE ${mech})
   target_link_libraries(Jacobian PRIVATE AMReX::amrex)
-  pele_add_test(NAME Jacobian COMMAND $<TARGET_FILE:Jacobian>
-                WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Jacobian LABELS unit)
+  _pele_run_dir(run Jacobian Jacobian)
+  pele_add_test(NAME Jacobian COMMAND $<TARGET_FILE:Jacobian> WORKING_DIRECTORY ${run}
+                LABELS unit)
 endif()
 
 # Spray: the test's own SprayParticlesInitInsert.cpp, which Spray's

@@ -12,8 +12,8 @@ function(add_test_rad TEST_NAME)
   if(PELE_ENABLE_CUDA)
     setup_target_for_cuda_compilation(${TEST_NAME}.exe)
   endif()
-  # In PelePhysics' covering set (Testing/Exec/CMakeLists.txt): one source
-  # each
+  # In PelePhysics' covering set (pele_cover in Testing/Exec/CMakeLists.txt,
+  # which PeleLMeX, also including this file, does not have): one source each
   set_property(GLOBAL APPEND PROPERTY PELE_COVERING_SET ${TEST_NAME}.exe)
 
   set(inputs ${CMAKE_CURRENT_SOURCE_DIR}/inputs/inputs.tst${TEST_NAME})

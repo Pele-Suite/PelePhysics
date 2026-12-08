@@ -133,18 +133,14 @@ jobs:
       matrix:
         comp: [gnu, llvm, gnu-3d-eb, cuda, hip, sycl]
         include:
-          # Jacobian checks the mechanism CEPTR generates: regenerated first
-          # on the 2D host builds.
           - comp: gnu
             host: true
-            jacobian: true
             cmake_args: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'
           - comp: llvm
             host: true
-            jacobian: true
             cmake_args: '-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++'
           # The 3D and EB code: UtilityUnitTest, PMFReader, the 3D and EB
-          # radiation tests, Spray (built only)
+          # radiation tests, and Spray (built only)
           - comp: gnu-3d-eb
             host: true
             cmake_args: >-
@@ -162,11 +158,8 @@ jobs:
               -DGPU_TARGETS=gfx90a -DAMReX_GPU_RDC=OFF
             dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
           - comp: sycl
-            # Each link compiles the device code, which ccache cannot cache
-            # (~60 s per executable). Nothing runs on a device here, so link
-            # one device image rather than one per kernel, on all 4 cores.
-            # So the per-kernel device-code split, AMReX's default, is not
-            # covered here.
+            # One device image per link, not one per kernel (AMReX's
+            # default): each link compiles the device code, uncached.
             cmake_args: >-
               -DPELE_ENABLE_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx
               -DCMAKE_CXX_FLAGS=-fsycl -DAMReX_SYCL_SPLIT_KERNEL=OFF
@@ -186,17 +179,14 @@ jobs:
       CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
       BUILD_LOG: ${{github.workspace}}/build-output.txt
     steps:
-      # Python with numpy for IgnitionDelay's check, and Poetry for CEPTR
-      # (Jacobian), on the host builds
+      # Python with numpy for IgnitionDelay's scripts, on the host builds
       - uses: actions/setup-python@v7
         if: env.HOST_BUILD == 'true'
         with:
           python-version: '3.11'
       - name: Python Dependencies
         if: env.HOST_BUILD == 'true'
-        run: |
-          pip install numpy
-          pipx install poetry==1.4.2
+        run: pip install numpy
       - name: Clone PelePhysics
         uses: actions/checkout@v7
         with:
@@ -215,11 +205,14 @@ jobs:
       - name: Compiler Dependencies
         if: matrix.dependency_cmds
         run: ${{matrix.dependency_cmds}}
+      # Jacobian checks what CEPTR generates: its mechanism regenerated once,
+      # on gnu (Poetry as in the CEPTR job)
       - name: Regenerate the Jacobian's Mechanism
-        if: matrix.jacobian
+        if: matrix.comp == 'gnu'
         working-directory: Support/ceptr
         run: |
           MECH=${{github.workspace}}/Mechanisms/dodecane_lu_qss
+          pipx install poetry==1.4.2
           poetry install
           poetry run qssa -f ${MECH}/skeletal.yaml -n ${MECH}/non_qssa_list.yaml
           poetry run convert -f ${MECH}/qssa.yaml --qss_format_input ${MECH}/qssa_input_non_optimized.toml --qss_symbolic_jacobian
@@ -273,6 +266,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+      # For AMReX and SUNDIALS only: CodeQL's build disables it below
+      - name: Set Up Ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.config}}
       # -O0: the optimisation costs compile time and adds nothing to what
       # CodeQL extracts
       - name: Configure
@@ -287,10 +285,12 @@ jobs:
         uses: ./.github/actions/codeql
         with:
           # No ccache: CodeQL sees only the compiles that run
-          build: cmake --build build --parallel $(nproc) --target pele-covering-set
+          build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) --target pele-covering-set
           category: /language:cpp/config:${{matrix.config}}
           exclude: |
             -**/Mechanisms/**
+      - name: Save Ccache
+        uses: ./.github/actions/save-ccache
 
   # clang-tidy over the tests' CMake builds, 2D and 3D EB, for the code
   # PeleC's and PeleLMeX's builds (downstream.yml) do not reach: configured
