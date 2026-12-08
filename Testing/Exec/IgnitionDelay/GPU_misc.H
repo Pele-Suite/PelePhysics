@@ -41,7 +41,7 @@ initialize_data(
   X[O2_ID] = 1.0 / (equiv_ratio / 18.5 + 1 + 0.79 / 0.21);
   X[N2_ID] = 0.79 * X[O2_ID] / 0.21;
   X[fuel_id] = 1.0 - X[O2_ID] - X[N2_ID];
-  eos.X2Y(&X[0], &Y[0]);
+  eos.X2Y(X.data(), Y.data());
 #else
   Y[0] = 0.0; // Progress variable
   Y[1] = 1.0; // Density

@@ -8,9 +8,8 @@
 #include <AMReX_VisMF.H>
 #include <AMReX_ParmParse.H>
 
-#ifdef AMREX_USE_GPU
-#include <AMReX_SUNMemory.H>
-#endif
+#include <AMReX_OpenMP.H>
+#include <AMReX_Sundials.H>
 
 #include "mechanism.H"
 #include <GPU_misc.H>
@@ -34,9 +33,10 @@ int
 main(int argc, char* argv[])
 {
   amrex::Initialize(argc, argv);
-
-#ifdef AMREX_USE_GPU
-  amrex::sundials::Initialize();
+  // AMReX built with SUNDIALS (GNU make) sets up its SUNDIALS context;
+  // without (CMake), it is set up here, as in ReactEval
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Initialize(amrex::OpenMP::get_max_threads());
 #endif
   {
 
@@ -168,7 +168,7 @@ main(int argc, char* argv[])
 
     eos_parms.deallocate();
   }
-#ifdef AMREX_USE_GPU
+#ifndef AMREX_USE_SUNDIALS
   amrex::sundials::Finalize();
 #endif
   amrex::Finalize();

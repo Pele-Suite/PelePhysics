@@ -96,6 +96,14 @@ if(PELE_ENABLE_CUDA)
 endif()
 add_subdirectory(Submodules/sundials)
 
+# The third-party libraries the tests link, as one target: CI's CodeQL job
+# builds them before its analysis, which then sees only PelePhysics' compiles.
+add_custom_target(pele-third-party)
+foreach(lib AMReX::amrex sundials_cvode sundials_arkode)
+  get_target_property(target ${lib} ALIASED_TARGET)
+  add_dependencies(pele-third-party ${target})
+endforeach()
+
 if(PELE_ENABLE_MPI)
   find_package(MPI REQUIRED CXX)
 endif()

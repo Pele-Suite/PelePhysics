@@ -1,20 +1,56 @@
 # PelePhysics' unit tests: each test directory's executable, built against
 # a PelePhysics library (pele_physics_lib) per model combination, and run on
 # its inputs. A test passes when its executable exits with 0 (the
-# executables check their own results). 2D: the builds and runs of CI's
-# make loops (ci.yml); 3D: those of the 3d-eb test builds
-# (.github/scripts/test_builds.sh) that have an input to run.
+# executables check their own results), or, for IgnitionDelay, when its
+# Python check passes.
 #
-# Not here yet: IgnitionDelay (a script and a Python check) and Jacobian
-# (it needs the CEPTR-generated mechanism first).
+# The target pele-covering-set builds a covering set of the executables:
+# every source of PelePhysics and of the tests, and every value of each
+# compile-time option (EOS, transport, LCT, manifold, soot, spray,
+# radiation), at least once, rather than every combination. CI's GPU builds
+# (compile only) and CodeQL build it; a new option value or test needs an
+# executable in it (pele_cover). A test's mechanism-specific code (#ifdef
+# <species>_ID) is covered only for the mechanisms in the set; left out:
+# IgnitionDelay's Fuego build (dodecane_lu, a large mechanism), and with SYCL
+# all of IgnitionDelay (Manifold only), and Jacobian.
+
+# Support, which the inputs' ../../../Support/... paths reach from the run
+# directories (_pele_run_dir); and Python, for IgnitionDelay's scripts
+_pele_link(${CMAKE_CURRENT_SOURCE_DIR}/../../Support ${CMAKE_CURRENT_BINARY_DIR}/Support)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+# The areas of PelePhysics an executable of the test directory <dir> checks,
+# in <out>: Source's directories (and manifold, for the Manifold models), the
+# labels of its tests, by which CI's summary groups them (ctest -L <area>
+# runs one).
+function(_pele_test_areas out exe dir)
+  set(areas_UtilityUnitTest utility)
+  set(areas_PMFReader utility)
+  set(areas_TranEval transport)
+  set(areas_EosEval eos)
+  set(areas_ReactEval reactions)
+  set(areas_IgnitionDelay reactions)
+  set(areas_Soot soot)
+  set(areas_Spray spray)
+  if(NOT DEFINED areas_${dir})
+    message(FATAL_ERROR "_pele_test_areas: no areas for the test directory ${dir}")
+  endif()
+  set(areas ${areas_${dir}})
+  if(exe MATCHES "Manifold")
+    list(APPEND areas manifold)
+  endif()
+  set(${out} ${areas} PARENT_SCOPE)
+endfunction()
 
 # The executable <exe> of the test directory <dir>: the sources its
 # Make.package lists, and any more given, against the library <lib>.
 function(pele_test_exe exe dir lib)
   _pele_make_package(srcs ${CMAKE_CURRENT_SOURCE_DIR}/${dir})
   add_executable(${exe} ${srcs} ${ARGN})
+  _pele_test_areas(areas ${exe} ${dir})
   set_target_properties(${exe} PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${dir} PELE_TEST_DIR ${dir})
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${dir} PELE_TEST_DIR ${dir}
+    PELE_TEST_AREAS "${areas}")
   # The test's headers, and TestCheck.H
   target_include_directories(${exe} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${dir}
                                             ${CMAKE_CURRENT_SOURCE_DIR})
@@ -24,26 +60,52 @@ function(pele_test_exe exe dir lib)
   endif()
 endfunction()
 
-# The test <name>: <exe> on <input> of its test directory, then run-time
-# options, in <dir>/runs/<name>: a directory of its own (tests of one
-# executable can run at once), three levels below this one, as the inputs
-# are below PelePhysics, so that their ../../../Support/... paths reach
-# Support (linked here).
-function(pele_test_run name exe input)
+# The run directory of the test <name> of <exe>, in <out>: <dir>/runs/<name>,
+# a directory of its own (tests of one executable can run at once), three
+# levels below this one, as the inputs are below PelePhysics.
+function(_pele_run_dir out exe name)
   get_target_property(dir ${exe} PELE_TEST_DIR)
   set(run ${CMAKE_CURRENT_BINARY_DIR}/${dir}/runs/${name})
   file(MAKE_DIRECTORY ${run})
+  set(${out} ${run} PARENT_SCOPE)
+endfunction()
+
+# The test <name>: <exe> on <input> of its test directory, then run-time
+# options.
+function(pele_test_run name exe input)
+  _pele_run_dir(run ${exe} ${name})
+  get_target_property(dir ${exe} PELE_TEST_DIR)
+  get_target_property(areas ${exe} PELE_TEST_AREAS)
   pele_add_test(NAME ${name} COMMAND $<TARGET_FILE:${exe}>
                 INPUT ${CMAKE_CURRENT_SOURCE_DIR}/${dir}/${input} ARGS ${ARGN}
-                WORKING_DIRECTORY ${run} LABELS unit)
+                WORKING_DIRECTORY ${run} LABELS unit ${areas})
 endfunction()
-_pele_link(${CMAKE_CURRENT_SOURCE_DIR}/../../Support ${CMAKE_CURRENT_BINARY_DIR}/Support)
+
+# The IgnitionDelay test <name>: exec_ignDelay.sh with <exe> on
+# inputs/inputs.0d_<case>, its delay checked against <expected> within
+# <factor> times its uncertainty (check_ignDelay.py). One rank: the script
+# runs the executable. Skipped without numpy (the script's exit code 77).
+function(pele_ignition_test name exe case expected factor)
+  _pele_run_dir(run ${exe} ${name})
+  get_target_property(areas ${exe} PELE_TEST_AREAS)
+  pele_add_test(NAME ${name} COMMAND "bash ${CMAKE_CURRENT_SOURCE_DIR}/IgnitionDelay/exec_ignDelay.sh"
+                ARGS --check ${expected} ${factor} ${case} $<TARGET_FILE:${exe}>
+                RANKS 1 WORKING_DIRECTORY ${run} LABELS unit ${areas})
+  set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+  set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT PYTHON=${Python3_EXECUTABLE})
+endfunction()
+
+# Adds executables to pele-covering-set (made at the end, with Radiation's).
+function(pele_cover)
+  set_property(GLOBAL APPEND PROPERTY PELE_COVERING_SET ${ARGN})
+endfunction()
 
 # UtilityUnitTest (with TurbForcing in 3D)
 pele_physics_lib(pp_gammalaw EOS GammaLaw CHEMISTRY Null TRANSPORT Constant
                  DEFINITIONS MOD_REACTOR)
 pele_test_exe(UtilityUnitTest UtilityUnitTest pp_gammalaw)
 pele_test_run(UtilityUnitTest UtilityUnitTest input)
+pele_cover(UtilityUnitTest)
 
 if(PELE_DIM EQUAL 2)
   # TranEval: each transport model, with the LCT conductivity models compiled
@@ -64,6 +126,9 @@ if(PELE_DIM EQUAL 2)
   pele_test_exe(TranEval-LiDryer-noLCT TranEval pp_LiDryer_Simple)
   pele_test_run(TranEval.LiDryer-noLCT TranEval-LiDryer-noLCT inputs.2d_Simple)
   pele_test_run(TranEval.LiDryer-noLCT.Matrix TranEval-LiDryer-noLCT inputs.2d_Simple_Matrix)
+  # Constant transport is in pp_gammalaw's, and Simple's without LCT in
+  # ReactEval-drm19's
+  pele_cover(TranEval-Sutherland TranEval-LiDryer)
   # Simple's matrix diffusion and LCT conductivity, with air and LiDryer
   foreach(x Simple LiDryer)
     set(n TranEval.${x})
@@ -93,6 +158,7 @@ if(PELE_DIM EQUAL 2)
   foreach(eos Fuego SRK GammaLaw)
     pele_test_run(EosEval.${eos} EosEval-${eos} inputs.2d)
   endforeach()
+  pele_cover(EosEval-SRK EosEval-GammaLaw)
 
   # Manifold EOS and transport: not built with SYCL (as in CI)
   if(NOT PELE_ENABLE_SYCL)
@@ -106,6 +172,7 @@ if(PELE_DIM EQUAL 2)
     pele_test_exe(EosEval-Manifold EosEval pp_eos_Manifold)
     pele_test_run(EosEval.Manifold.Table EosEval-Manifold inputs.2d.table2d)
     pele_test_run(EosEval.Manifold.Network EosEval-Manifold inputs.2d.network)
+    pele_cover(TranEval-Manifold EosEval-Manifold)
   endif()
 
   # ReactEval: each reactor, on both data layouts, with drm19 and LiDryer
@@ -125,6 +192,23 @@ if(PELE_DIM EQUAL 2)
       endforeach()
     endforeach()
   endforeach()
+  # drm19: ReactEval's CH4 fuel (#ifdef CH4_ID)
+  pele_cover(ReactEval-drm19)
+
+  # IgnitionDelay: a 0D reactor's ignition delay, estimated, refined and
+  # checked by its Python scripts (with numpy), for dodecane_lu and a 1D
+  # manifold (not with SYCL, as above)
+  pele_physics_lib(pp_ign_dodecane EOS Fuego CHEMISTRY dodecane_lu TRANSPORT Simple
+                   DEFINITIONS MOD_REACTOR)
+  pele_test_exe(IgnitionDelay-dodecane IgnitionDelay pp_ign_dodecane)
+  pele_ignition_test(IgnitionDelay.dodecane IgnitionDelay-dodecane firstpass 0.0763 10)
+  if(NOT PELE_ENABLE_SYCL)
+    pele_physics_lib(pp_ign_manifold EOS Manifold CHEMISTRY Null TRANSPORT Manifold
+                     MANIFOLD_DIM 1 DEFINITIONS MOD_REACTOR)
+    pele_test_exe(IgnitionDelay-Manifold IgnitionDelay pp_ign_manifold)
+    pele_ignition_test(IgnitionDelay.Manifold IgnitionDelay-Manifold manifold 0.0766 10)
+    pele_cover(IgnitionDelay-Manifold)
+  endif()
 
   # Soot: both moment counts
   foreach(nmom 3 6)
@@ -132,6 +216,7 @@ if(PELE_DIM EQUAL 2)
                      SOOT_MOMENTS ${nmom})
     pele_test_exe(Soot-${nmom} Soot pp_soot${nmom})
     pele_test_run(Soot.${nmom} Soot-${nmom} inputs)
+    pele_cover(Soot-${nmom})
   endforeach()
 endif()
 
@@ -140,12 +225,32 @@ if(PELE_DIM EQUAL 3)
   pele_test_exe(PMFReader PMFReader pp_pmf)
   pele_test_run(PMFReader PMFReader inputs.3d
                 pmf.datafile=${CMAKE_CURRENT_SOURCE_DIR}/PMFReader/drm19_pmf.dat)
+  pele_cover(PMFReader)
+endif()
+
+# Jacobian: dodecane_lu_qss's analytical Jacobian against finite
+# differences, a check of what CEPTR generates (CI regenerates the mechanism
+# first, with --qss_symbolic_jacobian). Its main needs only the mechanism,
+# so it is built from the two, on the host, in 2D. Not in pele-covering-set:
+# its mechanism is one of the largest, and CodeQL leaves the mechanisms out.
+if(PELE_DIM EQUAL 2 AND AMReX_GPU_BACKEND STREQUAL "NONE")
+  set(mech ${CMAKE_CURRENT_SOURCE_DIR}/../../Mechanisms/dodecane_lu_qss)
+  add_executable(Jacobian Jacobian/main.cpp ${mech}/mechanism.cpp)
+  set_target_properties(Jacobian PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Jacobian PELE_TEST_DIR Jacobian
+    PELE_TEST_AREAS ceptr)
+  target_include_directories(Jacobian SYSTEM PRIVATE ${mech})
+  target_link_libraries(Jacobian PRIVATE AMReX::amrex)
+  _pele_run_dir(run Jacobian Jacobian)
+  pele_add_test(NAME Jacobian COMMAND $<TARGET_FILE:Jacobian> WORKING_DIRECTORY ${run}
+                LABELS unit ceptr)
 endif()
 
 # Spray: the test's own SprayParticlesInitInsert.cpp, which Spray's
 # Make.package names and each code provides
 pele_physics_lib(pp_spray EOS Fuego CHEMISTRY heptane_3sp TRANSPORT Simple SPRAY_FUEL_NUM 1)
 pele_test_exe(Spray Spray pp_spray ${CMAKE_CURRENT_SOURCE_DIR}/Spray/SprayParticlesInitInsert.cpp)
+pele_cover(Spray)
 # Run in 2D without EB only, built in every build: its inputs are 2D, and
 # with EB SprayParticleContainer needs an EB factory (updateParticles), which
 # the test's MultiFabs do not have
@@ -154,3 +259,17 @@ if(PELE_DIM EQUAL 2 AND NOT PELE_ENABLE_EB)
 endif()
 
 add_subdirectory(Radiation)
+
+# The covering set (see the top), with Radiation's tests
+get_property(covering GLOBAL PROPERTY PELE_COVERING_SET)
+add_custom_target(pele-covering-set)
+add_dependencies(pele-covering-set ${covering})
+# Its executables and their areas, one "<exe> <area>..." per line, for CI's
+# summary of the GPU builds (Support/testing/ci_summary.py built)
+set(lines "")
+foreach(exe IN LISTS covering)
+  get_target_property(areas ${exe} PELE_TEST_AREAS)
+  list(JOIN areas " " areas)
+  string(APPEND lines "${exe} ${areas}\n")
+endforeach()
+file(WRITE ${PROJECT_BINARY_DIR}/pele-covering-set.txt "${lines}")

@@ -1,22 +1,10 @@
+#include <cmath>
 #include <iostream>
-#include <vector>
-
-#include <AMReX_MultiFab.H>
-#include <AMReX_iMultiFab.H>
-#include <AMReX_Print.H>
-#include <AMReX_PlotFileUtil.H>
-#include <AMReX_VisMF.H>
-#include <AMReX_ParmParse.H>
-
-#ifdef AMREX_USE_GPU
-#include <AMReX_SUNMemory.H>
-#endif
-
-#include "mechanism.H"
-
-#include <PelePhysics.H>
-#include <ReactorBase.H>
 #include <random>
+
+// Only the mechanism: the CMake build compiles this file with the
+// mechanism's source alone
+#include "mechanism.H"
 
 void
 GotoNextLine(std::istream& is)
