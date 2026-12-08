@@ -136,7 +136,7 @@ jobs:
       # others before they report and save their caches.
       fail-fast: false
       matrix:
-        comp: [gnu, llvm, gnu-3d-eb, coverage, cuda, hip, sycl]
+        comp: [gnu, llvm, gnu-3d-eb, coverage, checked, cuda, hip, sycl]
         include:
           - comp: gnu
             label: 'gcc, 2D: build and run'
@@ -154,19 +154,23 @@ jobs:
             cmake_args: >-
               -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3
               -DPELE_ENABLE_EB=ON
-          # gcc's line coverage of Source while the 2D tests run (gcovr), at
-          # -O0 so that lines map to code. -fprofile-abs-path: ccache
-          # (CCACHE_BASEDIR) compiles with relative paths, which gcov cannot
-          # resolve from the build directory
+          # gcc's line coverage of Source while the 2D tests run (gcovr):
+          # Support/testing/coverage.cmake, as PeleC and PeleLMeX can use
           - comp: coverage
             label: 'gcc, 2D: coverage'
             host: true
             cmake_args: >-
+              -C Support/testing/coverage.cmake
               -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-              -DCMAKE_C_FLAGS_RELEASE='-O0 -DNDEBUG' -DCMAKE_CXX_FLAGS_RELEASE='-O0 -DNDEBUG'
-              -DCMAKE_C_FLAGS='--coverage -fprofile-abs-path'
-              -DCMAKE_CXX_FLAGS='--coverage -fprofile-abs-path'
-              -DCMAKE_EXE_LINKER_FLAGS=--coverage
+          # The 2D tests with AddressSanitizer, UndefinedBehaviorSanitizer and
+          # AMReX's checks (assertions, Array4 bounds, FABs made signalling
+          # NaN): Support/testing/checked.cmake, as PeleC and PeleLMeX can use
+          - comp: checked
+            label: 'gcc, 2D: sanitizers and AMReX checks'
+            host: true
+            cmake_args: >-
+              -C Support/testing/checked.cmake
+              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           - comp: cuda
             label: 'CUDA: compile the covering set'
             cmake_args: '-DPELE_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=80'

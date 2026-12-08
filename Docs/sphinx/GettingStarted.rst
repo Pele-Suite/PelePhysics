@@ -123,9 +123,14 @@ checks (``eos``, ``transport``, ``reactions``, ``soot``, ``spray``,
 --test-dir build -L soot`` runs one, and ``ctest --test-dir build
 --print-labels`` lists them. CI's job summaries give the results by label,
 and its coverage build the line coverage of ``Source`` by directory (with
-the report by file as the ``coverage-report`` artifact). PelePhysics' CI
-also builds some of the tests (``ReactEval``, ``TranEval``, ``Soot``,
-``Spray``, one ``Radiation`` test and ``UtilityUnitTest``) with their
+the report by file as the ``coverage-report`` artifact). Two initial caches
+configure the same builds as CI's: ``cmake -C
+Support/testing/coverage.cmake -B build`` (gcc's coverage, read with gcovr)
+and ``cmake -C Support/testing/checked.cmake -B build`` (AddressSanitizer,
+UndefinedBehaviorSanitizer, and AMReX's assertions, ``Array4`` bounds checks
+and signalling-NaN initialisation), in which ctest runs the tests as usual.
+PelePhysics' CI also builds some of the tests (``ReactEval``, ``TranEval``,
+``Soot``, ``Spray``, one ``Radiation`` test and ``UtilityUnitTest``) with their
 ``GNUmakefile`` (built, not run), to check ``Make.PelePhysics`` and the
 ``Make.package`` files it includes.
 ``Support/cmake/PelePhysicsLib.cmake`` builds the PelePhysics library for

@@ -15,6 +15,10 @@ its checks, and everything else is here.
 
   See the comments at the top of the file.
 - `pele_checks.py`: the checks, standard-library Python, also usable by hand.
+- `checked.cmake`, `coverage.cmake`: initial caches (`cmake -C <file>`) for
+  a checked build (sanitizers and AMReX's checks; `pele_add_test` and
+  `pele_add_case` set the sanitizers' run-time options) and a coverage build
+  (gcc, read with gcovr): the builds PelePhysics' CI runs its tests in.
 - `ci_summary.py`: GitHub Actions job summaries, by area: ctest's results
   (`ctest --output-junit`), what a build compiled, and gcovr's coverage
   (not in PelePhysics' CI yet). A

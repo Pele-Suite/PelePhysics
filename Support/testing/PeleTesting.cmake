@@ -49,7 +49,10 @@
 
 # Every test runs with FPE traps when PELE_ENABLE_FPE_TRAP_FOR_TESTS is on
 # (not on macOS), and under MPI when PELE_ENABLE_MPI is on: on PELE_NP ranks
-# (4, or 2 with a GPU) unless the test says otherwise.
+# (4, or 2 with a GPU) unless the test says otherwise. In a checked build
+# (Support/testing/checked.cmake, PELE_SANITIZERS) the sanitizers' run-time
+# options are set: no leak check yet (AMReX, SUNDIALS and MPI keep memory to
+# the end), and each UndefinedBehaviorSanitizer report with its stack.
 
 # The ranks a test runs on, and the MPI launch for them ("" without MPI).
 function(_pele_ranks out_np out_mpi ranks)
@@ -94,6 +97,10 @@ function(_pele_register name cmd dir np labels logs timeout cost no_ci will_fail
   endif()
   if(will_fail)
     set_tests_properties(${name} PROPERTIES WILL_FAIL TRUE)
+  endif()
+  if(PELE_SANITIZERS)
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT
+                 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1)
   endif()
 endfunction()
 
