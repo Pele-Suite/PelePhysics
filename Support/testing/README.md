@@ -1,16 +1,36 @@
 # Pele testing support
 
-Shared by PeleC and PeleLMeX through their PelePhysics submodule, so that
-both codes register cases the same way and verify them with the same checks.
-A code describes how its runs are driven once; each case then names its
-input and its checks, and everything else is here.
+Shared by PelePhysics, PeleC and PeleLMeX (the codes through their
+PelePhysics submodule), so that every test is registered and run the same
+way, and the codes' cases are verified with the same checks. A code
+describes how its runs are driven once; each case then names its input and
+its checks, and everything else is here.
 
-- `PeleTesting.cmake`: `pele_testing_setup` (once per code: how its runs are
-  driven) and `pele_add_case` (once per case, with the checks it needs). See
-  the comments at the top of the file.
+- `PeleTesting.cmake`:
+  - `pele_add_test`: one executable on one input, whose exit code is the
+    check (a `pele::testing::Checker` in it, say). For PelePhysics' tests and
+    the codes' unit tests; needs no setup.
+  - `pele_testing_setup` (once per code: how its runs are driven) and
+    `pele_add_case` (once per case, with the checks it needs).
+
+  See the comments at the top of the file.
 - `pele_checks.py`: the checks, standard-library Python, also usable by hand.
 - `test_pele_checks.py`: tests of the checks on synthetic outputs
   (`python3 -m pytest Support/testing`), run by PelePhysics' CI.
+
+## Running an executable: `pele_add_test`
+
+```cmake
+include(${CMAKE_SOURCE_DIR}/Submodules/PelePhysics/Support/testing/PeleTesting.cmake)
+pele_add_test(NAME POneSingle COMMAND $<TARGET_FILE:POneSingle.exe>
+              INPUT ${CMAKE_CURRENT_SOURCE_DIR}/inputs/inputs.tstPOneSingle
+              RANKS 2 LABELS regression)
+```
+
+Both functions run every test the same way: under MPI on `PELE_NP` ranks (4,
+or 2 with a GPU; `RANKS` overrides) when `PELE_ENABLE_MPI` is on, with
+AMReX's FPE traps when `PELE_ENABLE_FPE_TRAP_FOR_TESTS` is on (not on
+macOS), and with the output kept in `<NAME>.log`.
 
 ## Where the numbers come from
 

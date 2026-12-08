@@ -1,7 +1,18 @@
-# Regression and verification tests for the Pele codes, shared by PeleC and
-# PeleLMeX through their PelePhysics submodule. A code describes how its
-# runs are driven once (pele_testing_setup) and then lists its cases
-# (pele_add_case); the checks on each case come from its CHECKS.
+# Tests for the Pele codes and PelePhysics, shared by PeleC and PeleLMeX
+# through their PelePhysics submodule.
+#
+# pele_add_test runs one executable on one input: the executable's exit code
+# is the check (e.g. a pele::testing::Checker in it). PelePhysics' tests use
+# it, and the codes' unit tests can. Nothing to set up first.
+#
+#   include(${PELE_PHYSICS_HOME}/Support/testing/PeleTesting.cmake)
+#   pele_add_test(NAME POneSingle COMMAND $<TARGET_FILE:POneSingle.exe>
+#                 INPUT ${CMAKE_CURRENT_SOURCE_DIR}/inputs/inputs.tstPOneSingle)
+#
+# pele_add_case runs a code's case (a time-stepping run of PeleC or PeleLMeX)
+# and checks the run. A code describes how its runs are driven once
+# (pele_testing_setup) and then lists its cases; the checks on each case come
+# from its CHECKS.
 #
 #   include(${PELE_PHYSICS_HOME}/Support/testing/PeleTesting.cmake)
 #   pele_testing_setup(MAX_STEP_KEY amr.max_step ...)
@@ -36,7 +47,90 @@
 # with fcompare (PELE_TESTING_FCOMPARE, or AMReX's, built if the code
 # doesn't), and the two runs' summaries too.
 
-set(PELE_TESTING_DIR ${CMAKE_CURRENT_LIST_DIR})
+# Every test runs with FPE traps when PELE_ENABLE_FPE_TRAP_FOR_TESTS is on
+# (not on macOS), and under MPI when PELE_ENABLE_MPI is on: on PELE_NP ranks
+# (4, or 2 with a GPU) unless the test says otherwise.
+
+# The ranks a test runs on, and the MPI launch for them ("" without MPI).
+function(_pele_ranks out_np out_mpi ranks)
+  if(NOT PELE_ENABLE_MPI)
+    set(${out_np} 1 PARENT_SCOPE)
+    set(${out_mpi} "" PARENT_SCOPE)
+    return()
+  endif()
+  if(NOT ranks)
+    if(PELE_ENABLE_CUDA OR PELE_ENABLE_HIP OR PELE_ENABLE_SYCL)
+      set(ranks 2)
+    else()
+      set(ranks 4)
+    endif()
+  endif()
+  set(${out_np} ${ranks} PARENT_SCOPE)
+  set(${out_mpi} "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}" PARENT_SCOPE)
+endfunction()
+
+# AMReX's run-time options for FPE traps, as a list.
+function(_pele_fpe_options out)
+  if(PELE_ENABLE_FPE_TRAP_FOR_TESTS AND NOT APPLE)
+    set(${out} amrex.signal_handling=1 amrex.fpe_trap_invalid=1 amrex.fpe_trap_zero=1
+               amrex.fpe_trap_overflow=1 PARENT_SCOPE)
+  else()
+    set(${out} amrex.signal_handling=0 PARENT_SCOPE)
+  endif()
+endfunction()
+
+# Registers a test: bash runs cmd in dir.
+function(_pele_register name cmd dir np labels logs timeout cost no_ci will_fail)
+  if(no_ci)
+    list(APPEND labels no-ci)
+  endif()
+  list(REMOVE_DUPLICATES labels)
+  add_test(NAME ${name} COMMAND bash -c "${cmd}")
+  set_tests_properties(${name} PROPERTIES
+    TIMEOUT ${timeout} PROCESSORS ${np} WORKING_DIRECTORY ${dir}
+    LABELS "${labels}" ATTACHED_FILES "${logs}")
+  if(cost)
+    set_tests_properties(${name} PROPERTIES COST ${cost})
+  endif()
+  if(will_fail)
+    set_tests_properties(${name} PROPERTIES WILL_FAIL TRUE)
+  endif()
+endfunction()
+
+# pele_add_test(NAME <name> COMMAND <executable>
+#   [INPUT <file>]        the inputs file, first argument (an absolute path,
+#                         or relative to WORKING_DIRECTORY)
+#   [ARGS ...]            run-time options after it
+#   [RANKS <n>]           MPI ranks (default PELE_NP)
+#   [WORKING_DIRECTORY <dir>] (default the current binary directory)
+#   [LABELS ...] [COST <s>] [TIMEOUT <s>] (default 7200) [NO_CI] [WILL_FAIL])
+# COMMAND may be a generator expression ($<TARGET_FILE:...>). Its output is
+# kept in <dir>/<NAME>.log.
+function(pele_add_test)
+  set(flags NO_CI WILL_FAIL)
+  set(one NAME COMMAND INPUT RANKS WORKING_DIRECTORY COST TIMEOUT)
+  set(multi ARGS LABELS)
+  cmake_parse_arguments(T "${flags}" "${one}" "${multi}" ${ARGN})
+  if(NOT T_NAME OR NOT T_COMMAND)
+    message(FATAL_ERROR "pele_add_test: NAME and COMMAND are required")
+  endif()
+  if(T_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "pele_add_test(${T_NAME}): unknown arguments ${T_UNPARSED_ARGUMENTS}")
+  endif()
+  if(NOT T_WORKING_DIRECTORY)
+    set(T_WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+  endif()
+  if(NOT T_TIMEOUT)
+    set(T_TIMEOUT 7200)
+  endif()
+  _pele_ranks(np mpi "${T_RANKS}")
+  _pele_fpe_options(fpe)
+  string(REPLACE ";" " " args "${T_INPUT};${T_ARGS};${fpe}")
+  string(STRIP "${args}" args)
+  set(cmd "set -o pipefail && ${mpi} ${T_COMMAND} ${MPIEXEC_POSTFLAGS} ${args} 2>&1 | tee ${T_NAME}.log")
+  _pele_register(${T_NAME} "${cmd}" ${T_WORKING_DIRECTORY} ${np} "${T_LABELS}"
+                 ${T_WORKING_DIRECTORY}/${T_NAME}.log ${T_TIMEOUT} "${T_COST}" ${T_NO_CI} ${T_WILL_FAIL})
+endfunction()
 
 # The code's adapter. Options:
 #   MAX_STEP_KEY          the run-time key for the number of steps
@@ -117,20 +211,11 @@ function(pele_testing_setup)
         PARENT_SCOPE)
   endif()
 
-  if(PELE_ENABLE_MPI)
-    if(PELE_ENABLE_CUDA OR PELE_ENABLE_HIP OR PELE_ENABLE_SYCL)
-      set(np 2)
-    else()
-      set(np 4)
-    endif()
-    set(PELE_NP ${np} PARENT_SCOPE)
-    set(PELE_TESTING_MPI "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np} ${MPIEXEC_PREFLAGS}" PARENT_SCOPE)
-    set(PELE_TESTING_MPI1 "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 1 ${MPIEXEC_PREFLAGS}" PARENT_SCOPE)
-  else()
-    set(PELE_NP 1 PARENT_SCOPE)
-    set(PELE_TESTING_MPI "" PARENT_SCOPE)
-    set(PELE_TESTING_MPI1 "" PARENT_SCOPE)
-  endif()
+  _pele_ranks(np mpi "")
+  _pele_ranks(np1 mpi1 1)
+  set(PELE_NP ${np} PARENT_SCOPE)
+  set(PELE_TESTING_MPI "${mpi}" PARENT_SCOPE)
+  set(PELE_TESTING_MPI1 "${mpi1}" PARENT_SCOPE)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   set(PELE_TESTING_PYTHON ${Python3_EXECUTABLE} PARENT_SCOPE)
 endfunction()
@@ -146,11 +231,11 @@ function(_pele_fcompare out)
     else()
       if(NOT TARGET fcompare)
         if(NOT TARGET amrex)
-          message(FATAL_ERROR "pele_add_case: no AMReX target to build fcompare with: set PELE_TESTING_FCOMPARE")
+          message(FATAL_ERROR "pele_testing: no AMReX target to build fcompare with: set PELE_TESTING_FCOMPARE")
         endif()
         get_target_property(amrex_src amrex SOURCE_DIR)
         if(NOT amrex_src OR NOT EXISTS ${amrex_src}/../Tools/Plotfile/fcompare.cpp)
-          message(FATAL_ERROR "pele_add_case: AMReX's plotfile tools not found: set PELE_TESTING_FCOMPARE")
+          message(FATAL_ERROR "pele_testing: AMReX's plotfile tools not found: set PELE_TESTING_FCOMPARE")
         endif()
         add_subdirectory(${amrex_src}/../Tools/Plotfile ${CMAKE_BINARY_DIR}/pele_plotfile_tools)
       endif()
@@ -248,7 +333,7 @@ function(pele_add_case)
   set(src ${CMAKE_SOURCE_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR})
   set(dir ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${C_NAME})
   set(exe ${CMAKE_BINARY_DIR}/Exec/${C_EXEC_GROUP}/${C_EXE_DIR}/${PROJECT_NAME}-${C_EXE_DIR})
-  set(checks_py "${PELE_TESTING_PYTHON} ${PELE_TESTING_DIR}/pele_checks.py")
+  set(checks_py "${PELE_TESTING_PYTHON} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/pele_checks.py")
   set(N ${PELE_TESTING_STEPS})
   string(LENGTH "0000${N}" len)
   math(EXPR start "${len} - 5")
@@ -346,12 +431,8 @@ function(pele_add_case)
 
   # Run-time options. The case's own OPTIONS last: ParmParse keeps the last.
   set(opts "${PELE_TESTING_RUNTIME_OPTIONS}")
-  if(PELE_ENABLE_FPE_TRAP_FOR_TESTS AND NOT APPLE)
-    list(APPEND opts amrex.signal_handling=1 amrex.fpe_trap_invalid=1 amrex.fpe_trap_zero=1
-                     amrex.fpe_trap_overflow=1)
-  else()
-    list(APPEND opts amrex.signal_handling=0)
-  endif()
+  _pele_fpe_options(fpe)
+  list(APPEND opts ${fpe})
   set(golds OFF)
   if(PELE_ENABLE_FCOMPARE_FOR_TESTS OR PELE_SAVE_GOLDS)
     set(golds ON)
@@ -518,18 +599,6 @@ function(pele_add_case)
     set(labels verification ${C_LABELS})
   endif()
 
-  if(C_NO_CI)
-    list(APPEND labels no-ci)
-  endif()
-  list(REMOVE_DUPLICATES labels)
-  add_test(NAME ${C_NAME} COMMAND bash -c "${cmd}")
-  set_tests_properties(${C_NAME} PROPERTIES
-    TIMEOUT 18000 PROCESSORS ${PELE_NP} WORKING_DIRECTORY ${dir}
-    LABELS "${labels}" ATTACHED_FILES "${logs}")
-  if(C_COST)
-    set_tests_properties(${C_NAME} PROPERTIES COST ${C_COST})
-  endif()
-  if(C_WILL_FAIL)
-    set_tests_properties(${C_NAME} PROPERTIES WILL_FAIL TRUE)
-  endif()
+  _pele_register(${C_NAME} "${cmd}" ${dir} ${PELE_NP} "${labels}" "${logs}" 18000 "${C_COST}"
+                 ${C_NO_CI} ${C_WILL_FAIL})
 endfunction()
