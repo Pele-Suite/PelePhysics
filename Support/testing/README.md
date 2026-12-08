@@ -67,6 +67,12 @@ PeleC's adapter differs in `DIAG_PREFIX pelec`, `CONSERVED density rho_E`,
 
 ```cmake
 pele_add_case(NAME mms-1 EXE_DIR MMS CHECKS value)  # mms-1.values bounds L2_rhommserror, ...
-pele_add_case(NAME cns-no-amr EXE_DIR MMS CHECKS order RESOLUTIONS 8 16 32
-              ORDER_VARS rhommserror ummserror vmmserror wmmserror pmmserror ORDER_EXPECTED 2)
+pele_add_case(NAME cns-no-amr EXE_DIR MMS CHECKS order RESOLUTIONS 12 16 24
+              ORDER_VARS rhommserror ummserror vmmserror wmmserror pmmserror ORDER_EXPECTED 2
+              ORDER_PAIRS finest)  # 12 cells is not yet in the asymptotic range
 ```
+
+The checks that compare plot files (`restart`, `ranks`, gold files, `order`
+with fcompare) use `PELE_TESTING_FCOMPARE` if it is set, else AMReX's
+`fcompare`: the code's, or one the testing support adds when the code doesn't
+build AMReX's plotfile tools.

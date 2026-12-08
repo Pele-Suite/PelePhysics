@@ -33,7 +33,8 @@
 # same way: each case's run gets a DiagSummary (pele_summary.csv, every
 # step) with the integrals, extrema and norms its checks need, added to the
 # diagnostics its input already has. restart and ranks compare plot files
-# with fcompare (PELE_TESTING_FCOMPARE), and the two runs' summaries too.
+# with fcompare (PELE_TESTING_FCOMPARE, or AMReX's, built if the code
+# doesn't), and the two runs' summaries too.
 
 set(PELE_TESTING_DIR ${CMAKE_CURRENT_LIST_DIR})
 
@@ -115,11 +116,6 @@ function(pele_testing_setup)
         ${PELE_SAVED_GOLDS_DIRECTORY}/${CMAKE_SYSTEM_NAME}/${CMAKE_CXX_COMPILER_ID}/${CMAKE_CXX_COMPILER_VERSION}
         PARENT_SCOPE)
   endif()
-  if(NOT PELE_TESTING_FCOMPARE)
-    set(PELE_TESTING_FCOMPARE
-        ${CMAKE_BINARY_DIR}/Submodules/PelePhysics/Submodules/amrex/Tools/Plotfile/amrex_fcompare
-        PARENT_SCOPE)
-  endif()
 
   if(PELE_ENABLE_MPI)
     if(PELE_ENABLE_CUDA OR PELE_ENABLE_HIP OR PELE_ENABLE_SYCL)
@@ -137,6 +133,32 @@ function(pele_testing_setup)
   endif()
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   set(PELE_TESTING_PYTHON ${Python3_EXECUTABLE} PARENT_SCOPE)
+endfunction()
+
+# fcompare, for the checks that compare plot files: PELE_TESTING_FCOMPARE if
+# set, else AMReX's fcompare target, which is added here (with the other
+# plotfile tools) when the code didn't build them.
+function(_pele_fcompare out)
+  get_property(exe GLOBAL PROPERTY PELE_TESTING_FCOMPARE_EXE)
+  if(NOT exe)
+    if(PELE_TESTING_FCOMPARE)
+      set(exe ${PELE_TESTING_FCOMPARE})
+    else()
+      if(NOT TARGET fcompare)
+        if(NOT TARGET amrex)
+          message(FATAL_ERROR "pele_add_case: no AMReX target to build fcompare with: set PELE_TESTING_FCOMPARE")
+        endif()
+        get_target_property(amrex_src amrex SOURCE_DIR)
+        if(NOT amrex_src OR NOT EXISTS ${amrex_src}/../Tools/Plotfile/fcompare.cpp)
+          message(FATAL_ERROR "pele_add_case: AMReX's plotfile tools not found: set PELE_TESTING_FCOMPARE")
+        endif()
+        add_subdirectory(${amrex_src}/../Tools/Plotfile ${CMAKE_BINARY_DIR}/pele_plotfile_tools)
+      endif()
+      set(exe $<TARGET_FILE:fcompare>)
+    endif()
+    set_property(GLOBAL PROPERTY PELE_TESTING_FCOMPARE_EXE ${exe})
+  endif()
+  set(${out} ${exe} PARENT_SCOPE)
 endfunction()
 
 # @KEY@ substitution in an adapter option list, as one string.
@@ -189,6 +211,9 @@ endfunction()
 #   [ORDER_VARS ...]      the error fields (ORDER_SOURCE summary), or the
 #                         variables checked (fcompare)
 #   [ORDER_NORM L1|L2|Linf] (default L2)
+#   [ORDER_PAIRS all|finest] the resolution pairs that must reach the order
+#                         (default all; finest when the coarsest grids are
+#                         not yet in the asymptotic range)
 #   [ORDER_OPTIONS ...]   run-time options for the order runs
 #   [CHECK_SCRIPT <file>] [OPTIONS ...]  extra run-time options
 #   [EXTRA_FILES ...] [LABELS ...] [COST <s>] [NO_CI] [WILL_FAIL])
@@ -197,7 +222,7 @@ endfunction()
 function(pele_add_case)
   set(flags NO_CI WILL_FAIL)
   set(one NAME EXE_DIR EXEC_GROUP INPUT DOMAIN RTOL ATOL VALUES RESTART_STEP RANKS_TOL
-          ORDER_EXPECTED ORDER_TOL ORDER_NORM CHECK_SCRIPT COST)
+          ORDER_EXPECTED ORDER_TOL ORDER_NORM ORDER_PAIRS CHECK_SCRIPT COST)
   set(multi CHECKS QUANTITIES RESOLUTIONS ORDER_VARS ORDER_OPTIONS OPTIONS EXTRA_FILES LABELS)
   cmake_parse_arguments(C "${flags}" "${one}" "${multi}" ${ARGN})
   if(NOT C_NAME OR NOT C_EXE_DIR)
@@ -331,6 +356,11 @@ function(pele_add_case)
   if(PELE_ENABLE_FCOMPARE_FOR_TESTS OR PELE_SAVE_GOLDS)
     set(golds ON)
   endif()
+  set(fcompare "")
+  if(PELE_ENABLE_FCOMPARE_FOR_TESTS OR "restart" IN_LIST C_CHECKS OR "ranks" IN_LIST C_CHECKS
+     OR ("order" IN_LIST C_CHECKS AND PELE_TESTING_ORDER_SOURCE STREQUAL "fcompare"))
+    _pele_fcompare(fcompare)
+  endif()
   if(golds OR "restart" IN_LIST C_CHECKS OR "ranks" IN_LIST C_CHECKS)
     _pele_subst(plot "${PELE_TESTING_PLOT_OPTIONS}" PREFIX plt INT ${N})
   else()
@@ -357,7 +387,7 @@ function(pele_add_case)
     if(PELE_ENABLE_CUDA)
       set(tol "-r 1e-12 --abs_tol 1.0e-12")
     endif()
-    string(APPEND cmd " && ${PELE_TESTING_MPI} ${PELE_TESTING_FCOMPARE} ${tol} plt${N5} "
+    string(APPEND cmd " && ${PELE_TESTING_MPI} ${fcompare} ${tol} plt${N5} "
                       "${PELE_TESTING_GOLDS_IN}/${C_EXE_DIR}/${C_NAME}/plt${N5}")
   endif()
 
@@ -402,7 +432,7 @@ function(pele_add_case)
       string(APPEND cmd
         " && ${PELE_TESTING_MPI} ${base} ${PELE_TESTING_MAX_STEP_KEY}=${C_RESTART_STEP} ${noplot} ${chk} 2>&1 | tee ${C_NAME}.restart1.log"
         " && ${PELE_TESTING_MPI} ${base} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${rst} ${rplot} 2>&1 | tee ${C_NAME}.restart2.log"
-        " && ${checks_py} compare plt${N5} rst${N5} --fcompare ${PELE_TESTING_FCOMPARE}")
+        " && ${checks_py} compare plt${N5} rst${N5} --fcompare ${fcompare}")
       if(summary)
         string(APPEND cmd " && ${checks_py} compare-summary pele_summary.csv pele_summary_rst.csv")
       endif()
@@ -420,7 +450,7 @@ function(pele_add_case)
         _pele_summary(osum pele_summary_one "${existing}" "${integrals}" "${extrema}" "${norms}")
         string(APPEND cmd
           " && ${PELE_TESTING_MPI1} ${exe} ${MPIEXEC_POSTFLAGS} ${C_INPUT} ${PELE_TESTING_MAX_STEP_KEY}=${N} ${opts} ${oplot} ${case_opts} ${osum} 2>&1 | tee ${C_NAME}.ranks.log"
-          " && ${checks_py} compare plt${N5} one${N5} --fcompare ${PELE_TESTING_FCOMPARE} --rtol ${C_RANKS_TOL}${ignore}")
+          " && ${checks_py} compare plt${N5} one${N5} --fcompare ${fcompare} --rtol ${C_RANKS_TOL}${ignore}")
         if(summary)
           string(APPEND cmd " && ${checks_py} compare-summary pele_summary.csv pele_summary_one.csv --rtol ${C_RANKS_TOL}")
         endif()
@@ -469,13 +499,19 @@ function(pele_add_case)
     if(C_ORDER_TOL)
       string(APPEND oopts " --tol ${C_ORDER_TOL}")
     endif()
+    if(C_ORDER_PAIRS)
+      if(NOT C_ORDER_PAIRS MATCHES "^(all|finest)$")
+        message(FATAL_ERROR "pele_add_case(${C_NAME}): ORDER_PAIRS is all or finest")
+      endif()
+      string(APPEND oopts " --pairs ${C_ORDER_PAIRS}")
+    endif()
     if(C_ORDER_VARS)
       string(REPLACE ";" " " v "${C_ORDER_VARS}")
       string(APPEND oopts " --vars ${v}")
     endif()
     if(PELE_TESTING_ORDER_SOURCE STREQUAL "fcompare")
       string(REPLACE ";" " " r "${C_RESOLUTIONS}")
-      string(APPEND cmd " && ${checks_py} order --fcompare ${PELE_TESTING_FCOMPARE} --plotfiles plt_{n}_ --resolutions ${r}${oopts}")
+      string(APPEND cmd " && ${checks_py} order --fcompare ${fcompare} --plotfiles plt_{n}_ --resolutions ${r}${oopts}")
     else()
       string(APPEND cmd " && ${checks_py} order --summary-root .${oopts}")
     endif()
