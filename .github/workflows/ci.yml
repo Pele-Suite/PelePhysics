@@ -182,14 +182,15 @@ jobs:
         [{"backend": "cuda", "label": "CUDA", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
          {"backend": "hip", "label": "HIP", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
          {"backend": "sycl", "label": "SYCL", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"}]
-      lint: &configs_2d_3d_eb >-
+      lint: >-
         [{"name": "2d", "label": "2D"},
          {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
 
   # CodeQL over the covering set, 2D and 3D EB: the one analysis of
   # PelePhysics' code, which PeleC and PeleLMeX leave out of theirs.
   # Report-only (not in CI-Status), so that a CodeQL or upload outage does
-  # not block a PR.
+  # not block a PR. 2D's set, about three times 3D EB's, is split in two
+  # jobs (pele-covering-set-1 and -2), uploaded together as one category.
   CodeQL:
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
@@ -201,7 +202,10 @@ jobs:
     with:
       pelephysics-path: .
       build-target: pele-covering-set
-      configs: *configs_2d_3d_eb
+      configs: >-
+        [{"name": "2d", "label": "2D 1/2", "target": "pele-covering-set-1", "part": 1},
+         {"name": "2d", "label": "2D 2/2", "target": "pele-covering-set-2", "part": 2},
+         {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
 
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry

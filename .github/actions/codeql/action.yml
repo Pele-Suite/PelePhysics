@@ -27,6 +27,13 @@ inputs:
       several (e.g. 2D and 3D builds) do not replace one another's.
     required: false
     default: /language:cpp
+  artifact:
+    description: >-
+      Instead of uploading the results, save them (cpp.sarif) as this
+      workflow artifact: for an analysis split over several jobs with the
+      same category, whose results one upload-sarif of all of them merges.
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -69,6 +76,15 @@ runs:
         input: sarif-results/cpp.sarif
         output: sarif-results/cpp.sarif
     - name: Upload CodeQL sarif
+      if: inputs.artifact == ''
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: sarif-results/cpp.sarif
+    - name: Save CodeQL sarif
+      if: inputs.artifact != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact }}
+        path: sarif-results/cpp.sarif
+        retention-days: 1
+        if-no-files-found: error
