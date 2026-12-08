@@ -132,26 +132,24 @@ ReactorArkode::init(int reactor_type, int /*ncells*/)
 
 void*
 ReactorArkode::create_arkode_mem(
-  sunrealtype time, N_Vector y, ARKODEUserData* user_data, int ncells)
+  sunrealtype time, N_Vector y, ARKODEUserData* user_data)
 {
   void* arkode_mem = nullptr;
+  const auto table = static_cast<ARKODE_ERKTableID>(rk_method);
   if (use_erkstep == 0) {
     arkode_mem = ARKStepCreate(
       cF_RHS, nullptr, time, y, *amrex::sundials::The_Sundials_Context());
+    ARKStepSetTableNum(arkode_mem, ARKODE_DIRK_NONE, table);
   } else {
     arkode_mem =
       ERKStepCreate(cF_RHS, time, y, *amrex::sundials::The_Sundials_Context());
+    ERKStepSetTableNum(arkode_mem, table);
   }
   ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
   utils::set_sundials_solver_tols<Ordering>(
-    *amrex::sundials::The_Sundials_Context(), arkode_mem, ncells, relTol,
-    absTol, m_typ_vals, use_erkstep == 0 ? "arkstep" : "erkstep", verbose);
-  if (use_erkstep == 0) {
-    ARKStepSetTableNum(
-      arkode_mem, ARKODE_DIRK_NONE, static_cast<ARKODE_ERKTableID>(rk_method));
-  } else {
-    ERKStepSetTableNum(arkode_mem, static_cast<ARKODE_ERKTableID>(rk_method));
-  }
+    *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
+    relTol, absTol, m_typ_vals, use_erkstep == 0 ? "arkstep" : "erkstep",
+    verbose);
   int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
   utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
   return arkode_mem;
@@ -183,7 +181,7 @@ ReactorArkode::react(
   const int neq = NUM_SPECIES + 1;
   const int neq_tot = neq * ncells;
 
-#if defined(SUNDIALS_ENABLE_PROFILING) || defined(SUNDIALS_BUILD_WITH_PROFILING)
+#ifdef SUNDIALS_BUILD_WITH_PROFILING
   SUNProfiler sun_profiler = nullptr;
   SUNContext_GetProfiler(
     *amrex::sundials::The_Sundials_Context(), &sun_profiler);
@@ -221,18 +219,13 @@ ReactorArkode::react(
   sunrealtype time_init = time;
   sunrealtype time_out = time + dt_react;
 
-  void* arkode_mem = create_arkode_mem(time, y, user_data, user_data->ncells);
-  if (use_erkstep == 0) {
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundARKEvolve);
-  } else {
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundERKEvolve);
-  }
+  void* arkode_mem = create_arkode_mem(time, y, user_data);
+  BL_PROFILE_VAR(
+    use_erkstep == 0 ? "Pele::ReactorArkode::react():ARKStepEvolve"
+                     : "Pele::ReactorArkode::react():ERKStepEvolve",
+    AroundEvolve);
+  ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
+  BL_PROFILE_VAR_STOP(AroundEvolve);
 
 #ifdef MOD_REACTOR
   dt_react = time_init - time;
@@ -257,7 +250,7 @@ ReactorArkode::react(
 
   delete user_data;
 
-#if defined(SUNDIALS_ENABLE_PROFILING) || defined(SUNDIALS_BUILD_WITH_PROFILING)
+#ifdef SUNDIALS_BUILD_WITH_PROFILING
   SUNProfiler_Print(sun_profiler, stdout);
 #endif
 
@@ -334,18 +327,13 @@ ReactorArkode::react(
   sunrealtype time_init = time;
   sunrealtype time_out = time + dt_react;
 
-  void* arkode_mem = create_arkode_mem(time, y, user_data, user_data->ncells);
-  if (use_erkstep == 0) {
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundARKEvolve);
-  } else {
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundERKEvolve);
-  }
+  void* arkode_mem = create_arkode_mem(time, y, user_data);
+  BL_PROFILE_VAR(
+    use_erkstep == 0 ? "Pele::ReactorArkode::react():ARKStepEvolve"
+                     : "Pele::ReactorArkode::react():ERKStepEvolve",
+    AroundEvolve);
+  ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
+  BL_PROFILE_VAR_STOP(AroundEvolve);
 #ifdef MOD_REACTOR
   dt_react = time_init - time;
   time = time_init;

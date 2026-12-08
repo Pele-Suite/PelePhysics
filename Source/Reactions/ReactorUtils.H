@@ -12,6 +12,12 @@
 #include <arkode/arkode_erkstep.h>
 #include <cvode/cvode.h>
 
+// SUN_CSR_MAT and SUN_CSC_MAT, used by the sparse solvers, need SUNDIALS 7.6
+#if SUNDIALS_VERSION_MAJOR < 7 || \
+  (SUNDIALS_VERSION_MAJOR == 7 && SUNDIALS_VERSION_MINOR < 6)
+#error "PelePhysics needs SUNDIALS 7.6 or newer: rebuild it with make TPL"
+#endif
+
 #include <nvector/nvector_serial.h>
 
 #ifdef AMREX_USE_HIP
