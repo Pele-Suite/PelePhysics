@@ -24,7 +24,7 @@ JUNIT = """<?xml version="1.0" encoding="UTF-8"?>
   <testcase name="IgnitionDelay.dodecane" classname="IgnitionDelay.dodecane" time="0" status="notrun">
     <properties><property name="cmake_labels" value="unit"/>
       <property name="cmake_labels" value="reactions"/></properties>
-    <skipped message="Skipped"/>
+    <skipped message="SKIP_RETURN_CODE=77"/>
   </testcase>
   <testcase name="Bare" classname="Bare" time="1.5" status="run">
     <system-out></system-out>
@@ -62,8 +62,10 @@ def test_summary_by_area_with_the_failure(tmp_path):
     assert "| other | 1 | 1 | 0 | 0 | 1.5 |" in md
     assert "Skipped: IgnitionDelay.dodecane" in md
     # One annotation, its message escaped onto one line
-    assert notes == ["::error title=Test TranEval.Manifold failed (manifold, transport)::"
-                     "line 1%0A100%25 wrong%0AFailed"]
+    # The title escaped (, and : end a property), ctest's reason first
+    assert notes == ["::error title=Test TranEval.Manifold failed (manifold%2C transport)::"
+                     "Failed%0Aline 1%0A100%25 wrong"]
+    assert "<b>TranEval.Manifold</b> (manifold, transport) (Failed)" in md
 
 
 def test_summary_all_passed(tmp_path):
@@ -119,3 +121,39 @@ def test_coverage_summary_by_directory(tmp_path):
 def test_main_without_coverage_warns(tmp_path, capsys):
     assert cs.main(["coverage", str(tmp_path / "missing.json")]) == 0
     assert "::warning::No coverage summary" in capsys.readouterr().out
+
+
+NOTRUN = """<?xml version="1.0" encoding="UTF-8"?>
+<testsuite tests="4">
+  <testcase name="skip" status="notrun"><skipped message="SKIP_RETURN_CODE=77"/></testcase>
+  <testcase name="missing" status="notrun"><skipped message="Unable to find executable"/></testcase>
+  <testcase name="timeout" status="fail"><failure message="Timeout"/></testcase>
+  <testcase name="disabled" status="disabled"></testcase>
+</testsuite>
+"""
+
+
+def test_notrun_is_skipped_only_when_the_test_asked(tmp_path):
+    # As ctest 3.28 writes them: it counts "missing" and "timeout" as failed
+    path = tmp_path / "r.xml"
+    path.write_text(NOTRUN)
+    status = {t[0]: (t[2], t[5]) for t in cs.read_junit(str(path))}
+    assert status == {"skip": ("skipped", "SKIP_RETURN_CODE=77"),
+                      "missing": ("failed", "Unable to find executable"),
+                      "timeout": ("failed", "Timeout"),
+                      "disabled": ("skipped", "disabled")}
+    md, notes = cs.tests_summary(cs.read_junit(str(path)), "T")
+    assert md.startswith("### :x: T")
+    assert len(notes) == 2
+
+
+def test_failure_output_is_escaped(tmp_path):
+    tests = [("A<b>", ["unit"], "failed", 1.0, "```\n<script>", "")]
+    md, notes = cs.tests_summary(tests, "T")
+    assert "<pre>```\n&lt;script&gt;</pre>" in md
+    assert "<b>A&lt;b&gt;</b>" in md
+
+
+def test_main_without_built_list_warns(tmp_path, capsys):
+    assert cs.main(["built", str(tmp_path / "missing.txt")]) == 0
+    assert "::warning::No list of what was built" in capsys.readouterr().out

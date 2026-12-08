@@ -9,7 +9,8 @@
       per line (PelePhysics writes pele-covering-set.txt for its GPU builds).
   ci_summary.py coverage <summary.json> [--title T] [--root Source]
       Line and function coverage by directory under <root> (gcovr
-      --json-summary, run with -r at the checkout).
+      --json-summary, run with -r at the checkout), for a coverage build's
+      job (not in PelePhysics' CI yet).
 
 A test's area is its label that is not a kind of test (unit, regression,
 verification, no-ci): the PelePhysics directory it checks (eos, transport,
@@ -18,6 +19,7 @@ $GITHUB_STEP_SUMMARY when set, else to stdout. Standard-library Python.
 """
 
 import argparse
+import html
 import json
 import os
 import sys
@@ -34,31 +36,46 @@ def areas(labels):
 
 
 def read_junit(path):
-    """[(name, labels, status, time, output)], status passed, failed or skipped."""
+    """[(name, labels, status, time, output, message)], status passed, failed
+    or skipped, message ctest's reason for a failure or skip (e.g. Timeout).
+
+    ctest writes status="notrun" both for a test that asked to be skipped
+    (SKIP_RETURN_CODE) and for one it could not run (e.g. "Unable to find
+    executable"), which it counts as failed: only the first is skipped here,
+    as are disabled tests.
+    """
     tests = []
     for case in ET.parse(path).getroot().iter("testcase"):
         labels = []
         for prop in case.iter("property"):
             if prop.get("name") == "cmake_labels":
                 labels += prop.get("value", "").split(";")
-        if case.find("failure") is not None or case.get("status") == "fail":
+        failure, skipped = case.find("failure"), case.find("skipped")
+        message = ""
+        if failure is not None or case.get("status") == "fail":
             status = "failed"
-        elif case.find("skipped") is not None or case.get("status") in ("notrun", "disabled"):
+            message = failure.get("message", "") if failure is not None else ""
+        elif case.get("status") == "disabled":
             status = "skipped"
+            message = "disabled"
+        elif skipped is not None or case.get("status") == "notrun":
+            message = skipped.get("message", "") if skipped is not None else ""
+            status = "skipped" if message.startswith("SKIP_") else "failed"
         else:
             status = "passed"
-        out = case.findtext("system-out") or ""
-        failure = case.find("failure")
-        if failure is not None and failure.get("message"):
-            out += "\n" + failure.get("message")
         tests.append((case.get("name"), [l for l in labels if l], status,
-                      float(case.get("time") or 0), out))
+                      float(case.get("time") or 0), case.findtext("system-out") or "", message))
     return tests
 
 
 def escape(text):
     """A workflow command's message: %, CR and LF escaped."""
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text):
+    """A workflow command's property (e.g. title): also , and :, which end it."""
+    return escape(text).replace(":", "%3A").replace(",", "%2C")
 
 
 def tests_summary(tests, title):
@@ -81,14 +98,18 @@ def tests_summary(tests, title):
                   + (", ".join(f"**{n}**" for n in failed) or "0")
                   + f" | {sum(t[2] == 'skipped' for t in ts)} | {sum(t[3] for t in ts):.1f} |")
     notes = []
-    for name, labels, status, _, out in tests:
+    for name, labels, status, _, out, message in tests:
         if status != "failed":
             continue
         tail = "\n".join(out.rstrip().splitlines()[-TAIL:])
-        md += ["", f"<details><summary><b>{name}</b> ({', '.join(areas(labels))}): "
-                   f"last {TAIL} lines</summary>", "", "```", tail, "```", "</details>"]
-        notes.append(f"::error title=Test {name} failed ({', '.join(areas(labels))})::"
-                     + escape(tail or "no output"))
+        why = f" ({message})" if message else ""
+        where = ", ".join(areas(labels))
+        # <pre>, escaped: the output may hold anything, ``` included
+        md += ["", f"<details><summary><b>{html.escape(name)}</b> ({where}){html.escape(why)}: "
+                   f"last {TAIL} lines of its output</summary>", "",
+               f"<pre>{html.escape(tail) or '(no output)'}</pre>", "</details>"]
+        notes.append(f"::error title={escape_property(f'Test {name} failed ({where})')}::"
+                     + escape((message + "\n" if message else "") + (tail or "no output")))
     skipped = [t[0] for t in tests if t[2] == "skipped"]
     if skipped:
         md += ["", "Skipped: " + ", ".join(skipped)]
@@ -96,7 +117,7 @@ def tests_summary(tests, title):
 
 
 def built_summary(path, title):
-    """The markdown of a build's executables, by area."""
+    """The markdown of what a build compiled, by area."""
     by_area = defaultdict(list)
     with open(path) as f:
         for line in f:
@@ -175,6 +196,9 @@ def main(argv=None):
         for n in notes:
             print(n)
     elif args.cmd == "built":
+        if not os.path.exists(args.list):
+            print(f"::warning::No list of what was built ({args.list}): did configure run?")
+            return 0
         md = built_summary(args.list, args.title)
     else:
         if not os.path.exists(args.summary):
