@@ -470,6 +470,89 @@ jobs:
         if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
         run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
 
+  # The same tests built with CMake (CMakeLists.txt, through
+  # Support/cmake/PelePhysicsLib.cmake) and run with ctest (Support/testing,
+  # the harness PeleC and PeleLMeX share). Alongside the make jobs above
+  # until it has run green for a while, then in their place; not in
+  # CI-Status until then.
+  Tests-CMake:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        comp: [gnu, llvm, cuda, hip, sycl]
+        include:
+          # As in the make jobs: the host builds are run, with strict
+          # warnings counted, and the GPU backends are only compiled.
+          - comp: gnu
+            host: true
+            cmake_args: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'
+          - comp: llvm
+            host: true
+            cmake_args: '-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++'
+          - comp: cuda
+            cmake_args: '-DPELE_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=80'
+            dependency_cmds: '.github/workflows/dependencies/dependencies_cuda.sh'
+          - comp: hip
+            # ROCm's clang (dependencies_hip.sh puts it first on PATH)
+            cmake_args: >-
+              -DPELE_ENABLE_HIP=ON -DCMAKE_C_COMPILER=$(which clang)
+              -DCMAKE_CXX_COMPILER=$(which clang++) -DAMReX_AMD_ARCH=gfx90a
+              -DCMAKE_HIP_ARCHITECTURES=gfx90a -DAMDGPU_TARGETS=gfx90a
+              -DGPU_TARGETS=gfx90a -DAMReX_GPU_RDC=OFF
+            dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
+          - comp: sycl
+            # One device image per link, as in the make jobs.
+            cmake_args: >-
+              -DPELE_ENABLE_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx
+              -DCMAKE_CXX_FLAGS=-fsycl -DAMReX_SYCL_SPLIT_KERNEL=OFF
+              -DAMReX_PARALLEL_LINK_JOBS=4
+            dependency_cmds: '.github/workflows/dependencies/dependencies_dpcpp.sh'
+            ccache_depend: true
+    env:
+      HOST_BUILD: ${{matrix.host == true}}
+      # Strict warnings for the host builds, as in the make jobs (CMake reads
+      # CXXFLAGS at the first configure).
+      CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
+      BUILD_LOG: ${{github.workspace}}/build-output.txt
+    steps:
+      - name: Clone PelePhysics
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      # Also sets CMAKE_<LANG>_COMPILER_LAUNCHER=ccache.
+      - name: Set Up Ccache
+        uses: ./.github/actions/setup-ccache
+        with:
+          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}
+          depend: ${{matrix.ccache_depend == true}}
+      - name: Compiler Dependencies
+        if: matrix.dependency_cmds
+        run: ${{matrix.dependency_cmds}}
+      - name: Configure
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DPELE_ENABLE_TINY_PROFILE=ON \
+            ${{matrix.cmake_args}}
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build --parallel $(nproc) 2>&1 | tee "${BUILD_LOG}"
+      - name: Test
+        if: env.HOST_BUILD == 'true'
+        run: ctest --test-dir build --output-on-failure --parallel $(nproc)
+      - name: Ccache Report
+        if: always()
+        run: |
+          ccache -s
+          du -hs ${HOME}/.cache/ccache
+      - name: Save Ccache
+        uses: ./.github/actions/save-ccache
+      - name: Warnings Report
+        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
+        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
+
   # CodeQL over the test builds (.github/scripts/test_builds.sh), 2D and
   # 3D EB: the one analysis of PelePhysics' code, which PeleC and PeleLMeX
   # leave out of theirs. Report-only (not in CI-Status), so that a CodeQL or
