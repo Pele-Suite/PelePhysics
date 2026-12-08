@@ -30,7 +30,9 @@ jobs:
     uses: ./.github/workflows/detect-changes.yml
 
   # clang-format and codespell: the checks PeleC and PeleLMeX call too
-  # (pele-checks.yml). Codespell also runs on docs-only changes.
+  # (pele-checks.yml). Codespell also runs on docs-only changes. The builds
+  # wait for them, as in PeleC and PeleLMeX: a PR that fails formatting is
+  # fixed and pushed again before the builds are worth running.
   Checks:
     needs: Detect-Changes
     uses: ./.github/workflows/pele-checks.yml
@@ -67,7 +69,7 @@ jobs:
 
   CEPTR:
     name: CEPTR (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
-    needs: Detect-Changes
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -113,7 +115,7 @@ jobs:
   # leg adds the line coverage of Source by directory. The GPU builds are in
   # Pele-CI below.
   Tests:
-    needs: Detect-Changes
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     uses: ./.github/workflows/pele-tests.yml
     with:
@@ -148,7 +150,7 @@ jobs:
   # Utility: a source missing from one of those fails to link here. Not
   # TurbForcing or MeshMap, which Make.PelePhysics does not include.
   GNUmake:
-    needs: Detect-Changes
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     uses: ./.github/workflows/pele-gnumake.yml
     with:
@@ -171,7 +173,7 @@ jobs:
   # code PeleC's and PeleLMeX's builds (downstream.yml) do not reach: the
   # workflow PeleC and PeleLMeX call too (pele-ci.yml).
   Pele-CI:
-    needs: Detect-Changes
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     permissions:
       actions: read  # the clang-tidy databases of earlier runs
@@ -199,7 +201,7 @@ jobs:
   # not block a PR. 2D's set, about three times 3D EB's, is split in two
   # jobs (pele-covering-set-1 and -2), uploaded together as one category.
   CodeQL:
-    needs: Detect-Changes
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     permissions:
       actions: read
