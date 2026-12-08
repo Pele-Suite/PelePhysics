@@ -12,6 +12,8 @@ R = 8.31446261815324e7 * (ureg.erg / (ureg.mole / ureg.kelvin))
 Rc = (8.31446261815324 * ureg.joule / ureg.mole / ureg.kelvin).to(
     ureg.cal / ureg.mole / ureg.kelvin
 )
+# R in J/mol/K, as written into the generated refC
+R_si = R.to(ureg.joule / (ureg.mole / ureg.kelvin)).m
 Na = (ct.avogadro / ureg.kmole).to(1.0 / ureg.mole).m
 qc = ct.electron_charge
 Patm = 1013250.0

@@ -155,9 +155,7 @@ def production_rate(
         )
         cw.writer(
             fstream,
-            f"amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:.15g} *"
-            " invT;",
+            f"amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "amrex::Real refCinv = 1 / refC;")
 
@@ -180,7 +178,7 @@ def production_rate(
             reaction = mechanism.reaction(orig_idx)
 
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-            kc_conv_inv = cu.fkc_conv_inv(mechanism, species_info, reaction)
+            kc_conv_inv = cu.fkc_conv_inv(reaction)
 
             if bool(reaction.orders):
                 dim = cu.phase_space_units(reaction.orders)
@@ -202,7 +200,7 @@ def production_rate(
             is_sri = reaction.rate.sub_type == "Sri"
             is_lindemann = reaction.rate.sub_type == "Lindemann"
             aeuc = cu.activation_energy_units()
-            plog_args = None
+            plog_sums = None
             if not third_body and not falloff and not plog:
                 # Case 3 !PD, !TB, !PLOG
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -219,26 +217,14 @@ def production_rate(
                 ae = (
                     reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
                 ).to(aeuc)
-            elif not third_body and not falloff and plog:
-                # Case 4 PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+            elif not falloff and plog:
+                # Case 4 PLOG, and Case 5 TB, PLOG
+                ctuc = cu.prefactor_units(
+                    cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-                plog_args = (reaction.rate.rates, mechanism.P, ctuc, aeuc)
-            elif third_body and not falloff and plog:
-                # Case 5 TB, PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+                pef, beta, ae, plog_sums = cu.plog_rate(
+                    reaction.rate.rates, mechanism.P, ctuc, aeuc
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-                plog_args = (reaction.rate.rates, mechanism.P, ctuc, aeuc)
             else:
                 # Case 1 PD, TB
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -279,7 +265,7 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_args)
+            k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
             cw.writer(fstream, f"k_f = {k_f};")
 
             alpha = None
@@ -295,9 +281,7 @@ def production_rate(
             else:
                 # Falloff, TB
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
-                cw.writer(fstream, f"Corr  = {alpha};")
-                if cu.has_collider_floor(reaction):
-                    cw.writer(fstream, cu.collider_floor())
+                cu.write_collider(fstream, "Corr ", "Corr", alpha, reaction)
                 cw.writer(
                     fstream,
                     "redP = Corr / k_f *"
@@ -463,9 +447,7 @@ def production_rate(
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:.15g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
 
@@ -557,9 +539,7 @@ def production_rate(
             )
 
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-            kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(
-                mechanism, species_info, reaction, syms
-            )
+            kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(reaction, syms)
 
             if bool(reaction.orders):
                 dim = cu.phase_space_units(reaction.orders)
@@ -582,7 +562,7 @@ def production_rate(
             is_sri = reaction.rate.sub_type == "Sri"
             is_lindemann = reaction.rate.sub_type == "Lindemann"
             aeuc = cu.activation_energy_units()
-            plog_args = None
+            plog_sums = None
             if not third_body and not falloff and not plog:
                 # Case 3 !PD, !TB
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -599,26 +579,14 @@ def production_rate(
                 ae = (
                     reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
                 ).to(aeuc)
-            elif not third_body and not falloff and plog:
-                # Case 4 PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+            elif not falloff and plog:
+                # Case 4 PLOG, and Case 5 TB, PLOG
+                ctuc = cu.prefactor_units(
+                    cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-                plog_args = (reaction.rate.rates, mechanism.P, ctuc, aeuc)
-            elif third_body and not falloff and plog:
-                # Case 5 TB, PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+                pef, beta, ae, plog_sums = cu.plog_rate(
+                    reaction.rate.rates, mechanism.P, ctuc, aeuc
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-                plog_args = (reaction.rate.rates, mechanism.P, ctuc, aeuc)
             else:
                 # Case 1 PD, TB, !PLOG
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -663,7 +631,7 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            k_f, _, k_f_smp = cu.forward_rate_code(pef, beta, ae, plog_args, syms)
+            k_f, _, k_f_smp = cu.forward_rate_code(pef, beta, ae, plog_sums, syms)
             cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
 
             alpha = None
@@ -694,10 +662,8 @@ def production_rate(
                 alpha, alpha_smp = enhancement_d_with_qss(
                     mechanism, species_info, reaction, syms
                 )
-                cw.writer(fstream, f"amrex::Real Corr = {alpha};")
+                cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
                 corr_smp = alpha_smp
-                if cu.has_collider_floor(reaction):
-                    cw.writer(fstream, cu.collider_floor())
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
@@ -1061,9 +1027,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:.15g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
 
@@ -1127,7 +1091,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 reverse_sc = "0.0"
 
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-            kc_conv_inv = cu.fkc_conv_inv(mechanism, species_info, reaction)
+            kc_conv_inv = cu.fkc_conv_inv(reaction)
 
             if bool(reaction.orders):
                 dim = cu.phase_space_units(reaction.orders)
@@ -1196,27 +1160,8 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            cw.writer(fstream, f"const amrex::Real k_f = {pef.m:.15g}")
-
-            if (beta == 0) and (ae == 0):
-                cw.writer(fstream, "           ;")
-            else:
-                if ae == 0:
-                    cw.writer(fstream, f"           * exp(({beta:.15g}) * logT);")
-                elif beta == 0:
-                    cw.writer(
-                        fstream,
-                        "           *"
-                        f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g})"
-                        " * invT);",
-                    )
-                else:
-                    cw.writer(
-                        fstream,
-                        f"           * exp(({beta:.15g}) * logT -"
-                        f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) *"
-                        " invT);",
-                    )
+            k_f, _, _ = cu.forward_rate_code(pef, beta, ae)
+            cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
@@ -1238,9 +1183,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 )
             else:
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
-                cw.writer(fstream, f"amrex::Real Corr = {alpha};")
-                if cu.has_collider_floor(reaction):
-                    cw.writer(fstream, cu.collider_floor())
+                cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"

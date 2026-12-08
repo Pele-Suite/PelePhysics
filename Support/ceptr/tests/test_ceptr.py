@@ -491,8 +491,8 @@ def test_kc_unit_conversions():
         )
         dim = n_prod - n_reac
         # Kc = Kp * refC**dim, and fkc_conv_inv converts by its inverse
-        assert math.isclose(cpp(cu.kc_conv(None, reaction)), refc**dim)
-        conv, conv_smp = cu.fkc_conv_inv(None, None, reaction, syms)
+        assert math.isclose(cpp(cu.kc_conv(reaction)), refc**dim)
+        conv, conv_smp = cu.fkc_conv_inv(reaction, syms)
         assert math.isclose(cpp(conv), refc**-dim)
         assert math.isclose(float(symengine.sympify(conv_smp).subs(subs)), refc**-dim)
 

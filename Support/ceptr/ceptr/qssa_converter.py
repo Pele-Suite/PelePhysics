@@ -1,6 +1,6 @@
 """QSSA functions needed for conversion."""
 
-from collections import Counter, OrderedDict, defaultdict
+from collections import OrderedDict, defaultdict
 
 import numpy as np
 import symengine as sme
@@ -1457,9 +1457,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:.15g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         # coeff1 = cc.Patm_pa
         # coeff2 = cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m
@@ -1574,9 +1572,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         )
 
         kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-        kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(
-            mechanism, species_info, reaction, syms
-        )
+        kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(reaction, syms)
 
         alpha = 1.0
         if not third_body and not falloff:
@@ -1631,9 +1627,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
                 syms.qf_qss_smp[idx] = corr_smp * syms.kf_qss_smp[idx] * forward_sc_smp
         else:
             alpha, alpha_smp = cu.enhancement_d(mechanism, species_info, reaction, syms)
-            cw.writer(fstream, f"amrex::Real Corr = {alpha};")
-            if cu.has_collider_floor(reaction):
-                cw.writer(fstream, cu.collider_floor())
+            cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
             corr_smp = alpha_smp
             cw.writer(
                 fstream,
@@ -2037,35 +2031,10 @@ def qssa_component_functions(
                     f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
                 )
 
-        cw.writer(fstream, f"k_f[{index}] = {pef.m:.15g}")
-        syms.kf_qss_smp_tmp[index] = pef.m
-
-        if (beta == 0) and (ae == 0):
-            cw.writer(fstream, "           ;")
-        else:
-            if ae == 0:
-                cw.writer(fstream, f"           * exp(({beta:.15g}) * logT);")
-                syms.kf_qss_smp_tmp[index] *= sme.exp(beta * syms.logT_smp)
-            elif beta == 0:
-                cw.writer(
-                    fstream,
-                    "           *"
-                    f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) *"
-                    " invT);",
-                )
-                coeff = (((1.0 / cc.Rc / cc.ureg.kelvin)) * ae).magnitude
-                syms.kf_qss_smp_tmp[index] *= sme.exp(-coeff * syms.invT_smp)
-
-            else:
-                cw.writer(
-                    fstream,
-                    f"           * exp(({beta:.15g}) * logT -"
-                    f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-                )
-                coeff = (((1.0 / cc.Rc / cc.ureg.kelvin)) * ae).magnitude
-                syms.kf_qss_smp_tmp[index] *= sme.exp(
-                    beta * syms.logT_smp - coeff * syms.invT_smp
-                )
+        k_f, _, syms.kf_qss_smp_tmp[index] = cu.forward_rate_code(
+            pef, beta, ae, syms=syms
+        )
+        cw.writer(fstream, f"k_f[{index}] = {k_f};")
 
     cw.writer(fstream)
     cw.writer(fstream, "return;")
@@ -2824,9 +2793,7 @@ def gauss_pivoting(species_info, a, b=None, a_smp=None, b_smp=None, syms=None):
 
 def qssa_return_coeff(mechanism, species_info, reaction, reagents, syms):
     """QSSA coefficient."""
-    if cu.is_explicit_collider(reaction):
-        # The collider is a reactant of the rate of progress
-        reagents = dict(Counter(reagents) + Counter(reaction.third_body.efficiencies))
+    reagents = cu.with_explicit_collider(reaction, reagents)
 
     phi = []
     phi_smp = []

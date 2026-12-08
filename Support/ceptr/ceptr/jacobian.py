@@ -1,7 +1,7 @@
 """Write jacobian functions."""
 
 import copy
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 
 import ceptr.constants as cc
 import ceptr.utilities as cu
@@ -108,8 +108,7 @@ def ajac(
             )
             cw.writer(
                 fstream,
-                f"amrex::Real refC = {cc.Patm_pa:g} /"
-                f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:.15g} / T;",
+                f"amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} / T;",
             )
             cw.writer(fstream, "amrex::Real refCinv = 1.0 / refC;")
 
@@ -348,9 +347,7 @@ def ajac_symbolic(
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:.15g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
 
@@ -571,7 +568,7 @@ def ajac_reaction_d(
     else:
         plog = False
     falloff = reaction.rate.type == "falloff"
-    plog_args = None
+    plog_sums = None
     is_troe = reaction.rate.sub_type == "Troe"
     is_sri = reaction.rate.sub_type == "Sri"
     is_lindemann = reaction.rate.sub_type == "Lindemann"
@@ -596,34 +593,17 @@ def ajac_reaction_d(
         pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
         beta = reaction.rate.temperature_exponent
         ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif not third_body and not falloff and plog:
-        # Case 4 PLOG
-        cw.writer(
-            fstream,
-            cw.comment("a non-third-body and non-pressure-fall-off reaction (PLOG)"),
+    elif not falloff and plog:
+        # Case 4 PLOG, and Case 5 TB, PLOG
+        if third_body:
+            comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
+        else:
+            comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
+        cw.writer(fstream, cw.comment(comment))
+        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim)
+        pef, beta, ae, plog_sums = cu.plog_rate(
+            reaction.rate.rates, mechanism.P, ctuc, aeuc
         )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-        plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-            reaction.rate.rates, mechanism.P
-        )
-        pef = (plog_pef * ctuc).to_base_units()
-        beta = plog_beta
-        ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-        plog_args = (reaction.rate.rates, mechanism.P, ctuc, aeuc)
-    elif third_body and not falloff and plog:
-        # Case 5 TB, PLOG
-        cw.writer(
-            fstream,
-            cw.comment("a third-body, non-pressure-fall-off, and PLOG reaction"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-        plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-            reaction.rate.rates, mechanism.P
-        )
-        pef = (plog_pef * ctuc).to_base_units()
-        beta = plog_beta
-        ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-        plog_args = (reaction.rate.rates, mechanism.P, ctuc, aeuc)
     else:
         # Case 1 PD, TB
         cw.writer(
@@ -677,11 +657,9 @@ def ajac_reaction_d(
     sum_nuk = 0
     all_reactants = copy.deepcopy(reaction.reactants)
     all_products = copy.deepcopy(reaction.products)
-    if cu.is_explicit_collider(reaction):
-        # The collider is a reactant and a product of the rate of progress
-        efficiencies = reaction.third_body.efficiencies
-        all_reactants = dict(Counter(all_reactants) + Counter(efficiencies))
-        all_products = dict(Counter(all_products) + Counter(efficiencies))
+    # The explicit collider is a reactant and a product of the rate of progress
+    all_reactants = cu.with_explicit_collider(reaction, all_reactants)
+    all_products = cu.with_explicit_collider(reaction, all_products)
 
     # Build rea_dict containing reaction species
     for symbol, coefficient in all_reactants.items():
@@ -766,9 +744,7 @@ def ajac_reaction_d(
             reaction,
             syms=None,
         )
-        cw.writer(fstream, f"alpha = {enhancement_d};")
-        if cu.has_collider_floor(reaction):
-            cw.writer(fstream, cu.collider_floor("alpha"))
+        cu.write_collider(fstream, "alpha", "alpha", enhancement_d, reaction)
 
     # forward
     qss_ps = cu.qss_sorted_phase_space(
@@ -779,7 +755,7 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    k_f, dlnkfdt, _ = cu.forward_rate_code(pef, beta, ae, plog_args, beta_parens=False)
+    k_f, dlnkfdt, _ = cu.forward_rate_code(pef, beta, ae, plog_sums, beta_parens=False)
     cw.writer(fstream, f"k_f = {k_f};")
     if remove_forward:
         cw.writer(fstream, cw.comment("Remove forward reaction"))
@@ -796,58 +772,13 @@ def ajac_reaction_d(
 
     if falloff:
         cw.writer(fstream, cw.comment("pressure-fall-off"))
-        if low_beta == 0 and low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g};",
-            )
-        elif low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp({low_beta:.15g} * logT);",
-            )
-        elif low_beta == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g})"
-                " * invT);",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp({low_beta:.15g} * logT -"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT);",
-            )
+        k_0, dlnk0dt, _ = cu.forward_rate_code(
+            low_pef * 10**3**dim, low_beta, low_ae, beta_parens=False
+        )
+        cw.writer(fstream, f"k_0 = {k_0};")
         cw.writer(fstream, f"Pr = 1e-{int(dim * 6)} * alpha / k_f * k_0;")
         cw.writer(fstream, "fPr = Pr / (1.0+Pr);")
-        if (low_beta == 0) and (low_ae.m == 0):
-            cw.writer(
-                fstream,
-                "dlnk0dT = 0.0;",
-            )
-        elif low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"dlnk0dT = {low_beta:.15g} * invT;",
-            )
-        elif low_beta == 0:
-            cw.writer(
-                fstream,
-                "dlnk0dT ="
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT2;",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"dlnk0dT = {low_beta:.15g} * invT +"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT2;",
-            )
+        cw.writer(fstream, f"dlnk0dT = {dlnk0dt};")
         cw.writer(fstream, "dlogPrdT = log10e*(dlnk0dT - dlnkfdT);")
         cw.writer(fstream, "dlogfPrdT = dlogPrdT / (1.0+Pr);")
         #
@@ -1363,8 +1294,6 @@ def denhancement_d(mechanism, species_info, reaction, kid, cons_p):
     value = efficiency - default if cons_p else efficiency
     if value == 0:
         return "0"
-    if value == 1:
-        return "1"
     return f"{value:.15g}" if value > 0 else f"({value:.15g})"
 
 

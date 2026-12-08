@@ -54,9 +54,7 @@ def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=Non
             if spec not in reagents:
                 reagents[spec] = 0.0
 
-    if is_explicit_collider(reaction):
-        # The collider is a reactant of the rate of progress
-        reagents = dict(Counter(reagents) + Counter(reaction.third_body.efficiencies))
+    reagents = with_explicit_collider(reaction, reagents)
     phi = []
     if record_symbolic_operations:
         phi_smp = []
@@ -205,11 +203,12 @@ def refc_power(power, syms=None):
     """
     base = "refC" if power > 0 else "refCinv"
     n = abs(power)
+    is_int = float(n).is_integer()
     if n == 0:
         conversion = ""
     elif n == 1:
         conversion = base
-    elif float(n).is_integer():
+    elif is_int:
         conversion = "(" + " * ".join([base] * int(n)) + ")"
     else:
         conversion = f"pow(std::max({base}, {sc_cutoff(n)}), {format_number(n)})"
@@ -219,23 +218,23 @@ def refc_power(power, syms=None):
     conversion_smp = 1 if syms.remove_1 else 1.0
     if n != 0:
         base_smp = syms.refC_smp if power > 0 else syms.refCinv_smp
-        conversion_smp *= base_smp ** (int(n) if float(n).is_integer() else n)
+        conversion_smp *= base_smp ** (int(n) if is_int else n)
     return conversion, syms.convert_symb_to_int(conversion_smp)
 
 
-def fkc_conv_inv(mechanism, species_info, reaction, syms=None):
+def fkc_conv_inv(reaction, syms=None):
     """Return the conversion of Kp to 1/Kc, refC**(-mole change)."""
     return refc_power(-mole_change(reaction), syms)
 
 
-def kc_conv(mechanism, reaction):
+def kc_conv(reaction):
     """Return the conversion of Kp to Kc, refC**(mole change)."""
     return refc_power(mole_change(reaction))
 
 
 def sorted_kc(mechanism, species_info, reaction):
     """Return sorted kc."""
-    conv = kc_conv(mechanism, reaction)
+    conv = kc_conv(reaction)
     expterm = kc_exp(mechanism, species_info, reaction, 1)
     if conv:
         return conv + " * " + expterm
@@ -561,6 +560,17 @@ def is_explicit_collider(reaction):
     )
 
 
+def with_explicit_collider(reaction, reagents):
+    """Return the reagents, with the explicit collider added if there is one.
+
+    For an explicit collider (see is_explicit_collider), the collider enters
+    the rate of progress like a reagent.
+    """
+    if not is_explicit_collider(reaction):
+        return reagents
+    return dict(Counter(reagents) + Counter(reaction.third_body.efficiencies))
+
+
 def has_collider_floor(reaction):
     """Return whether the collider concentration of a falloff can be zero.
 
@@ -574,9 +584,15 @@ def has_collider_floor(reaction):
     )
 
 
-def collider_floor(var="Corr"):
-    """Return the C++ statement that floors a collider concentration."""
-    return f"{var} = std::max({var}, {COLLIDER_FLOOR:g});"
+def write_collider(fstream, lhs, var, alpha, reaction):
+    """Write `lhs = alpha;`, the collider concentration alpha into var.
+
+    lhs declares or names var. A falloff whose collider concentration can be
+    zero (see has_collider_floor) floors var at COLLIDER_FLOOR.
+    """
+    cw.writer(fstream, f"{lhs} = {alpha};")
+    if has_collider_floor(reaction):
+        cw.writer(fstream, f"{var} = std::max({var}, {COLLIDER_FLOOR:g});")
 
 
 def collider_concentration(
@@ -612,7 +628,7 @@ def collider_concentration(
             )
     dict_species = {v: i for i, v in enumerate(species_info.all_species_list)}
     n_species = species_info.n_species
-    for symbol in sorted(coefficients, key=lambda v: dict_species[v]):
+    for symbol in sorted(coefficients, key=dict_species.get):
         coefficient = coefficients[symbol]
         idx = species_info.ordered_idx_map[symbol]
         if symbol not in species_info.qssa_species_list:
@@ -639,9 +655,7 @@ def collider_concentration(
     alpha = " + ".join(alpha).replace("+ -", "- ")
     if syms is None:
         return alpha
-    enhancement_smp = 0.0
-    for value in alpha_smp:
-        enhancement_smp += value
+    enhancement_smp = sum(alpha_smp, 0.0)
     if int_coefficients:
         enhancement_smp = syms.convert_symb_to_int(enhancement_smp)
     return alpha, enhancement_smp
@@ -773,8 +787,11 @@ def plog_sum_code(rates, plog_pressure, ctuc, aeuc):
     plog_sum_terms.
     """
     sums = plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
-    if sums is None:
-        return None
+    return None if sums is None else plog_terms_code(sums)
+
+
+def plog_terms_code(sums):
+    """Return C++ for k_f and dln(k_f)/dT of the sums of plog_sum_terms."""
     k_parts = []
     dlnk_parts = []
     for weight, arrhenius in sums:
@@ -795,10 +812,10 @@ def plog_sum_code(rates, plog_pressure, ctuc, aeuc):
     return " * ".join(k_parts), " + ".join(dlnk_parts)
 
 
-def plog_sum_smp(rates, plog_pressure, ctuc, aeuc, syms):
-    """Return the symbolic k_f of a PLOG rate with summed expressions."""
+def plog_terms_smp(sums, syms):
+    """Return the symbolic k_f of the sums of plog_sum_terms."""
     k_smp = 1.0
-    for weight, arrhenius in plog_sum_terms(rates, plog_pressure, ctuc, aeuc):
+    for weight, arrhenius in sums:
         k_sum = 0.0
         for pef, beta, ae_r in arrhenius:
             k_sum += pef * sme.exp(beta * syms.logT_smp - ae_r * syms.invT_smp)
@@ -806,20 +823,32 @@ def plog_sum_smp(rates, plog_pressure, ctuc, aeuc, syms):
     return k_smp
 
 
-def forward_rate_code(pef, beta, ae, plog=None, syms=None, beta_parens=True):
+def plog_rate(rates, plog_pressure, ctuc, aeuc):
+    """Return a PLOG rate at a pressure as (pef, beta, ae, sums).
+
+    pef, beta and ae are the Arrhenius parameters from evaluate_plog, pef and
+    ae as pint quantities in the units of ctuc and aeuc. sums is None, or, if
+    a pressure used has several expressions, their sums (see plog_sum_terms),
+    which replace the Arrhenius expression in forward_rate_code.
+    """
+    plog_pef, beta, plog_ae = evaluate_plog(rates, plog_pressure)
+    pef = (plog_pef * ctuc).to_base_units()
+    ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
+    return pef, beta, ae, plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
+
+
+def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True):
     """Return k_f and dln(k_f)/dT as C++, and k_f as symengine if syms is given.
 
     pef, beta and ae are the Arrhenius parameters, pef and ae as pint
-    quantities. For a PLOG rate they come from evaluate_plog, and plog is
-    (rates, pressure, ctuc, aeuc): if a pressure used has several expressions,
-    their sum (see plog_sum_code) replaces the Arrhenius expression.
-    beta_parens writes beta in parentheses in k_f.
+    quantities. plog_sums, the summed expressions of a PLOG rate (see
+    plog_rate), replace the Arrhenius expression. beta_parens writes beta in
+    parentheses in k_f.
     """
-    if plog is not None:
-        code = plog_sum_code(*plog)
-        if code is not None:
-            k_smp = None if syms is None else plog_sum_smp(*plog, syms)
-            return code[0], code[1], k_smp
+    if plog_sums is not None:
+        k_f, dlnkfdt = plog_terms_code(plog_sums)
+        k_smp = None if syms is None else plog_terms_smp(plog_sums, syms)
+        return k_f, dlnkfdt, k_smp
     pef = pef.m
     ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
     beta_s = f"({beta:.15g})" if beta_parens else f"{beta:.15g}"
