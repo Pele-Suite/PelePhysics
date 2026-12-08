@@ -29,9 +29,9 @@ inputs:
     default: /language:cpp
   artifact:
     description: >-
-      Instead of uploading the results, save them as this workflow artifact,
-      for an analysis split over several jobs (same category), whose results
-      .github/scripts/merge_sarif.py merges for one upload.
+      Instead of uploading the results, save them (cpp.sarif) as this
+      workflow artifact: for an analysis split over several jobs with the
+      same category, whose results one upload-sarif of all of them merges.
     required: false
     default: ''
 runs:
