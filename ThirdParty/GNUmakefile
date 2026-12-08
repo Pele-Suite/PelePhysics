@@ -206,7 +206,10 @@ sundials: $(ONE_SUNDIALS_LIB_FILE)
 tp_suffix:
 	@echo $(tp_suffix)
 
-$(ONE_SUNDIALS_LIB_FILE): $(ONE_SS_LIB_FILE) $(ONE_MAGMA_LIB_FILE)
+# The SUNDIALS sources as a prerequisite, so that an install from an older
+# submodule version is rebuilt when the submodule is updated
+$(ONE_SUNDIALS_LIB_FILE): $(ONE_SS_LIB_FILE) $(ONE_MAGMA_LIB_FILE) \
+                          $(wildcard $(SUNDIALS_HOME)/CMakeLists.txt)
 	@mkdir -p $(SUNDIALS_BUILD_DIR)
 	cd $(SUNDIALS_BUILD_DIR) && \
         cmake -DCMAKE_BUILD_WITH_INSTALL_RPATH:BOOL=ON \
@@ -235,7 +238,8 @@ $(ONE_SUNDIALS_LIB_FILE): $(ONE_SS_LIB_FILE) $(ONE_MAGMA_LIB_FILE)
           $(KLU_DEFINES) $(MAGMA_DEFINES) \
           $(SUNDIALS_HOME) && \
         cmake --build $(SUNDIALS_BUILD_DIR) --parallel 16 && \
-        cmake --install $(SUNDIALS_BUILD_DIR)
+        cmake --install $(SUNDIALS_BUILD_DIR) && \
+        touch $@
 
 $(ONE_MAGMA_LIB_FILE): $(ONE_MAGMA_SRC_FILE)
 	@echo "Building MAGMA"

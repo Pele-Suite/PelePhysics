@@ -366,11 +366,11 @@ ReactorCvode::initCvode(
 
   } else if (a_udata->solve_type == cvode::customDirect) {
 #ifdef PELE_CVODE_FORCE_YCORDER
-    // Create dense SUNMatrix for use in linear solves
+    // Create sparse SUNMatrix for use in linear solves
     a_A = SUNSparseMatrix(
       neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(static_cast<void*>(a_A), "SUNDenseMatrix", 0) != 0) {
+    if (utils::check_flag(static_cast<void*>(a_A), "SUNSparseMatrix", 0) != 0) {
       return (1);
     }
 
@@ -1272,7 +1272,7 @@ ReactorCvode::react(
   amrex::Real time_final = time + dt_react;
   amrex::Real CvodeActual_time_final = 0.0;
 
-#ifdef SUNDIALS_BUILD_WITH_PROFILING
+#if defined(SUNDIALS_ENABLE_PROFILING) || defined(SUNDIALS_BUILD_WITH_PROFILING)
   SUNProfiler sun_profiler = nullptr;
   SUNContext_GetProfiler(
     *amrex::sundials::The_Sundials_Context(), &sun_profiler);
@@ -1447,7 +1447,7 @@ ReactorCvode::react(
 
 #endif // End GPU check
 
-#ifdef SUNDIALS_BUILD_WITH_PROFILING
+#if defined(SUNDIALS_ENABLE_PROFILING) || defined(SUNDIALS_BUILD_WITH_PROFILING)
   if (m_print_profiling) {
     SUNProfiler_Print(sun_profiler, stdout);
   }
