@@ -1,0 +1,37 @@
+name: CI status
+description: >-
+  The one check a pull request needs, the same way in PelePhysics, PeleC and
+  PeleLMeX: a table of the jobs' results in the job summary, and a failure
+  if any job failed or was cancelled (a skipped job, e.g. a build on a
+  docs-only change, passes). Use it in a job that needs every other job and
+  runs always():
+
+    CI-Status:
+      needs: [Detect-Changes, Checks, Tests, ...]
+      if: always()
+      runs-on: ubuntu-latest
+      steps:
+        - uses: Pele-Suite/PelePhysics/.github/actions/ci-status@<sha>
+          with:
+            needs: ${{ toJSON(needs) }}
+inputs:
+  needs:
+    description: The jobs' results, toJSON(needs).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check the Job Results
+      shell: bash
+      env:
+        NEEDS: ${{ inputs.needs }}
+      run: |
+        {
+          printf '### CI status\n\n| Job | Result |\n| --- | --- |\n'
+          jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<< "${NEEDS}"
+        } >> "${GITHUB_STEP_SUMMARY}"
+        bad=$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<< "${NEEDS}")
+        if [ -n "${bad}" ]; then
+          echo "::error title=CI failed::$(echo ${bad} | tr ' ' ',' | sed 's/,/, /g')"
+          exit 1
+        fi

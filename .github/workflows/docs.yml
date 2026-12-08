@@ -1,12 +1,14 @@
 name: PelePhysics-Docs
 
 on:
+  workflow_dispatch:
   push:
     branches: [development]
     paths: &docs_paths
        - 'Docs/**'
        - 'README.md'
        - '.github/workflows/docs.yml'
+       - '.github/workflows/pele-docs.yml'
   pull_request:
     branches: [development]
     paths: *docs_paths
@@ -15,48 +17,10 @@ permissions:
   contents: read
 
 jobs:
+  # The build and deploy PeleC and PeleLMeX call too (pele-docs.yml)
   Docs:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Clone
-        uses: actions/checkout@v7
-      - name: Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Dependencies
-        run: pip install sphinx sphinx_rtd_theme
-      - name: Configure
-        run: cmake -B${{runner.workspace}}/build-docs ${{github.workspace}}/Docs
-      # Annotates Sphinx's warnings on the .rst files.
-      - uses: ammaraskar/sphinx-problem-matcher@1f74d6599f4a5e89a20d3c99aab4e6a70f7bda0f # v1.1
-      # Sphinx runs with -W, so warnings fail the build.
-      - name: Build
-        working-directory: ${{runner.workspace}}/build-docs
-        run: |
-          cmake --build .
-      - name: Upload the site
-        if: github.event_name == 'push' && github.ref == 'refs/heads/development' && !github.event.repository.fork
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: ${{runner.workspace}}/build-docs/sphinx/html
-
-  # GitHub Pages publishes the uploaded site directly (Settings > Pages >
-  # Source: GitHub Actions), with no gh-pages branch or repo write token.
-  Deploy:
-    needs: Docs
-    if: github.event_name == 'push' && github.ref == 'refs/heads/development' && !github.event.repository.fork
-    runs-on: ubuntu-latest
     permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{steps.deploy.outputs.page_url}}
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    steps:
-      - name: Deploy
-        id: deploy
-        uses: actions/deploy-pages@v5
+      contents: read
+      pages: write     # the deploy
+      id-token: write  # the deploy
+    uses: ./.github/workflows/pele-docs.yml

@@ -145,64 +145,22 @@ jobs:
   # Utility: a source missing from one of those fails to link here. Not
   # TurbForcing or MeshMap, which Make.PelePhysics does not include.
   GNUmake:
-    name: 'GNUmake (gcc, 2D: build only)'
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    env:
-      PELE_PHYSICS_HOME: ${{github.workspace}}
-      MAKE_ARGS: COMP=gnu USE_CCACHE=TRUE USE_AMREX_LIB=TRUE
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Set Up Ccache
-        uses: ./.github/actions/setup-ccache
-        with:
-          key: ccache-${{github.workflow}}-${{github.job}}
-      - name: SUNDIALS and AMReX
-        working-directory: Testing/Exec/Soot
-        run: |
-          make TPL COMP=gnu
-          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
-          ./configure --dim=2 --comp=gnu --with-mpi=no --enable-particle=yes \
-            --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no \
-            --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./
-          make -j $(nproc) COMP=gnu USE_CCACHE=TRUE USE_SUNDIALS=TRUE \
-            SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
-          make install
-      - name: Build
-        working-directory: Testing/Exec
-        run: |
-          build() {
-            echo "::group::$*"
-            if ! make -C "$1" -j $(nproc) ${MAKE_ARGS} "${@:2}"; then
-              echo "::endgroup::"
-              echo "| $* | :x: failed |" >> "${GITHUB_STEP_SUMMARY}"
-              echo "::error title=GNUmake build failed::$*"
-              exit 1
-            fi
-            make -C "$1" realclean
-            echo "::endgroup::"
-            echo "| $* | built |" >> "${GITHUB_STEP_SUMMARY}"
-          }
-          printf '### GNUmake (gcc, 2D: build only)\n\n| Build | |\n| --- | --- |\n' \
-            >> "${GITHUB_STEP_SUMMARY}"
-          build UtilityUnitTest
-          build ReactEval
-          build TranEval
-          build TranEval USE_MANIFOLD=TRUE
-          build Soot
-          build Spray
-          build Radiation TEST=POneMultiAF USE_SUNDIALS=TRUE
-      - name: Ccache Report
-        if: always()
-        run: |
-          ccache -s
-          du -hs ${HOME}/.cache/ccache
-      - name: Save Ccache
-        uses: ./.github/actions/save-ccache
+    uses: ./.github/workflows/pele-gnumake.yml
+    with:
+      pelephysics-path: .
+      label: 'gcc, 2D: build only'
+      make-args: COMP=gnu USE_CCACHE=TRUE USE_AMREX_LIB=TRUE
+      setup: .github/scripts/build_gnumake_libraries.sh
+      builds: >-
+        [{"dir": "Testing/Exec/UtilityUnitTest"},
+         {"dir": "Testing/Exec/ReactEval"},
+         {"dir": "Testing/Exec/TranEval"},
+         {"dir": "Testing/Exec/TranEval", "args": "USE_MANIFOLD=TRUE"},
+         {"dir": "Testing/Exec/Soot"},
+         {"dir": "Testing/Exec/Spray"},
+         {"dir": "Testing/Exec/Radiation", "args": "TEST=POneMultiAF USE_SUNDIALS=TRUE"}]
 
   # The GPU builds (compile-only: the runners have no device), and only
   # their covering set (pele-covering-set: every source and option value
@@ -257,6 +215,11 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Check the job results
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Clone the Actions
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/actions
+      - name: Check the Job Results
+        uses: ./.github/actions/ci-status
+        with:
+          needs: ${{ toJSON(needs) }}

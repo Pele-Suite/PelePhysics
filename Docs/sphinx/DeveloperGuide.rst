@@ -104,7 +104,12 @@ directories, configurations and build target:
 * ``pele-ci.yml``: the GPU builds (CUDA, HIP and SYCL, compile-only) and
   clang-tidy;
 * ``pele-codeql.yml``: CodeQL, apart so that a code can leave it out of the
-  checks a pull request needs.
+  checks a pull request needs;
+* ``pele-gnumake.yml``: the GNUmake builds a code lists, each optionally run
+  for a few steps;
+* ``pele-docs.yml``: the Sphinx build and its GitHub Pages deploy;
+* the ``ci-status`` action: the one check a pull request needs, failing if any
+  job failed or was cancelled.
 
 A code pins them to its PelePhysics submodule's commit
 (``uses: Pele-Suite/PelePhysics/.github/workflows/pele-ci.yml@<sha>``), whose
