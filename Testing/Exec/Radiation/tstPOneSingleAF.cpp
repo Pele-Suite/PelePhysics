@@ -306,18 +306,14 @@ main(int argc, char* argv[])
     amrex::MultiFab pressure;
     amrex::MultiFab absc;
 
-    // std::cout << "initialize data ... \n";
     initMeshandData(
       amrpp, geom, grids, dmap, solution, rhs, rad_src, acoef, bcoef, robin_a,
       robin_b, robin_f, y_co2, y_h2o, y_co, soot_fv_rad, temperature, pressure,
       absc);
 
-    // std::cout << "construct the PDE ... \n";
-
     PeleRad::POneSingle rte(
       mlmgpp, geom, grids, dmap, solution, rhs, acoef, bcoef, robin_a, robin_b,
       robin_f);
-    // std::cout << "solve the PDE ... \n";
     rte.solve();
 
     // calculate radiative heat source
@@ -340,7 +336,6 @@ main(int argc, char* argv[])
 
     // plot results
     if (write) {
-      // std::cout << "write the results ... \n";
       amrex::MultiFab plotmf(grids, dmap, 10, 0);
       amrex::MultiFab::Copy(plotmf, solution, 0, 0, 1, 0);
       amrex::MultiFab::Copy(plotmf, rhs, 0, 1, 1, 0);

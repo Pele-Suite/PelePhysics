@@ -143,7 +143,6 @@ public:
 
       if (use_hypre) {
         mlmglev.setBottomSolver(amrex::BottomSolver::hypre);
-        // mlmglev.setHypreInterface(hypre_interface);
       }
 
       mlmglev.solve({&solution}, {&rhs}, tol_rel, tol_abs);

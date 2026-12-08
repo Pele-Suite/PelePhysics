@@ -26,8 +26,6 @@ Precond(
   auto nbThreads = udata->nbThreads;
   auto nbBlocks = udata->nbBlocks;
   auto csr_val_d = udata->csr_val_d;
-  // auto csr_row_count_d = udata->csr_row_count_d;
-  // auto csr_col_index_d = udata->csr_col_index_d;
   auto NNZ = udata->NNZ;
   auto react_type = udata->reactor_type;
 

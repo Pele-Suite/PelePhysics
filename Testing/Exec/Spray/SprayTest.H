@@ -105,6 +105,8 @@ public:
   ~ScopedSprayData() { setSprayData(m_base); }
   ScopedSprayData(const ScopedSprayData&) = delete;
   ScopedSprayData& operator=(const ScopedSprayData&) = delete;
+  ScopedSprayData(ScopedSprayData&&) = delete;
+  ScopedSprayData& operator=(ScopedSprayData&&) = delete;
 
 private:
   const SprayData& m_base;

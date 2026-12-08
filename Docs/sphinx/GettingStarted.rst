@@ -96,3 +96,22 @@ To run the program, execute: ::
 If you need to clean your build, you can run ::
 
   make TPLrealclean && make realclean
+
+All the test programs can also be built with CMake and run with ``ctest``,
+from the top of PelePhysics, with AMReX and `SUNDIALS` from the submodules
+(the CMake build does not use ``ThirdParty``) ::
+
+  cmake -B build -DCMAKE_BUILD_TYPE=Release
+  cmake --build build --parallel 4
+  ctest --test-dir build --output-on-failure
+
+This builds and runs the 2D tests that CI runs, but for ``IgnitionDelay`` and
+``Jacobian``, which only the ``GNUmakefile`` builds for now. ``-DPELE_DIM=3
+-DPELE_ENABLE_EB=ON`` builds the 3D ones (``UtilityUnitTest``, ``PMFReader``
+and the 3D and EB radiation tests, and ``Spray``, which only runs in 2D
+without EB), and ``-DPELE_ENABLE_MPI=ON``, ``-DPELE_ENABLE_CUDA=ON``,
+``-DPELE_ENABLE_HIP=ON`` or ``-DPELE_ENABLE_SYCL=ON`` build for MPI or a
+GPU. Each test runs in its own directory under
+``build/Testing/Exec``, with its output in ``<test>.log``.
+``Support/cmake/PelePhysicsLib.cmake`` builds the PelePhysics library for
+each combination of models, from the same sources as the ``GNUmakefile``.

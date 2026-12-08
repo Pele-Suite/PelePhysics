@@ -201,9 +201,9 @@ main(int argc, char* argv[])
       amrex::EB2::IndexSpace const& eb_is = amrex::EB2::IndexSpace::top();
       amrex::EB2::Level const& eb_level = eb_is.getLevel(geom[ilev]);
       amrex::BoxList bl = eb_level.boxArray().boxList();
-      amrex::Box const& domain = geom[ilev].Domain();
+      amrex::Box const& lev_domain = geom[ilev].Domain();
       for (auto& b : bl) {
-        b &= domain;
+        b &= lev_domain;
       }
       grids[ilev].define(bl);
     }

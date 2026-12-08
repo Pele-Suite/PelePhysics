@@ -29,7 +29,8 @@ plain clang-tidy runs find the same checks as CI.
       From a GNUmake build directory (Testing/Exec/*), add that build's
       compile commands (make -n -B MAKE_ARGS) to DIR/compile_commands.json,
       for `check` or `run`, without compiling: only the headers that AMReX's
-      GNUmake generates (AMReX_Config.H, AMReX_Version.H) are made. Several
+      GNUmake generates (AMReX_Config.H, AMReX_Version.H) are made, in a
+      build tree named after MAKE_ARGS unless they set TMP_BUILD_DIR. Several
       builds can share a DIR.
 
   pele_clang_tidy.py setup --clang-tidy EXE --name NAME
@@ -43,6 +44,7 @@ plain clang-tidy runs find the same checks as CI.
 
 import argparse
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -355,6 +357,12 @@ def make_variables(make, make_args, *names):
 def cmd_gnumake(opts):
     make = os.environ.get("MAKE", "make")
     args = list(opts.make_args)
+    # A tree for each build: the generated AMReX_Config.H holds the build's
+    # DEFINES (Eos_Model, NUM_SOOT_MOMENTS, ...), which srcTempDir's options
+    # suffix does not tell apart. Named by the arguments, so stable across runs.
+    if not any(a.startswith("TMP_BUILD_DIR=") for a in args):
+        name = hashlib.sha256(shlex.join(args).encode()).hexdigest()[:12]
+        args.append(f"TMP_BUILD_DIR=tmp_build_dir/{name}")
     (temp,) = make_variables(make, args, "srcTempDir")
     # The headers that the compiles need, made afresh with -B: their rule has
     # no prerequisites, and srcTempDir does not name every option they record

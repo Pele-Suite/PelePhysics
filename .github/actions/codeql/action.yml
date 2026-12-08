@@ -3,7 +3,8 @@ description: >-
   Analyses the C++ that the given build commands compile with CodeQL
   (security-and-quality queries, .github/codeql/codeql-config.yml) and
   uploads the results to code scanning, leaving out the third-party code
-  (AMReX, AMReX-Hydro, SUNDIALS, ThirdParty) and any other given paths.
+  (AMReX, AMReX-Hydro, SUNDIALS, ThirdParty), the code AMReX's builds
+  generate (tmp_build_dir, AMReX_buildInfo.cpp) and any other given paths.
   Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
   submodule), whose checkout must hold this action: CodeQL reads only a
   configuration file inside the workspace. Only the compiles that run in
@@ -63,6 +64,7 @@ runs:
           -**/Submodules/AMReX-Hydro/**
           -**/ThirdParty/**
           -**/tmp_build_dir/**
+          -**/AMReX_buildInfo.cpp
           ${{ inputs.exclude }}
         input: sarif-results/cpp.sarif
         output: sarif-results/cpp.sarif

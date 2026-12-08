@@ -1,4 +1,4 @@
-void
+inline void
 doReact_Array4(
   int& lev,
   amrex::Real& dt,
@@ -12,12 +12,12 @@ doReact_Array4(
   amrex::Vector<amrex::MultiFab>& fctCount,
   amrex::Vector<amrex::iMultiFab>& dummyMask,
   std::unique_ptr<pele::physics::reactions::ReactorBase>& reactor,
-  std::string outputFolderHR)
+  const std::string& outputFolderHR)
 {
 
   BL_PROFILE_VAR_NS("React", ReactInLoop);
   const amrex::Box& box = mfi.tilebox();
-  const int nc = box.numPts();
+  const auto nc = static_cast<int>(box.numPts());
   auto const& rhoY = mf[lev].array(mfi);
   auto const& T = mf[lev].array(mfi, NUM_SPECIES);
   auto const& rhoE = mfE[lev].array(mfi);
@@ -28,7 +28,6 @@ doReact_Array4(
   amrex::Real time = 0.0;
   amrex::Real dt_lev = dt / std::pow(2, lev);
   amrex::Real dt_incr = dt_lev / ndt;
-  int tmp_fc;
   if (omp_thread == 0) {
     amrex::Print() << "  [" << lev << "]"
                    << " integrating " << nc << " cells \n";
@@ -40,7 +39,7 @@ doReact_Array4(
   myfile << 0 << " " << T.dataPtr()[0] << "\n";
   double timeElapsed = 0;
   for (int ii = 0; ii < ndt; ++ii) {
-    tmp_fc = reactor->react(
+    reactor->react(
       box, rhoY, frcExt, T, rhoE, frcEExt, fc, mask, dt_incr, time
 #ifdef AMREX_USE_GPU
       ,
@@ -56,7 +55,7 @@ doReact_Array4(
   BL_PROFILE_VAR_STOP(ReactInLoop);
 }
 
-void
+inline void
 doReact_1dArray(
   int& lev,
   amrex::Real& dt,
@@ -71,7 +70,7 @@ doReact_1dArray(
   amrex::Vector<amrex::MultiFab>& fctCount,
   amrex::Vector<amrex::iMultiFab>& dummyMask,
   std::unique_ptr<pele::physics::reactions::ReactorBase>& reactor,
-  std::string outputFolderHR)
+  const std::string& outputFolderHR)
 {
 
   BL_PROFILE_VAR_NS("Allocs", Allocs);
@@ -79,7 +78,7 @@ doReact_1dArray(
   BL_PROFILE_VAR_NS("React", ReactInLoop);
   int extra_cells = 0;
   const amrex::Box& box = mfi.tilebox();
-  const int nc = box.numPts();
+  const auto nc = static_cast<int>(box.numPts());
   auto const& rhoY = mf[lev].array(mfi);
   auto const& T = mf[lev].array(mfi, NUM_SPECIES);
   auto const& rhoE = mfE[lev].array(mfi);
@@ -116,12 +115,12 @@ doReact_1dArray(
     nCells * sizeof(amrex::Real));
 #endif
 
-  auto tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
-  auto tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
-  auto tmp_vect_energy = new amrex::Real[nCells];
-  auto tmp_src_vect_energy = new amrex::Real[nCells];
-  auto tmp_fc = new long int[nCells];
-  auto tmp_mask = new int[nCells];
+  auto* tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
+  auto* tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
+  auto* tmp_vect_energy = new amrex::Real[nCells];
+  auto* tmp_src_vect_energy = new amrex::Real[nCells];
+  auto* tmp_fc = new long int[nCells];
+  auto* tmp_mask = new int[nCells];
 
   BL_PROFILE_VAR_STOP(Allocs);
 

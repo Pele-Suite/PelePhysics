@@ -39,15 +39,11 @@ private:
 
   amrex::Vector<amrex::MultiFab> absc_;
 
-  //    bool composite_solve_;
-
 #ifdef AMREX_USE_EB
   std::unique_ptr<POneMultiEB> rte_;
 #else
   std::unique_ptr<POneMulti> rte_;
 #endif
-
-  //    std::unique_ptr<POneMultiLevbyLev> rtelevbylev_;
 
 #ifdef AMREX_USE_EB
   amrex::Vector<amrex::EBFArrayBoxFactory const*> ebfactVec_;
@@ -120,11 +116,6 @@ public:
 
     loadSpecModel();
 
-    //        composite_solve_ = mlmgpp_.composite_solve_;
-
-    //        if (composite_solve_)
-    //        {
-
 #ifdef AMREX_USE_EB
     rte_ = std::make_unique<POneMultiEB>(
       mlmgpp_, geom_, grids_, dmap_, ebfactVec_, solution_, rhs_, acoef_,
@@ -134,15 +125,10 @@ public:
       mlmgpp_, geom_, grids_, dmap_, solution_, rhs_, acoef_, bcoef_, robin_a_,
       robin_b_, robin_f_);
 #endif
-    //        }
-    //        else
-    //        {
-    // level by level option is not ready
-    //            rtelevbylev_ =
-    //            std::make_unique<POneMultiLevbyLev>(mlmgpp_, 2,
-    //                geom_, grids_, dmap_, solution_, rhs_, acoef_, bcoef_,
-    //                robin_a_, robin_b_, robin_f_);
-    //        }
+    // TODO: PeleLMRad does not support the level-by-level solve
+    // (POneMultiLevbyLev) yet. Once it does, use it when
+    // mlmgpp_.composite_solve_ is 0; for now the composite solve is always
+    // used.
   }
 
   AMREX_GPU_HOST
@@ -174,8 +160,6 @@ public:
     ,
     int ilev)
   {
-    //  amrex::Print() << "update radiative properties \n";
-
     auto const& kpco2 = radprop.kpco2();
     auto const& kph2o = radprop.kph2o();
     auto const& kpco = radprop.kpco();
@@ -281,8 +265,6 @@ public:
 
   void evaluateRad()
   {
-    // std::cout << "begin of evaluateRad() \n";
-
     int const nlev = numLevelsWithGrids(grids_);
     for (int ilev = 0; ilev < nlev; ++ilev) {
       bcoef_[ilev].FillBoundary(geom_[ilev].periodicity());
@@ -291,10 +273,7 @@ public:
       // extrapolated values: reset them.
       solution_[ilev].setBndry(0.0);
     }
-    //        if (composite_solve_)
     rte_->solve();
-    //        else
-    //            rtelevbylev_->solve();
   }
 
   void calcRadSource(

@@ -130,8 +130,6 @@ public:
       }
     }
 
-    // num_layers = layer_vec.size();
-
     layers = new NNLayer*[num_layers];
     for (int i = 0; i < num_layers; i++) {
       layers[i] = layer_vec[i];
@@ -166,7 +164,6 @@ public:
     : cmlm_net(static_cast<bool>(nnid_in[0]))
   {
     if (cmlm_net) {
-      // num_layers = 7;
       layers = new NNLayer*[num_layers];
       lsizes = new int[num_layers];
 
@@ -326,8 +323,7 @@ public:
 private:
   NNLayer** layers{nullptr};
   int* lsizes{nullptr};
-  int inpsize;
-  // static constexpr int num_layers = 7;
+  int inpsize{0};
   amrex::Real* outvec0{nullptr};
   amrex::Real* outvec1{nullptr};
   bool cmlm_net;
