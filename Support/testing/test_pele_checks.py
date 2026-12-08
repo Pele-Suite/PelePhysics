@@ -144,36 +144,34 @@ def test_order_from_summaries(tmp_path):
         summary(tmp_path / str(n) / pc.SUMMARY_FILE,
                 ["L1_rhommserror", "L2_rhommserror", "Linf_rhommserror"],
                 [(1.0, 1.0, 1.0), (e, e, n ** -1.0)])  # the last step counts
-    args = ["order", "--summary-root", str(tmp_path), "--vars", "rhommserror"]
+    args = ["order", "--summary-root", str(tmp_path), "--vars", "rhommserror",
+            "--resolutions", "8", "16", "32"]
     assert pc.main(args) == 0
     assert pc.main(args + ["--norm", "Linf"]) == 1
-    assert pc.main(["order", "--summary-root", str(tmp_path)]) == 2  # needs --vars
+    assert pc.main(args[:3] + args[5:]) == 2  # needs --vars
+    with pytest.raises(SystemExit):  # needs --resolutions: a usage error
+        pc.main(args[:5])
     # A directory left by an earlier set of resolutions is not read.
     summary(tmp_path / "4" / pc.SUMMARY_FILE, ["L2_rhommserror"], [(1.0,), (0.02,)])  # 4->8: order 0.36
-    assert pc.main(args) == 1
-    assert pc.main(args + ["--resolutions", "8", "16", "32"]) == 0
+    assert pc.main(args) == 0
 
 
 # ------------------------------------------------------------------- compare
-@pytest.fixture
-def fake_fcompare(tmp_path):
+def make_fcompare(tmp_path, lines):
+    """A stand-in for fcompare that prints its table header, level 0 and lines."""
     out = ("            variable name            absolute error            relative error\n"
            "                                        (||A - B||)         (||A - B||/||A||)\n"
-           " level = 0\n"
-           " density                               1e-15                    1e-15\n"
-           " avg_pressure                          6.0                      1e-3\n")
+           " level = 0\n" + "".join(l + "\n" for l in lines))
     f = tmp_path / "fcompare"
     f.write_text("#!/bin/sh\ncat <<'EOF'\n" + out + "EOF\n")
     f.chmod(0o755)
     return str(f)
 
 
-def make_fcompare(tmp_path, lines):
-    out = (" level = 0\n" + "".join(l + "\n" for l in lines))
-    f = tmp_path / "fcompare"
-    f.write_text("#!/bin/sh\ncat <<'EOF'\n" + out + "EOF\n")
-    f.chmod(0o755)
-    return str(f)
+@pytest.fixture
+def fake_fcompare(tmp_path):
+    return make_fcompare(tmp_path, [" density                               1e-15                    1e-15",
+                                    " avg_pressure                          6.0                      1e-3"])
 
 
 def test_compare_fails_on_nan_or_missing(tmp_path):

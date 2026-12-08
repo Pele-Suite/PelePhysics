@@ -41,10 +41,11 @@ class CheckError(Exception):
 
 
 # ------------------------------------------------------------------ readers
-def read_csv_log(path):
+def read_csv_log(path, min_rows=1):
     """A CSV file a run appends to, with a header line starting "iter," at
     the start of each run or restart (DiagSummary, PeleLMeX's temporals):
-    {column: [values]} of the rows after the last header."""
+    {column: [values]} of the rows after the last header, at least
+    min_rows of them."""
     with open(path) as f:
         lines = f.read().splitlines()
     starts = [i for i, l in enumerate(lines) if l.startswith("iter,")]
@@ -54,6 +55,8 @@ def read_csv_log(path):
     header, data = rows[0], [r for r in rows[1:] if r]
     if not data:
         raise CheckError(f"{path}: no data")
+    if len(data) < min_rows:
+        raise CheckError(f"{path}: {len(data)} step(s), fewer than {min_rows}")
     for r in data:
         if len(r) != len(header):
             raise CheckError(f"{path}: a row has {len(r)} values, the header {len(header)}")
@@ -135,9 +138,7 @@ def check_balance(name, time, total, rate, flux, balance, rtol, atol, source=Non
 def conservation_closed(opts):
     """Closed domain: the volume integral of each conserved field (density,
     PeleC's rho_E, ...) constant, from the summary's int_<field> columns."""
-    cols = read_csv_log(opts.summary)
-    if len(cols["iter"]) < 2:
-        raise CheckError(f"{opts.summary}: fewer than two steps")
+    cols = read_csv_log(opts.summary, min_rows=2)
     print(f"conservation ({opts.summary}, closed domain):")
     ok = True
     for q in opts.quantities:
@@ -153,12 +154,10 @@ def conservation_open(opts):
     for q in opts.quantities:
         if q == "species":  # each species: its reactions are a source
             path = os.path.join(opts.temporals, "tempSpecies")
-            cols = read_csv_log(path)
+            cols = read_csv_log(path, min_rows=2)
             names = [k[len("rhoYnew_"):] for k in cols if k.startswith("rhoYnew_")]
             if not names:
                 raise CheckError(f"{path}: no rhoYnew_<species> columns")
-            if len(cols["time"]) < 2:
-                raise CheckError(f"{path}: fewer than two steps")
             for n in names:
                 ok &= check_balance(n, cols["time"], cols["rhoYnew_" + n], cols["drhoYdt_" + n],
                                     cols["netFlux_" + n], cols["balance_" + n], opts.rtol,
@@ -168,9 +167,7 @@ def conservation_open(opts):
             raise CheckError(f"unknown open-domain quantity {q} (known: {', '.join(TEMPORALS)}, species)")
         fname, total, rate, flux, balance = TEMPORALS[q]
         path = os.path.join(opts.temporals, fname)
-        cols = read_csv_log(path)
-        if len(cols[total]) < 2:
-            raise CheckError(f"{path}: fewer than two steps")
+        cols = read_csv_log(path, min_rows=2)
         ok &= check_balance(q, cols["time"], cols[total], cols[rate], cols[flux],
                             cols[balance], opts.rtol, opts.atol)
     return ok
@@ -291,21 +288,13 @@ def cmd_value(opts):
 
 
 # --------------------------------------------------------------------- order
-def errors_from_summaries(root, fields, norm, resolutions=None, filename=SUMMARY_FILE):
-    """One run per resolution, <root>/<n>/<filename>, n the cells per
+def errors_from_summaries(root, fields, norm, resolutions):
+    """One run per resolution, <root>/<n>/pele_summary.csv, n the cells per
     direction: the <norm>_<field> columns at the last step, e.g. the L2 norm
-    of PeleC's MMS error fields (rhommserror, ...). Only the resolutions
-    given, if any: a directory left by an earlier run is not read."""
-    if resolutions:
-        dirs = sorted((n, os.path.join(root, str(n))) for n in resolutions)
-    else:
-        dirs = sorted((int(d), os.path.join(root, d)) for d in os.listdir(root)
-                      if re.fullmatch(r"[0-9]+", d) and os.path.isdir(os.path.join(root, d)))
-    if len(dirs) < 2:
-        raise CheckError(f"{root}: fewer than two resolution directories")
+    of PeleC's MMS error fields (rhommserror, ...)."""
     errors = {}
-    for n, d in dirs:
-        path = os.path.join(d, filename)
+    for n in resolutions:
+        path = os.path.join(root, str(n), SUMMARY_FILE)
         cols = read_csv_log(path)
         errors[n] = {f: column(cols, f"{norm}_{f}", path)[-1] for f in fields}
     return errors
@@ -522,8 +511,8 @@ def main(argv=None):
     src.add_argument("--errors", help="a CSV: resolution and one column per variable")
     p.add_argument("--plotfiles", default="plt_{n}_", help="with --fcompare: plot file prefix")
     p.add_argument("--resolutions", type=int, nargs="+",
-                   help="the resolutions (needed with --fcompare; with --summary-root, "
-                        "default every <n> directory)")
+                   help="the resolutions: <n> cells per direction (with --fcompare or "
+                        "--summary-root)")
     p.add_argument("--norm", choices=("L1", "L2", "Linf"), default="L2")
     p.add_argument("--vars", nargs="+", help="variables to check (default: all; "
                                              "with --summary-root, the error fields)")
@@ -553,8 +542,8 @@ def main(argv=None):
     p.set_defaults(func=cmd_compare_summary)
 
     opts = parser.parse_args(argv)
-    if opts.command == "order" and opts.fcompare and not opts.resolutions:
-        parser.error("--fcompare needs --resolutions")
+    if opts.command == "order" and (opts.fcompare or opts.summary_root) and not opts.resolutions:
+        parser.error("--fcompare and --summary-root need --resolutions")
     try:
         return 0 if opts.func(opts) else 1
     except (CheckError, OSError, KeyError, ValueError) as e:
