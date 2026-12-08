@@ -121,9 +121,7 @@ own directory under ``build/Testing/Exec``, with its output in
 checks (``eos``, ``transport``, ``reactions``, ``soot``, ``spray``,
 ``radiation``, ``utility``, and ``manifold`` and ``ceptr``): ``ctest
 --test-dir build -L soot`` runs one, and ``ctest --test-dir build
---print-labels`` lists them. CI's job summaries give the results by label,
-and its coverage build the line coverage of ``Source`` by directory (with
-the report by file as the ``coverage-report`` artifact). PelePhysics' CI also builds a few tests with their
+--print-labels`` lists them. CI's job summaries give the results by label. PelePhysics' CI also builds a few tests with their
 ``GNUmakefile`` (built, not run), to check ``Make.PelePhysics`` and the
 ``Make.package`` files.
 ``Support/cmake/PelePhysicsLib.cmake`` builds the PelePhysics library for

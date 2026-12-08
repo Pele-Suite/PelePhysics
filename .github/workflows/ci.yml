@@ -124,8 +124,7 @@ jobs:
   # backends only compile, as there is no device to run on, and only the
   # covering set (pele-covering-set: every source and option value once).
   # Each leg's job summary has its results by area (the tests' labels:
-  # Source's directories), or what it compiled; the coverage leg adds the
-  # line coverage of Source by directory.
+  # Source's directories), or what it compiled.
   Tests-CMake:
     name: Tests-CMake (${{matrix.label}})
     needs: Detect-Changes
@@ -136,7 +135,7 @@ jobs:
       # others before they report and save their caches.
       fail-fast: false
       matrix:
-        comp: [gnu, llvm, gnu-3d-eb, coverage, cuda, hip, sycl]
+        comp: [gnu, llvm, gnu-3d-eb, cuda, hip, sycl]
         include:
           - comp: gnu
             label: 'gcc, 2D: build and run'
@@ -154,16 +153,6 @@ jobs:
             cmake_args: >-
               -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3
               -DPELE_ENABLE_EB=ON
-          # gcc's line coverage of Source while the 2D tests run (gcovr), at
-          # -O0 so that lines map to code
-          - comp: coverage
-            label: 'gcc, 2D: coverage'
-            host: true
-            cmake_args: >-
-              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-              -DCMAKE_C_FLAGS_RELEASE='-O0 -DNDEBUG' -DCMAKE_CXX_FLAGS_RELEASE='-O0 -DNDEBUG'
-              -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage
-              -DCMAKE_EXE_LINKER_FLAGS=--coverage
           - comp: cuda
             label: 'CUDA: compile the covering set'
             cmake_args: '-DPELE_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=80'
@@ -200,15 +189,14 @@ jobs:
       CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
       BUILD_LOG: ${{github.workspace}}/build-output.txt
     steps:
-      # Python with numpy for IgnitionDelay's scripts, on the host builds, and
-      # gcovr for the coverage
+      # Python with numpy for IgnitionDelay's scripts, on the host builds
       - uses: actions/setup-python@v7
         if: env.HOST_BUILD == 'true'
         with:
           python-version: '3.11'
       - name: Python Dependencies
         if: env.HOST_BUILD == 'true'
-        run: pip install numpy ${{matrix.comp == 'coverage' && 'gcovr' || ''}}
+        run: pip install numpy
       - name: Clone PelePhysics
         uses: actions/checkout@v7
         with:
@@ -265,26 +253,6 @@ jobs:
         run: |
           python3 Support/testing/ci_summary.py built build/pele-covering-set.txt \
             --title 'Tests-CMake (${{matrix.label}})'
-      # Of Source only, the code the tests are for; the report by file is
-      # the artifact coverage-report
-      - name: Coverage
-        if: ${{ !cancelled() && matrix.comp == 'coverage' }}
-        run: |
-          # Not CMake's compiler checks, also built with --coverage; a header's
-          # function is on other lines in other configurations' builds
-          mkdir -p coverage
-          gcovr -r . --object-directory build --filter 'Source/' -j $(nproc) \
-            --gcov-exclude-directories '.*/CMakeFiles/[0-9.]+/.*' \
-            --merge-mode-functions=separate \
-            --json-summary coverage.json --html-details coverage/index.html --txt-summary
-          python3 Support/testing/ci_summary.py coverage coverage.json \
-            --title 'Coverage of Source (gcc, 2D)'
-      - name: Upload the Coverage Report
-        if: ${{ !cancelled() && matrix.comp == 'coverage' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-report
-          path: coverage
       - name: Ccache Report
         if: always()
         run: |
