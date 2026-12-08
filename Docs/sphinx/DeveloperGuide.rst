@@ -69,7 +69,7 @@ reason on the line above it::
     // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 
 CI runs clang-tidy in PeleC's and PeleLMeX's builds (``Downstream-CI``) and
-in PelePhysics' test builds, 2D and 3D with EB (``Lint-clang-tidy``), each
+in PelePhysics' test builds, 2D and 3D with EB (``Pele-CI / Lint-clang-tidy``), each
 checking only the translation units that changed since its last run on
 ``development`` or on the pull request (see
 ``.github/actions/setup-clang-tidy``), with the header filters anchored at the
@@ -80,13 +80,32 @@ CMake target.
 
 CodeQL
 ------
-CI analyses the C++ code with CodeQL (the ``Lint-codeql`` job), over the
+CI analyses the C++ code with CodeQL (the ``CodeQL / Lint-codeql`` jobs), over the
 CMake build of the tests in ``Testing/Exec`` (its covering set,
 ``pele-covering-set``, in 2D and in 3D with EB; not the mechanisms), and
 reports what it finds in the repository's code scanning alerts. PelePhysics, PeleC and PeleLMeX share the
 action (``.github/actions/codeql``) and its configuration
 (``.github/codeql/codeql-config.yml``); PeleC and PeleLMeX leave PelePhysics'
 own code to this analysis.
+
+
+Shared CI workflows
+-------------------
+PelePhysics, PeleC and PeleLMeX run the same CI jobs from reusable workflows
+in PelePhysics' ``.github/workflows``, each calling them with its own
+directories, configurations and build target:
+
+* ``pele-checks.yml``: clang-format and codespell, which a code's builds
+  can wait for (PelePhysics' run alongside);
+* ``pele-ci.yml``: the GPU builds (CUDA, HIP and SYCL, compile-only) and
+  clang-tidy;
+* ``pele-codeql.yml``: CodeQL, apart so that a code can leave it out of the
+  checks a pull request needs.
+
+A code pins them to its PelePhysics submodule's commit
+(``uses: Pele-Suite/PelePhysics/.github/workflows/pele-ci.yml@<sha>``), whose
+scripts and actions they use; ``pele-ci.yml`` warns when the two differ. Each
+file's header shows a call.
 
 
 Python
