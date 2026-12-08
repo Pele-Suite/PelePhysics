@@ -219,17 +219,18 @@ if(PELE_DIM EQUAL 2)
                 ode.reactor_type=2)
   pele_test_run(${re}.Cvode.TypVals ReactEval-drm19 inputs.3d_1dArray ${cvode}
                 ode.ode_ncells=48 ode.use_typ_vals=1 "ode.typ_vals=1.e-7 3.e-9 1.e-8 3.e-5 7.e-8 1.e-6 1.e-7 5.e-9 1.e-9 9.e-7 6.e-6 1.e-6 1.7e-8 1.9e-8 7.4e-7 6.7e-9 3.5e-7 1.6e-8 1.3e-8 1.e-4 1.8e-33 2300")
-  # BDF: each scheme (3, with the SGS preconditioner, is the default), the
-  # Gauss-Jacobi preconditioner, and enthalpy. Not without a preconditioner:
-  # its GMRES takes minutes here, and with the default 10 restarts drives T
-  # out of range (an FPE trap in the rates)
+  # BDF: each scheme (3, with the SGS preconditioner, is the default), no
+  # preconditioner (its GMRES restarts, which drove T out of range before the
+  # restart fix), Gauss-Jacobi, and enthalpy
   set(bdf chem_integrator=ReactorBDF ode.dt=1.e-05 ode.ndt=10)
   foreach(scheme 0 1 2 3)
     pele_test_run(${re}.BDF.scheme${scheme} ReactEval-drm19 inputs.3d_Array4 ${bdf}
                   ode.bdf_scheme=${scheme})
   endforeach()
-  pele_test_run(${re}.BDF.precond1 ReactEval-drm19 inputs.3d_Array4 ${bdf}
-                ode.bdf_gmres_precond=1)
+  foreach(precond 0 1)
+    pele_test_run(${re}.BDF.precond${precond} ReactEval-drm19 inputs.3d_Array4 ${bdf}
+                  ode.bdf_gmres_precond=${precond})
+  endforeach()
   pele_test_run(${re}.BDF.Enthalpy ReactEval-drm19 inputs.3d_Array4 ${bdf}
                 ode.reactor_type=2)
   # ARKODE's ARKStep (ERKStep is its default), and ERKStep with a method of
