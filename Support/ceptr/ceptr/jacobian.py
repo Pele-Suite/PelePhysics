@@ -1395,17 +1395,22 @@ def denhancement_d(mechanism, species_info, reaction, kid, cons_p):
     cu.collider_coefficients), the derivative is eff_kid, the efficiency of
     species kid (d if it is not listed). For constant pressure (cons_p) the
     derivative is taken with the mixture concentration held fixed, which
-    subtracts 1.
+    gives eff_kid - d.
     """
     if reaction.third_body is None:
         raise ValueError("denhancement_d called for a reaction without a third body")
-    for symbol, efficiency in reaction.third_body.efficiencies.items():
-        if species_info.ordered_idx_map[symbol] == kid:
-            return f"({efficiency:.15g} - 1)" if cons_p else f"{efficiency:.15g}"
     default = reaction.third_body.default_efficiency
-    if default == 1:
-        return "0" if cons_p else "1"
-    return f"({default:.15g} - 1)" if cons_p else f"{default:.15g}"
+    efficiencies = {
+        species_info.ordered_idx_map[symbol]: efficiency
+        for symbol, efficiency in reaction.third_body.efficiencies.items()
+    }
+    efficiency = efficiencies.get(kid, default)
+    value = efficiency - default if cons_p else efficiency
+    if value == 0:
+        return "0"
+    if value == 1:
+        return "1"
+    return f"{value:.15g}" if value > 0 else f"({value:.15g})"
 
 
 def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):

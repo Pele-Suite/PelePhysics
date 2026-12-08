@@ -209,12 +209,24 @@ def test_collider_concentrations(tmp_path):
         ), (reaction.equation, alpha)
         assert cu.has_collider_floor(reaction) == (i in (1, 2))
         third_body = reaction.third_body
+        default = third_body.default_efficiency
         for symbol in species_info.nonqssa_species_list:
             k = species_info.ordered_idx_map[symbol]
-            eff = third_body.efficiencies.get(symbol, third_body.default_efficiency)
+            eff = third_body.efficiencies.get(symbol, default)
             dv = eval(cj.denhancement_d(mechanism, species_info, reaction, k, False))
             dp = eval(cj.denhancement_d(mechanism, species_info, reaction, k, True))
-            assert math.isclose(dv, eff) and math.isclose(dp, eff - 1.0)
+            assert math.isclose(dv, eff) and math.isclose(dp, eff - default)
+            # [M] is linear: a difference quotient of the expression is exact up
+            # to rounding. Constant volume: mixture is the sum of sc. Constant
+            # pressure: mixture is held fixed.
+            h = 1.0
+            sc_h = list(sc)
+            sc_h[k] += h
+            m_v = eval(alpha, {"sc": sc_h, "mixture": sum(sc_h)})
+            m_p = eval(alpha, {"sc": sc_h, "mixture": sum(sc)})
+            m_0 = eval(alpha, env)
+            assert math.isclose(dv, (m_v - m_0) / h, abs_tol=1e-9), (symbol, alpha)
+            assert math.isclose(dp, (m_p - m_0) / h, abs_tol=1e-9), (symbol, alpha)
 
 
 def test_collider_floor_everywhere(tmp_path):
