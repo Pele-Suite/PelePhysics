@@ -37,6 +37,10 @@ on:
         description: The job's name, after GNUmake
         type: string
         default: build
+      name:
+        description: "A short name, unique among a code's GNUmake calls, for the job's ccache (letters, digits, '-'; '' for a code's only call)"
+        type: string
+        default: ''
       make-args:
         description: Make arguments of every build (e.g. COMP=gnu USE_CCACHE=TRUE)
         type: string
@@ -74,7 +78,7 @@ jobs:
       - name: Set Up Ccache
         uses: ./.pele-ci/.github/actions/setup-ccache
         with:
-          key: ccache-${{ github.workflow }}-GNUmake
+          key: ccache-${{ github.workflow }}-GNUmake${{ inputs.name && format('-{0}', inputs.name) || '' }}
       - name: Setup
         if: inputs.setup != ''
         env:
@@ -94,7 +98,7 @@ jobs:
             dir=$(jq -r ".[${i}].dir" <<< "${BUILDS}")
             args=$(jq -r ".[${i}].args // \"\"" <<< "${BUILDS}")
             run=$(jq -r ".[${i}].run // \"\"" <<< "${BUILDS}")
-            label=$(jq -r ".[${i}].label // \"${dir} ${args}\"" <<< "${BUILDS}")
+            label=$(jq -r --arg d "${dir} ${args}" ".[${i}].label // \$d" <<< "${BUILDS}")
             read -ra extra <<< "${args}"
             echo "::group::${label}"
             status=built

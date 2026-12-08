@@ -161,9 +161,11 @@ jobs:
       # pele-covering-set.txt), once it built
       - name: Build Summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' && hashFiles('build/pele-covering-set.txt') != '' }}
+        env:
+          LABEL: ${{ matrix.label || matrix.backend }}
         run: |
           python3 "${PP}/Support/testing/ci_summary.py" built build/pele-covering-set.txt \
-            --title 'GPU (${{ matrix.label || matrix.backend }})'
+            --title "GPU (${LABEL})"
       - name: Ccache Report
         if: always()
         run: |

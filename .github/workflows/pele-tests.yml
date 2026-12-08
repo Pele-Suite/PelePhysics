@@ -38,9 +38,15 @@ name: Pele-Tests
 #   reference     true: compare the plot files with the base branch's build
 #                 (gold files), except on the base branch itself
 #   setup         a command run in the checkout before the configure
+#   python        the Python version (default 3.12; e.g. 3.11 for CEPTR,
+#                 which needs < 3.12)
+#   free_disk     true: run AMReX's ubuntu_free_disk_space.sh first (Linux).
+#                 It removes the runner's llvm packages, and clang with them:
+#                 not for a clang configuration
 #   coverage_filter  for the coverage preset: the sources reported, as
 #                 gcovr --filter regexes separated by spaces (default
-#                 Source/, and PelePhysics' Source in a code)
+#                 Source/, and PelePhysics' Source in a code); the job
+#                 summary has a table for each
 on:
   workflow_call:
     inputs:
@@ -100,7 +106,9 @@ jobs:
       BUILD_DIR: ${{ github.workspace }}/build
       CTEST_ARGS: ${{ matrix.ctest_args }}
       # Compare with the base branch, except on the base branch itself
-      DO_REFERENCE: ${{ matrix.reference && github.ref != format('refs/heads/{0}', inputs.base-branch) }}
+      # (the PR's target branch, or base-branch on a push)
+      BASE_BRANCH: ${{ github.base_ref || inputs.base-branch }}
+      DO_REFERENCE: ${{ matrix.reference && github.ref != format('refs/heads/{0}', github.base_ref || inputs.base-branch) }}
     steps:
       - name: Clone
         uses: actions/checkout@v7
@@ -120,11 +128,11 @@ jobs:
           echo "NPROCS=$(getconf _NPROCESSORS_ONLN)" >> "${GITHUB_ENV}"
       # Before setup-python: the script deletes the hosted tool cache.
       - name: Free Disk Space
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.free_disk
         run: "${PP}/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh"
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python || '3.12' }}
       - name: Set Up Ccache
         uses: ./.pele-ci/.github/actions/setup-ccache
         with:
@@ -200,9 +208,11 @@ jobs:
       # test
       - name: Test Summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          LABEL: ${{ matrix.label || matrix.name }}
         run: |
           python3 "${PELE_CI}/testing/ci_summary.py" tests ctest-results.xml \
-            --title 'Tests (${{ matrix.label || matrix.name }})'
+            --title "Tests (${LABEL})"
       # The report by file is the artifact coverage-<name>
       - name: Coverage
         if: ${{ !cancelled() && matrix.preset == 'coverage' && steps.build.outcome == 'success' }}
@@ -210,6 +220,7 @@ jobs:
         continue-on-error: true
         env:
           FILTER: ${{ matrix.coverage_filter }}
+          LABEL: ${{ matrix.label || matrix.name }}
         run: |
           if [ -z "${FILTER}" ]; then
             FILTER='Source/'
@@ -218,14 +229,20 @@ jobs:
           filters=()
           for f in ${FILTER}; do filters+=(--filter "${f}"); done
           # Not CMake's compiler checks, also built with --coverage; a header's
-          # function is on other lines in other configurations' builds
+          # function is on other lines in other configurations' builds. The
+          # build directory is the only search path: from the root, gcovr
+          # would follow .pele-ci (a link to PelePhysics, '.' in PelePhysics
+          # itself) and find every data file again under it.
           mkdir -p coverage
-          gcovr -r . --object-directory "${BUILD_DIR}" "${filters[@]}" -j "${NPROCS}" \
+          gcovr -r . "${BUILD_DIR}" --object-directory "${BUILD_DIR}" "${filters[@]}" -j "${NPROCS}" \
             --gcov-exclude-directories '.*/CMakeFiles/[0-9.]+/.*' \
             --merge-mode-functions=separate \
             --json-summary coverage.json --html-details coverage/index.html --txt-summary
-          python3 "${PELE_CI}/testing/ci_summary.py" coverage coverage.json \
-            --title 'Coverage (${{ matrix.label || matrix.name }})'
+          # A table for each filter's sources (the code's, PelePhysics')
+          for f in ${FILTER}; do
+            python3 "${PELE_CI}/testing/ci_summary.py" coverage coverage.json \
+              --root "${f%/}" --title "Coverage of ${f%/} (${LABEL})"
+          done
       - name: Upload the Coverage Report
         if: ${{ !cancelled() && matrix.preset == 'coverage' && steps.build.outcome == 'success' }}
         continue-on-error: true
@@ -241,10 +258,11 @@ jobs:
       - name: Reference Build
         if: env.DO_REFERENCE == 'true' && steps.build.outcome == 'success'
         env:
-          BASE: ${{ inputs.base-branch }}
           BUILD_TESTS: ${{ matrix.build_tests || false }}
         run: |
-          git fetch --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "${BASE}"
+          # This run's commit, for Restore the Checkout
+          echo "PELE_RUN_HEAD=$(git rev-parse HEAD)" >> "${GITHUB_ENV}"
+          git fetch --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "${BASE_BRANCH}"
           git checkout -q FETCH_HEAD
           git submodule update -q --recursive --depth=1
           ref=${GITHUB_WORKSPACE}/build-reference
@@ -272,9 +290,18 @@ jobs:
             --parallel "${NPROCS}" --output-junit "${GITHUB_WORKSPACE}/reference-results.xml"
       - name: Reference Summary
         if: ${{ !cancelled() && env.DO_REFERENCE == 'true' && steps.build.outcome == 'success' }}
+        env:
+          LABEL: ${{ matrix.label || matrix.name }}
         run: |
           python3 "${PELE_CI}/testing/ci_summary.py" tests reference-results.xml \
-            --title 'Comparison with ${{ inputs.base-branch }} (${{ matrix.label || matrix.name }})'
+            --title "Comparison with ${BASE_BRANCH} (${LABEL})"
+      # Back to this run's commit, so that the steps after this use this
+      # run's actions (./.pele-ci), not the base branch's
+      - name: Restore the Checkout
+        if: ${{ always() && env.PELE_RUN_HEAD != '' }}
+        run: |
+          git checkout -q "${PELE_RUN_HEAD}"
+          git submodule update -q --recursive
 
       - name: Ccache Report
         if: always()

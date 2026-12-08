@@ -123,11 +123,11 @@ jobs:
       # the 3D and EB radiation tests, Spray built only); gcc's coverage of
       # Source; and the 2D tests with the sanitizers and AMReX's checks.
       # Jacobian checks what CEPTR generates: on gcc 2D its mechanism is
-      # regenerated first.
+      # regenerated first (with Python 3.11: CEPTR needs < 3.12).
       configs: >-
         [{"name": "gnu", "label": "gcc, 2D: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++",
-          "setup": ".github/scripts/regenerate_jacobian_mechanism.sh"},
+          "setup": ".github/scripts/regenerate_jacobian_mechanism.sh", "python": "3.11"},
          {"name": "llvm", "label": "clang, 2D: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"},
          {"name": "gnu-3d-eb", "label": "gcc, 3D EB: build and run",
