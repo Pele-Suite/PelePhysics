@@ -1,6 +1,5 @@
 """Utility functions used across ceptr."""
 
-import copy
 from collections import Counter
 from math import exp, isclose, log
 
@@ -44,25 +43,9 @@ def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=Non
             if spec not in reagents:
                 reagents[spec] = 0.0
 
-    if reaction.third_body:
-        if len(reaction.third_body.efficiencies) == 1:
-            if isclose(reaction.third_body.default_efficiency, 0.0):
-                if not (reaction.rate.type == "falloff"):
-                    # Skip for third-body falloff reactions with single M
-                    reagents = copy.deepcopy(
-                        dict(
-                            sum(
-                                (
-                                    Counter(x)
-                                    for x in [
-                                        reagents,
-                                        reaction.third_body.efficiencies,
-                                    ]
-                                ),
-                                Counter(),
-                            )
-                        )
-                    )
+    if is_explicit_collider(reaction):
+        # The collider is a reactant of the rate of progress
+        reagents = dict(Counter(reagents) + Counter(reaction.third_body.efficiencies))
     phi = []
     if record_symbolic_operations:
         phi_smp = []
@@ -517,105 +500,144 @@ def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
             return "-" + dg[3:]
 
 
-def enhancement_d(mechanism, species_info, reaction, syms=None):
-    """Write get enhancement."""
-    record_symbolic_operations = True
-    if syms is None:
-        record_symbolic_operations = False
+# Floor of a falloff collider concentration that can be zero (see
+# has_collider_floor), so that log10 of the reduced pressure stays finite
+COLLIDER_FLOOR = 1e-20
 
-    third_body = reaction.third_body is not None
-    falloff = reaction.rate.type == "falloff"
-    if not third_body and not falloff:
-        raise ValueError("enhancement_d called for a reaction without a third body")
 
-    if not reaction.third_body:
-        raise NotImplementedError("FIXME EFFICIENCIES")
-        species, coefficient = third_body
-        if species == "<mixture>":
-            if record_symbolic_operations:
-                return "mixture", syms.mixture_smp
-            else:
-                return "mixture"
-        if record_symbolic_operations:
-            return (
-                f"sc[{species_info.ordered_idx_map[species]}]",
-                syms.sc_smp[species_info.ordered_idx_map[species]],
+def collider_coefficients(reaction):
+    """Return the collider concentration of a reaction as coefficients.
+
+    Cantera gives every species the default efficiency d unless the species is
+    listed in the efficiencies, so the collider concentration is
+
+        [M] = d * mixture + sum_k (eff_k - d) * [k].
+
+    A falloff reaction with one specific collider, such as
+    H + O2 (+N2) <=> HO2 (+N2), is stored as efficiencies {N2: 1} with d = 0,
+    which gives [M] = [N2]. Return d and the nonzero eff_k - d by species.
+    """
+    third_body = reaction.third_body
+    default = third_body.default_efficiency
+    coefficients = {
+        symbol: efficiency - default
+        for symbol, efficiency in third_body.efficiencies.items()
+        if efficiency != default
+    }
+    return default, coefficients
+
+
+def is_explicit_collider(reaction):
+    """Return whether a three-body reaction without falloff names its collider.
+
+    A + B + H2O <=> AB + H2O is stored as efficiencies {H2O: 1} with default
+    efficiency 0. CEPTR then treats H2O like a reactant in the rates of
+    progress instead of computing a collider concentration. This does not
+    apply to falloff reactions: there the collider enters the reduced
+    pressure, see collider_coefficients.
+    """
+    third_body = reaction.third_body
+    if third_body is None or reaction.rate.type == "falloff":
+        return False
+    efficiencies = third_body.efficiencies
+    return (
+        isclose(third_body.default_efficiency, 0.0)
+        and len(efficiencies) == 1
+        and isclose(next(iter(efficiencies.values())), 1.0)
+    )
+
+
+def has_collider_floor(reaction):
+    """Return whether the collider concentration of a falloff can be zero.
+
+    With default efficiency 0, as in H + O2 (+N2) <=> HO2 (+N2), the collider
+    concentration is zero where the colliders are absent, and log10 of the
+    reduced pressure would be -inf. The generated code floors it at
+    COLLIDER_FLOOR.
+    """
+    return reaction.rate.type == "falloff" and isclose(
+        reaction.third_body.default_efficiency, 0.0
+    )
+
+
+def collider_floor(var="Corr"):
+    """Return the C++ statement that floors a collider concentration."""
+    return f"{var} = std::max({var}, {COLLIDER_FLOOR:g});"
+
+
+def collider_concentration(
+    species_info, reaction, syms=None, qss_species=False, int_coefficients=False
+):
+    """Write the collider concentration of a reaction, see collider_coefficients.
+
+    With qss_species, QSS species enter through sc_qss. Without it, they are
+    left out, because their concentrations are not known where this is used
+    (QSS coefficients, Jacobian): with the default efficiency 1 their
+    efficiency is then ignored, and with any other default efficiency this
+    raises an error, since they could be the whole collider. With syms, the
+    symbolic expression is returned too, with int_coefficients converting
+    integral coefficients to int.
+    """
+    if reaction.third_body is None:
+        raise ValueError(
+            f"No collider concentration for reaction without a third body:"
+            f" {reaction.equation}"
+        )
+    default, coefficients = collider_coefficients(reaction)
+
+    def number(value):
+        return syms.convert_symb_to_int(value) if int_coefficients else value
+
+    alpha = []
+    alpha_smp = []
+    if default != 0:
+        alpha.append("mixture" if default == 1 else f"({default:.15g})*mixture")
+        if syms is not None:
+            alpha_smp.append(
+                syms.mixture_smp if default == 1 else number(default) * syms.mixture_smp
             )
-        else:
-            return f"sc[{species_info.ordered_idx_map[species]}]"
-
-    efficiencies = reaction.third_body.efficiencies
-
-    if (
-        falloff
-        and len(reaction.third_body.efficiencies) == 1
-        and isclose(reaction.third_body.default_efficiency, 0.0)
-    ):
-        alpha = []
-        if record_symbolic_operations:
-            alpha_smp = []
-        symbol = list(efficiencies.keys())[0]
-        efficiency = efficiencies[symbol]
-        if symbol not in species_info.qssa_species_list:
-            factor = f"( {efficiency:.15g})"
-            if record_symbolic_operations:
-                factor_smp = efficiency
-            if (efficiency) != 0:
-                conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
-                if record_symbolic_operations:
-                    conc_smp = syms.sc_smp[species_info.ordered_idx_map[symbol]]
-                if (efficiency) == 1:
-                    alpha.append(f"{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(conc_smp)
-                else:
-                    alpha.append(f"{factor}*{conc}")
-                    if record_symbolic_operations:
-                        factor_smp = syms.convert_symb_to_int(factor_smp)
-                        alpha_smp.append(factor_smp * conc_smp)
-
-        if record_symbolic_operations:
-            enhancement_smp = 0.0 + alpha_smp[0]
-            enhancement_smp = syms.convert_symb_to_int(enhancement_smp)
-            return " + ".join(alpha).replace("+ -", "- "), enhancement_smp
-        else:
-            return " + ".join(alpha).replace("+ -", "- ")
-
-    alpha = ["mixture"]
-    if record_symbolic_operations:
-        alpha_smp = [syms.mixture_smp]
     dict_species = {v: i for i, v in enumerate(species_info.all_species_list)}
-    sorted_efficiencies = sorted(efficiencies.keys(), key=lambda v: dict_species[v])
-    for symbol in sorted_efficiencies:
-        efficiency = efficiencies[symbol]
+    n_species = species_info.n_species
+    for symbol in sorted(coefficients, key=lambda v: dict_species[v]):
+        coefficient = coefficients[symbol]
+        idx = species_info.ordered_idx_map[symbol]
         if symbol not in species_info.qssa_species_list:
-            factor = f"( {efficiency:.15g} - 1)"
-            if record_symbolic_operations:
-                factor_smp = efficiency - 1
-            if (efficiency - 1) != 0:
-                conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
-                if record_symbolic_operations:
-                    conc_smp = syms.sc_smp[species_info.ordered_idx_map[symbol]]
-                if (efficiency - 1) == 1:
-                    alpha.append(f"{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(conc_smp)
-                else:
-                    alpha.append(f"{factor}*{conc}")
-                    if record_symbolic_operations:
-                        factor_smp = syms.convert_symb_to_int(factor_smp)
-                        alpha_smp.append(factor_smp * conc_smp)
-
-    if record_symbolic_operations:
-        enhancement_smp = 0.0
-        for alpha_val in alpha_smp:
-            enhancement_smp += alpha_val
-
-    if record_symbolic_operations:
+            conc = f"sc[{idx}]"
+            conc_smp = syms.sc_smp[idx] if syms is not None else None
+        elif qss_species:
+            conc = f"sc_qss[{idx - n_species}]"
+            conc_smp = syms.sc_qss_smp[idx - n_species] if syms is not None else None
+        elif default == 1:
+            continue
+        else:
+            raise NotImplementedError(
+                f"Reaction {reaction.equation}: the collider {symbol} is a QSS"
+                f" species, which is not supported with default efficiency"
+                f" {default:g}"
+            )
+        alpha.append(conc if coefficient == 1 else f"({coefficient:.15g})*{conc}")
+        if syms is not None:
+            alpha_smp.append(
+                conc_smp if coefficient == 1 else number(coefficient) * conc_smp
+            )
+    if not alpha:
+        alpha = ["0.0"]
+    alpha = " + ".join(alpha).replace("+ -", "- ")
+    if syms is None:
+        return alpha
+    enhancement_smp = 0.0
+    for value in alpha_smp:
+        enhancement_smp += value
+    if int_coefficients:
         enhancement_smp = syms.convert_symb_to_int(enhancement_smp)
-        return " + ".join(alpha).replace("+ -", "- "), enhancement_smp
-    else:
-        return " + ".join(alpha).replace("+ -", "- ")
+    return alpha, enhancement_smp
+
+
+def enhancement_d(mechanism, species_info, reaction, syms=None):
+    """Write the collider concentration without QSS species."""
+    return collider_concentration(
+        species_info, reaction, syms, qss_species=False, int_coefficients=True
+    )
 
 
 def evaluate_plog(rates, plog_pressure):

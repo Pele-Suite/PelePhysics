@@ -12,6 +12,7 @@ import symengine
 import yaml
 
 import ceptr.converter as converter
+import ceptr.jacobian as cj
 import ceptr.reaction_info as cri
 import ceptr.utilities as cu
 from ceptr import __version__
@@ -117,6 +118,138 @@ def test_jacobian_dqdc_complete(tmp_path):
         written = {int(i) for i in re.findall(r"dqdc\[(\d+)\] =", last)}
         missing = sorted(set(range(n_species)) - written)
         assert not missing, f"{last.splitlines()[0]}: dqdc{missing} not written"
+
+
+def collider_forms_mechanism(tmp_path):
+    """Build a mechanism of the LiDryer species with every collider form."""
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    low = {"A": 4.0662e19, "b": -1.4, "Ea": -180.537}
+    high = {"A": 4.66e12, "b": 0.44, "Ea": 0.0}
+    troe = {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30}
+    arrhenius = {"A": 1.0e18, "b": -1.0, "Ea": 0.0}
+    data["reactions"] = [
+        # default efficiency 1
+        {
+            "equation": "H + O2 (+M) <=> HO2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": low,
+            "high-P-rate-constant": high,
+            "Troe": troe,
+            "efficiencies": {"H2O": 12.0, "N2": 1.0, "O2": 0.78},
+            "duplicate": True,
+        },
+        # one specific collider
+        {
+            "equation": "H + O2 (+N2) <=> HO2 (+N2)",
+            "type": "falloff",
+            "low-P-rate-constant": low,
+            "high-P-rate-constant": high,
+            "Troe": troe,
+            "duplicate": True,
+        },
+        # default efficiency 0, several colliders
+        {
+            "equation": "H + O2 (+M) <=> HO2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": low,
+            "high-P-rate-constant": high,
+            "efficiencies": {"N2": 1.0, "H2O": 2.5},
+            "default-efficiency": 0.0,
+            "duplicate": True,
+        },
+        # explicit collider without falloff
+        {
+            "equation": "H + OH + M <=> H2O + M",
+            "type": "three-body",
+            "rate-constant": arrhenius,
+            "efficiencies": {"H2O": 1.0},
+            "default-efficiency": 0.0,
+        },
+        # default efficiency 0, one collider with efficiency 2
+        {
+            "equation": "2 O + M <=> O2 + M",
+            "type": "three-body",
+            "rate-constant": arrhenius,
+            "efficiencies": {"H2O": 2.0},
+            "default-efficiency": 0.0,
+        },
+        # other default efficiency
+        {
+            "equation": "H + O + M <=> OH + M",
+            "type": "three-body",
+            "rate-constant": arrhenius,
+            "efficiencies": {"H2O": 2.0},
+            "default-efficiency": 0.5,
+        },
+    ]
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    return ct.Solution(fname)
+
+
+def test_collider_concentrations(tmp_path):
+    """The collider concentration and its derivatives agree with Cantera."""
+    mechanism = collider_forms_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    species_info = conv.species_info
+    mechanism.TPX = 1000.0, 101325.0, "H2:0.1, O2:0.2, H2O:0.3, N2:0.3, H:0.1"
+    sc = list(mechanism.concentrations)
+    env = {"sc": sc, "mixture": sum(sc)}
+    explicit = [cu.is_explicit_collider(r) for r in mechanism.reactions()]
+    assert explicit == [False, False, False, True, False, False]
+    for i, reaction in enumerate(mechanism.reactions()):
+        if explicit[i]:
+            continue
+        alpha = cu.enhancement_d(mechanism, species_info, reaction)
+        assert math.isclose(
+            eval(alpha, env), mechanism.third_body_concentrations[i], rel_tol=1e-14
+        ), (reaction.equation, alpha)
+        assert cu.has_collider_floor(reaction) == (i in (1, 2))
+        third_body = reaction.third_body
+        for symbol in species_info.nonqssa_species_list:
+            k = species_info.ordered_idx_map[symbol]
+            eff = third_body.efficiencies.get(symbol, third_body.default_efficiency)
+            dv = eval(cj.denhancement_d(mechanism, species_info, reaction, k, False))
+            dp = eval(cj.denhancement_d(mechanism, species_info, reaction, k, True))
+            assert math.isclose(dv, eff) and math.isclose(dp, eff - 1.0)
+
+
+def test_collider_floor_everywhere(tmp_path):
+    """Every falloff with default efficiency 0 floors its collider."""
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    for block in reaction_blocks(text, "H + O2 (+N2) <=> HO2 (+N2)"):
+        corr = [
+            line.split("=")[0].split()[-1]
+            for line in block.split("\n")
+            if re.match(r"\s*(amrex::Real )?(Corr|alpha)\s*=\s*sc\[", line)
+        ]
+        for var in corr:
+            assert f"{var} = std::max({var}, 1e-20);" in block
+
+
+def test_qss_collider_not_supported():
+    """A QSS collider with default efficiency 0 raises a clear error."""
+    reaction = ct.Reaction(
+        equation="H + O2 (+CH2) <=> HO2 (+CH2)",
+        rate=ct.TroeRate(
+            low=ct.ArrheniusRate(1.0, 0.0, 0.0),
+            high=ct.ArrheniusRate(1.0, 0.0, 0.0),
+            falloff_coeffs=[0.5, 1.0, 1.0e10],
+        ),
+    )
+    species_info = types.SimpleNamespace(
+        qssa_species_list=["CH2"],
+        all_species_list=["H", "O2", "HO2", "CH2"],
+        ordered_idx_map={"H": 0, "O2": 1, "HO2": 2, "CH2": 3},
+        n_species=3,
+    )
+    with pytest.raises(NotImplementedError, match="QSS"):
+        cu.enhancement_d(None, species_info, reaction)
 
 
 def test_air():

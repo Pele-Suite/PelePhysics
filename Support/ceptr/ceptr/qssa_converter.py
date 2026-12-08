@@ -1,8 +1,6 @@
 """QSSA functions needed for conversion."""
 
-import copy
 from collections import Counter, OrderedDict, defaultdict
-from math import isclose
 
 import numpy as np
 import symengine as sme
@@ -1597,11 +1595,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
                 )
                 syms.qf_qss_smp[idx] = syms.kf_qss_smp[idx] * forward_sc_smp
 
-        elif (
-            not falloff
-            and len(reaction.third_body.efficiencies) == 1
-            and isclose(reaction.third_body.default_efficiency, 0.0)
-        ):
+        elif cu.is_explicit_collider(reaction):
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(
@@ -1638,6 +1632,8 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         else:
             alpha, alpha_smp = cu.enhancement_d(mechanism, species_info, reaction, syms)
             cw.writer(fstream, f"amrex::Real Corr = {alpha};")
+            if cu.has_collider_floor(reaction):
+                cw.writer(fstream, cu.collider_floor())
             corr_smp = alpha_smp
             cw.writer(
                 fstream,
@@ -2828,25 +2824,9 @@ def gauss_pivoting(species_info, a, b=None, a_smp=None, b_smp=None, syms=None):
 
 def qssa_return_coeff(mechanism, species_info, reaction, reagents, syms):
     """QSSA coefficient."""
-    if reaction.third_body:
-        if len(reaction.third_body.efficiencies) == 1:
-            if isclose(reaction.third_body.default_efficiency, 0.0):
-                if not (reaction.rate.type == "falloff"):
-                    # Skip for third-body falloff reactions with single M
-                    reagents = copy.deepcopy(
-                        dict(
-                            sum(
-                                (
-                                    Counter(x)
-                                    for x in [
-                                        reagents,
-                                        reaction.third_body.efficiencies,
-                                    ]
-                                ),
-                                Counter(),
-                            )
-                        )
-                    )
+    if cu.is_explicit_collider(reaction):
+        # The collider is a reactant of the rate of progress
+        reagents = dict(Counter(reagents) + Counter(reaction.third_body.efficiencies))
 
     phi = []
     phi_smp = []

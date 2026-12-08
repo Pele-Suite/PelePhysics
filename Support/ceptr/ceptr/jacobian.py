@@ -2,7 +2,6 @@
 
 import copy
 from collections import Counter, OrderedDict
-from math import isclose
 
 import ceptr.constants as cc
 import ceptr.utilities as cu
@@ -659,11 +658,7 @@ def ajac_reaction_d(
     corr_s = ""
     if not third_body and not falloff:
         pass
-    elif (
-        not falloff
-        and len(reaction.third_body.efficiencies) == 1
-        and isclose(reaction.third_body.default_efficiency, 0.0)
-    ):
+    elif cu.is_explicit_collider(reaction):
         pass
     elif not falloff:
         corr_s = "alpha *"
@@ -679,35 +674,11 @@ def ajac_reaction_d(
     sum_nuk = 0
     all_reactants = copy.deepcopy(reaction.reactants)
     all_products = copy.deepcopy(reaction.products)
-    if reaction.third_body:
-        if len(reaction.third_body.efficiencies) == 1:
-            if isclose(reaction.third_body.default_efficiency, 0.0):
-                # Do not update third-body falloff reactions
-                if not (reaction.rate.type == "falloff"):
-                    all_reactants = dict(
-                        sum(
-                            (
-                                Counter(x)
-                                for x in [
-                                    all_reactants,
-                                    reaction.third_body.efficiencies,
-                                ]
-                            ),
-                            Counter(),
-                        )
-                    )
-                    all_products = dict(
-                        sum(
-                            (
-                                Counter(x)
-                                for x in [
-                                    all_products,
-                                    reaction.third_body.efficiencies,
-                                ]
-                            ),
-                            Counter(),
-                        )
-                    )
+    if cu.is_explicit_collider(reaction):
+        # The collider is a reactant and a product of the rate of progress
+        efficiencies = reaction.third_body.efficiencies
+        all_reactants = dict(Counter(all_reactants) + Counter(efficiencies))
+        all_products = dict(Counter(all_products) + Counter(efficiencies))
 
     # Build rea_dict containing reaction species
     for symbol, coefficient in all_reactants.items():
@@ -793,13 +764,8 @@ def ajac_reaction_d(
             syms=None,
         )
         cw.writer(fstream, f"alpha = {enhancement_d};")
-        if (
-            falloff
-            and len(reaction.third_body.efficiencies) == 1
-            and isclose(reaction.third_body.default_efficiency, 0.0)
-        ):
-            # Avoid float point exception
-            cw.writer(fstream, "alpha = std::max(alpha, 1e-20);")
+        if cu.has_collider_floor(reaction):
+            cw.writer(fstream, cu.collider_floor("alpha"))
 
     # forward
     qss_ps = cu.qss_sorted_phase_space(
@@ -1409,45 +1375,23 @@ def dqdc_d(
 
 
 def denhancement_d(mechanism, species_info, reaction, kid, cons_p):
-    """Get enhancement gradient."""
-    third_body = reaction.third_body is not None
-    falloff = reaction.rate.type == "falloff"
-    if not third_body and not falloff:
-        raise ValueError("denhancement_d called for a reaction without a third body")
+    """Write the derivative of the collider concentration by species kid.
 
-    if not reaction.third_body:
-        raise NotImplementedError("FIXME")
-        species, coefficient = third_body
-        if species == "<mixture>":
-            if cons_p:
-                return "0"
-            else:
-                return "1"
-        elif species_info.ordered_idx_map[species] == kid:
-            return "1"
-        else:
-            return "0"
-    else:
-        efficiencies = reaction.third_body.efficiencies
-        if (
-            falloff
-            and len(reaction.third_body.efficiencies) == 1
-            and isclose(reaction.third_body.default_efficiency, 0.0)
-        ):
-            # Revise the efficiencies for Jacobian
-            for symbol in species_info.all_species_list:
-                if symbol not in efficiencies:
-                    efficiencies[symbol] = 0.0
-        if cons_p:
-            for _, (symbol, efficiency) in enumerate(efficiencies.items()):
-                if species_info.ordered_idx_map[symbol] == kid:
-                    return f"({efficiency:.15g} - 1)"
-            return "0"
-        else:
-            for _, (symbol, efficiency) in enumerate(efficiencies.items()):
-                if species_info.ordered_idx_map[symbol] == kid:
-                    return f"{efficiency:.15g}"
-            return "1"
+    With [M] = d * mixture + sum_k (eff_k - d) * [k] (see
+    cu.collider_coefficients), the derivative is eff_kid, the efficiency of
+    species kid (d if it is not listed). For constant pressure (cons_p) the
+    derivative is taken with the mixture concentration held fixed, which
+    subtracts 1.
+    """
+    if reaction.third_body is None:
+        raise ValueError("denhancement_d called for a reaction without a third body")
+    for symbol, efficiency in reaction.third_body.efficiencies.items():
+        if species_info.ordered_idx_map[symbol] == kid:
+            return f"({efficiency:.15g} - 1)" if cons_p else f"{efficiency:.15g}"
+    default = reaction.third_body.default_efficiency
+    if default == 1:
+        return "0" if cons_p else "1"
+    return f"({default:.15g} - 1)" if cons_p else f"{default:.15g}"
 
 
 def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):

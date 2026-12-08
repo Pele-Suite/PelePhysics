@@ -1,7 +1,5 @@
 """Production functions."""
 
-from math import isclose
-
 import symengine as sme
 
 import ceptr.constants as cc
@@ -302,11 +300,7 @@ def production_rate(
             alpha = None
             if not third_body and not falloff:
                 cw.writer(fstream, f"qf[{idx}] *= k_f;")
-            elif (
-                not falloff
-                and len(reaction.third_body.efficiencies) == 1
-                and isclose(reaction.third_body.default_efficiency, 0.0)
-            ):
+            elif cu.is_explicit_collider(reaction):
                 # TB of A + B + C = AB + C
                 cw.writer(fstream, f"qf[{idx}] *= k_f;")
             elif not falloff:
@@ -317,13 +311,8 @@ def production_rate(
                 # Falloff, TB
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
                 cw.writer(fstream, f"Corr  = {alpha};")
-                if (
-                    falloff
-                    and len(reaction.third_body.efficiencies) == 1
-                    and isclose(reaction.third_body.default_efficiency, 0.0)
-                ):
-                    # Avoid float point exception?
-                    cw.writer(fstream, "Corr = std::max(Corr, 1e-20);")
+                if cu.has_collider_floor(reaction):
+                    cw.writer(fstream, cu.collider_floor())
                 cw.writer(
                     fstream,
                     "redP = Corr / k_f *"
@@ -722,11 +711,7 @@ def production_rate(
                     f"const amrex::Real qf = k_f * ({forward_sc});",
                 )
                 qf_smp = k_f_smp * forward_sc_smp
-            elif (
-                not falloff
-                and len(reaction.third_body.efficiencies) == 1
-                and isclose(reaction.third_body.default_efficiency, 0.0)
-            ):
+            elif cu.is_explicit_collider(reaction):
                 cw.writer(
                     fstream,
                     f"const amrex::Real qf = k_f * ({forward_sc});",
@@ -749,13 +734,8 @@ def production_rate(
                 )
                 cw.writer(fstream, f"amrex::Real Corr = {alpha};")
                 corr_smp = alpha_smp
-                if (
-                    falloff
-                    and len(reaction.third_body.efficiencies) == 1
-                    and isclose(reaction.third_body.default_efficiency, 0.0)
-                ):
-                    # Avoid float point exception?
-                    cw.writer(fstream, "Corr = std::max(Corr, 1e-20);")
+                if cu.has_collider_floor(reaction):
+                    cw.writer(fstream, cu.collider_floor())
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
@@ -1282,11 +1262,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                     fstream,
                     f"const amrex::Real qf = k_f * ({forward_sc});",
                 )
-            elif (
-                not falloff
-                and len(reaction.third_body.efficiencies) == 1
-                and isclose(reaction.third_body.default_efficiency, 0.0)
-            ):
+            elif cu.is_explicit_collider(reaction):
                 cw.writer(
                     fstream,
                     f"const amrex::Real qf = k_f * ({forward_sc});",
@@ -1301,6 +1277,8 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
             else:
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
                 cw.writer(fstream, f"amrex::Real Corr = {alpha};")
+                if cu.has_collider_floor(reaction):
+                    cw.writer(fstream, cu.collider_floor())
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
@@ -1576,134 +1554,5 @@ def progress_rate_fr(fstream, mechanism, species_info, reaction_info):
 
 
 def enhancement_d_with_qss(mechanism, species_info, reaction, syms=None):
-    """Write enhancement with QSS."""
-    record_symbolic_operations = True
-    if syms is None:
-        record_symbolic_operations = False
-    third_body = reaction.third_body is not None
-    falloff = reaction.rate.type == "falloff"
-    if not third_body and not falloff:
-        raise ValueError("enhancement_d called for a reaction without a third body")
-
-    if not reaction.third_body:
-        raise NotImplementedError("FIXME EFFICIENCIES")
-        species, coefficient = third_body
-        if species == "<mixture>":
-            if record_symbolic_operations:
-                return "mixture", syms.mixture_smp
-            else:
-                return "mixture"
-        if record_symbolic_operations:
-            return (
-                f"sc[{species_info.ordered_idx_map[species]}]",
-                syms.sc_smp[species_info.ordered_idx_map[species]],
-            )
-        else:
-            return f"sc[{species_info.ordered_idx_map[species]}]"
-
-    efficiencies = reaction.third_body.efficiencies
-
-    if (
-        falloff
-        and len(reaction.third_body.efficiencies) == 1
-        and isclose(reaction.third_body.default_efficiency, 0.0)
-    ):
-        alpha = []
-        if record_symbolic_operations:
-            alpha_smp = []
-        symbol = list(efficiencies.keys())[0]
-        efficiency = efficiencies[symbol]
-        if symbol not in species_info.qssa_species_list:
-            factor = f"({efficiency:.15g})"
-            if record_symbolic_operations:
-                factor_smp = efficiency
-            conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
-            if record_symbolic_operations:
-                conc_smp = syms.sc_smp[species_info.ordered_idx_map[symbol]]
-            if efficiency == 1:
-                alpha.append(f"{conc}")
-                if record_symbolic_operations:
-                    alpha_smp.append(conc_smp)
-            else:
-                alpha.append(f"{factor}*{conc}")
-                if record_symbolic_operations:
-                    alpha_smp.append(factor_smp * conc_smp)
-        else:
-            factor = f"({efficiency:.15g})"
-            if record_symbolic_operations:
-                factor_smp = efficiency
-            if (efficiency) != 0:
-                idx = species_info.ordered_idx_map[symbol] - species_info.n_species
-                conc = f"sc_qss[{idx}]"
-                if record_symbolic_operations:
-                    conc_smp = syms.sc_qss_smp[
-                        species_info.ordered_idx_map[symbol] - species_info.n_species
-                    ]
-                if (efficiency) == 1:
-                    alpha.append(f"{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(conc_smp)
-                else:
-                    alpha.append(f"{factor}*{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(factor_smp * conc_smp)
-
-        if record_symbolic_operations:
-            alpha_val = alpha_smp[0]
-            enhancement_smp = 0.0 + alpha_val
-            return " + ".join(alpha).replace("+ -", "- "), enhancement_smp
-        else:
-            return " + ".join(alpha).replace("+ -", "- ")
-
-    alpha = ["mixture"]
-    if record_symbolic_operations:
-        alpha_smp = [syms.mixture_smp]
-    dict_species = {v: i for i, v in enumerate(species_info.all_species_list)}
-    sorted_efficiencies = sorted(efficiencies.keys(), key=lambda v: dict_species[v])
-    for symbol in sorted_efficiencies:
-        efficiency = efficiencies[symbol]
-        if symbol not in species_info.qssa_species_list:
-            factor = f"({efficiency - 1:.15g})"
-            if record_symbolic_operations:
-                factor_smp = efficiency - 1
-            if (efficiency - 1) != 0:
-                conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
-                if record_symbolic_operations:
-                    conc_smp = syms.sc_smp[species_info.ordered_idx_map[symbol]]
-                if (efficiency - 1) == 1:
-                    alpha.append(f"{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(conc_smp)
-                else:
-                    alpha.append(f"{factor}*{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(factor_smp * conc_smp)
-        else:
-            factor = f"({efficiency - 1:.15g})"
-            if record_symbolic_operations:
-                factor_smp = efficiency - 1
-            if (efficiency - 1) != 0:
-                idx = species_info.ordered_idx_map[symbol] - species_info.n_species
-                conc = f"sc_qss[{idx}]"
-                if record_symbolic_operations:
-                    conc_smp = syms.sc_qss_smp[
-                        species_info.ordered_idx_map[symbol] - species_info.n_species
-                    ]
-                if (efficiency - 1) == 1:
-                    alpha.append(f"{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(conc_smp)
-                else:
-                    alpha.append(f"{factor}*{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(factor_smp * conc_smp)
-
-    if record_symbolic_operations:
-        enhancement_smp = 0.0
-        for alpha_val in alpha_smp:
-            enhancement_smp += alpha_val
-
-    if not record_symbolic_operations:
-        return " + ".join(alpha).replace("+ -", "- ")
-    else:
-        return " + ".join(alpha).replace("+ -", "- "), enhancement_smp
+    """Write the collider concentration with QSS species."""
+    return cu.collider_concentration(species_info, reaction, syms, qss_species=True)
