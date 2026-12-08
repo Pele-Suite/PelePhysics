@@ -70,7 +70,9 @@ main()
   // output is fixed, the distributions' are not)
   std::mt19937 gen(42);
   for (int i = 0; i < NUM_SPECIES; ++i) {
-    sc[i] = static_cast<amrex::Real>(gen()) / std::mt19937::max() + 1e-4;
+    sc[i] = static_cast<amrex::Real>(
+      static_cast<double>(gen()) / static_cast<double>(std::mt19937::max()) +
+      1e-4);
   }
 
   // Compute analytically

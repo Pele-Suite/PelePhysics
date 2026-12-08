@@ -121,9 +121,10 @@ jobs:
       cmake-args: -DPELE_ENABLE_TINY_PROFILE=ON
       # gcc and clang in 2D; the 3D and EB code (UtilityUnitTest, PMFReader,
       # the 3D and EB radiation tests, Spray built only); gcc's coverage of
-      # Source; and the 2D tests with the sanitizers and AMReX's checks.
-      # Jacobian checks what CEPTR generates: on gcc 2D its mechanism is
-      # regenerated first (with Python 3.11: CEPTR needs < 3.12).
+      # Source; the 2D tests with the sanitizers and AMReX's checks; and
+      # single precision, built but not run (the tests' checks are set for
+      # double). Jacobian checks what CEPTR generates: on gcc 2D its
+      # mechanism is regenerated first (with Python 3.11: CEPTR needs < 3.12).
       configs: >-
         [{"name": "gnu", "label": "gcc, 2D: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++",
@@ -135,7 +136,9 @@ jobs:
          {"name": "coverage", "label": "gcc, 2D: coverage", "preset": "coverage",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
          {"name": "checked", "label": "gcc, 2D: sanitizers and AMReX checks", "preset": "checked",
-          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"}]
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
+         {"name": "single", "label": "gcc, 2D, single: build only", "build_only": true,
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_PRECISION=SINGLE"}]
 
   # The GNUmake build (Testing/Exec/Make.PelePhysics and the Make.package
   # files), which the CMake builds above do not read: built, not run (the
@@ -177,9 +180,13 @@ jobs:
     with:
       pelephysics-path: .
       build-target: pele-covering-set
-      # The tiny profiler's code too, as the GPU builds compiled it before
+      # The tiny profiler's code too, as the GPU builds compiled it before;
+      # and single precision once, on CUDA (compile-only, as the codes' single
+      # builds are build-only: the tests' checks are set for double)
       gpu: >-
         [{"backend": "cuda", "label": "CUDA", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
+         {"backend": "cuda", "name": "cuda-single", "label": "CUDA, single",
+          "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON -DPELE_PRECISION=SINGLE"},
          {"backend": "hip", "label": "HIP", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
          {"backend": "sycl", "label": "SYCL", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"}]
       lint: >-

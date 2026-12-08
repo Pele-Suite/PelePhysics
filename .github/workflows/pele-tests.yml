@@ -29,6 +29,9 @@ name: Pele-Tests
 #                 a shell would, so ${HOME} etc. expand
 #   ctest_args    which tests run (e.g. "-LE no-ci", "-L unit", "-R eb-c12")
 #   build_tests   true: build only the executables those tests run
+#   build_only    true: build, and run no tests (e.g. single precision,
+#                 whose tests' checks are set for double); no reference
+#                 comparison either
 #   mpi           true: install MPI, and configure with PELE_ENABLE_MPI
 #   install, install_path, install_key
 #                 the code's own libraries (e.g. PeleLMeX's hypre): a command
@@ -109,7 +112,7 @@ jobs:
       # Compare with the base branch, except on the base branch itself
       # (the PR's target branch, or base-branch on a push)
       BASE_BRANCH: ${{ github.base_ref || inputs.base-branch }}
-      DO_REFERENCE: ${{ matrix.reference && github.ref != format('refs/heads/{0}', github.base_ref || inputs.base-branch) }}
+      DO_REFERENCE: ${{ matrix.reference && !matrix.build_only && github.ref != format('refs/heads/{0}', github.base_ref || inputs.base-branch) }}
     steps:
       - name: Clone
         uses: actions/checkout@v7
@@ -202,6 +205,7 @@ jobs:
           cmake --build "${BUILD_DIR}" --parallel "${NPROCS}" ${targets:+--target ${targets}} \
             "${sync[@]}" 2>&1 | tee "${BUILD_LOG}"
       - name: Test
+        if: ${{ !matrix.build_only }}
         run: |
           read -ra ctest_args <<< "${CTEST_ARGS}"
           ctest --test-dir "${BUILD_DIR}" "${ctest_args[@]}" --output-on-failure \
@@ -209,7 +213,7 @@ jobs:
       # The results by area in the job summary, and an annotation per failed
       # test
       - name: Test Summary
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && !matrix.build_only && steps.build.outcome == 'success' }}
         run: |
           python3 "${PELE_CI}/testing/ci_summary.py" tests ctest-results.xml \
             --title "Tests (${LABEL})"

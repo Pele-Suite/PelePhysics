@@ -83,8 +83,8 @@ bimodalMoments(const SootData& sd)
   // Number (mol/cm^3), volume (in V0) and surface (in S0) of each population
   const amrex::Real N0 = 1.e-14;
   const amrex::Real large[2][3] = {
-    {5.e-15, 5.e5, 3. * std::pow(5.e5, 2. / 3.)},
-    {5.e-15, 2.e6, 4. * std::pow(2.e6, 2. / 3.)}};
+    {5.e-15, 5.e5, amrex::Real(3. * std::pow(5.e5, 2. / 3.))},
+    {5.e-15, 2.e6, amrex::Real(4. * std::pow(2.e6, 2. / 3.))}};
   Moments m;
   for (int i = 0; i < NUM_SOOT_MOMENTS; ++i) {
     m[i] = N0 * sd.momFact[i];
