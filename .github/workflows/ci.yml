@@ -29,28 +29,15 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/detect-changes.yml
 
-  Formatting:
+  # clang-format and codespell: the checks PeleC and PeleLMeX call too
+  # (pele-checks.yml). Codespell also runs on docs-only changes.
+  Checks:
     needs: Detect-Changes
-    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Clone
-        uses: actions/checkout@v7
-      # Shared with PeleC and PeleLMeX: the version is CEPTR's
-      # (Support/ceptr/pyproject.toml), so the generated mechanisms agree
-      - name: Check formatting
-        uses: ./.github/actions/check-format
-        with:
-          dirs: Source Testing Mechanisms
-
-  Codespell:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Clone
-        uses: actions/checkout@v7
-      # pipx is on the runner: no Python setup or install step.
-      - name: Run codespell
-        run: pipx run codespell
+    uses: ./.github/workflows/pele-checks.yml
+    with:
+      pelephysics-path: .
+      format-dirs: Source Testing Mechanisms
+      source-changes: ${{ needs['Detect-Changes'].outputs['has-source-changes'] == 'true' }}
 
   # The generated .clang-tidy matches the AMReX submodule's checks and
   # Support/clang-tidy/pele-checks.txt: an AMReX update that changes AMReX's
@@ -119,195 +106,39 @@ jobs:
 
   # PelePhysics' tests (Testing/Exec), built with CMake (CMakeLists.txt,
   # through Support/cmake/PelePhysicsLib.cmake) and run with ctest
-  # (Support/testing, the harness PeleC and PeleLMeX share). The host builds
-  # build everything and run it, with strict warnings counted; the GPU
-  # backends only compile, as there is no device to run on, and only the
-  # covering set (pele-covering-set: every source and option value once).
-  # Each leg's job summary has its results by area (the tests' labels:
-  # Source's directories), or what it compiled; the coverage leg adds the
-  # line coverage of Source by directory.
-  Tests-CMake:
-    name: Tests-CMake (${{matrix.label}})
+  # (Support/testing, the harness PeleC and PeleLMeX share): everything,
+  # built and run, with strict warnings counted, by the workflow PeleC and
+  # PeleLMeX call too (pele-tests.yml). Each leg's job summary has its
+  # results by area (the tests' labels: Source's directories); the coverage
+  # leg adds the line coverage of Source by directory. The GPU builds are in
+  # Pele-CI below.
+  Tests:
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    strategy:
-      # One backend failing (e.g. a mirror hiccup) should not cancel the
-      # others before they report and save their caches.
-      fail-fast: false
-      matrix:
-        comp: [gnu, llvm, gnu-3d-eb, coverage, checked, cuda, hip, sycl]
-        include:
-          - comp: gnu
-            label: 'gcc, 2D: build and run'
-            host: true
-            cmake_args: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'
-          - comp: llvm
-            label: 'clang, 2D: build and run'
-            host: true
-            cmake_args: '-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++'
-          # The 3D and EB code: UtilityUnitTest, PMFReader, the 3D and EB
-          # radiation tests, and Spray (built only)
-          - comp: gnu-3d-eb
-            label: 'gcc, 3D EB: build and run'
-            host: true
-            cmake_args: >-
-              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3
-              -DPELE_ENABLE_EB=ON
-          # gcc's line coverage of Source while the 2D tests run (gcovr):
-          # Support/testing/coverage.cmake, as PeleC and PeleLMeX can use
-          - comp: coverage
-            label: 'gcc, 2D: coverage'
-            host: true
-            cmake_args: >-
-              -C Support/testing/coverage.cmake
-              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-          # The 2D tests with AddressSanitizer, UndefinedBehaviorSanitizer and
-          # AMReX's checks (assertions, Array4 bounds, FABs made signalling
-          # NaN): Support/testing/checked.cmake, as PeleC and PeleLMeX can use
-          - comp: checked
-            label: 'gcc, 2D: sanitizers and AMReX checks'
-            host: true
-            cmake_args: >-
-              -C Support/testing/checked.cmake
-              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-          - comp: cuda
-            label: 'CUDA: compile the covering set'
-            cmake_args: '-DPELE_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=80'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_cuda.sh'
-          - comp: hip
-            label: 'HIP: compile the covering set'
-            # ROCm's clang (dependencies_hip.sh puts it first on PATH)
-            cmake_args: >-
-              -DPELE_ENABLE_HIP=ON -DCMAKE_C_COMPILER=$(which clang)
-              -DCMAKE_CXX_COMPILER=$(which clang++) -DAMReX_AMD_ARCH=gfx90a
-              -DCMAKE_HIP_ARCHITECTURES=gfx90a -DAMDGPU_TARGETS=gfx90a
-              -DGPU_TARGETS=gfx90a -DAMReX_GPU_RDC=OFF
-            dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
-          - comp: sycl
-            label: 'SYCL: compile the covering set'
-            # One device image per link, not one per kernel (AMReX's
-            # default): each link compiles the device code, uncached.
-            cmake_args: >-
-              -DPELE_ENABLE_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx
-              -DCMAKE_CXX_FLAGS=-fsycl -DAMReX_SYCL_SPLIT_KERNEL=OFF
-              -DAMReX_PARALLEL_LINK_JOBS=4
-            dependency_cmds: '.github/workflows/dependencies/dependencies_dpcpp.sh'
-            # Depend mode, as AMReX's oneAPI jobs: without it only 78% of
-            # the SYCL compiles hit the cache (96% for the other backends).
-            ccache_depend: true
-    env:
-      HOST_BUILD: ${{matrix.host == true}}
-      BUILD_TARGET: ${{matrix.host && 'all' || 'pele-covering-set'}}
-      # Strict warnings for the host builds, counted in Warnings Report (CMake
-      # reads CXXFLAGS at the first configure). No -Werror: the report lists
-      # every warning outside the submodules at once instead of stopping at
-      # the first. gcc accepts -Wunreachable-code but ignores it; only clang
-      # warns.
-      CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
-      BUILD_LOG: ${{github.workspace}}/build-output.txt
-    steps:
-      # Python with numpy for IgnitionDelay's scripts, on the host builds, and
-      # gcovr for the coverage
-      - uses: actions/setup-python@v7
-        if: env.HOST_BUILD == 'true'
-        with:
-          python-version: '3.11'
-      - name: Python Dependencies
-        if: env.HOST_BUILD == 'true'
-        run: pip install numpy ${{matrix.comp == 'coverage' && 'gcovr==8.9' || ''}}
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      # Installs ccache and restores development's cache; only development
-      # saves it (save-ccache, at the end). A PR's own pushes would each store
-      # a full copy for little gain. Also sets
-      # CMAKE_<LANG>_COMPILER_LAUNCHER=ccache.
-      - name: Set Up Ccache
-        uses: ./.github/actions/setup-ccache
-        with:
-          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}
-          depend: ${{matrix.ccache_depend == true}}
-      # The dependency scripts also export the toolchain's environment to the
-      # steps after this one.
-      - name: Compiler Dependencies
-        if: matrix.dependency_cmds
-        run: ${{matrix.dependency_cmds}}
-      # Jacobian checks what CEPTR generates: its mechanism regenerated once,
-      # on gnu (Poetry as in the CEPTR job)
-      - name: Regenerate the Jacobian's Mechanism
-        if: matrix.comp == 'gnu'
-        working-directory: Support/ceptr
-        run: |
-          MECH=${{github.workspace}}/Mechanisms/dodecane_lu_qss
-          pipx install poetry==1.4.2
-          poetry install
-          poetry run qssa -f ${MECH}/skeletal.yaml -n ${MECH}/non_qssa_list.yaml
-          poetry run convert -f ${MECH}/qssa.yaml --qss_format_input ${MECH}/qssa_input_non_optimized.toml --qss_symbolic_jacobian
-      - name: Configure
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DPELE_ENABLE_TINY_PROFILE=ON \
-            ${{matrix.cmake_args}}
-      - name: Build
-        id: build
-        run: |
-          set -o pipefail
-          # -Otarget: each compile's output in one piece, for Warnings Report
-          cmake --build build --parallel $(nproc) --target ${BUILD_TARGET} -- -Otarget 2>&1 \
-            | tee "${BUILD_LOG}"
-      - name: Test
-        if: env.HOST_BUILD == 'true'
-        run: |
-          ctest --test-dir build --output-on-failure --parallel $(nproc) \
-            --output-junit ${{github.workspace}}/ctest-results.xml
-      # The results by area in the job summary, and an annotation per failed
-      # test
-      - name: Test Summary
-        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
-        run: |
-          python3 Support/testing/ci_summary.py tests ctest-results.xml \
-            --title 'Tests-CMake (${{matrix.label}})'
-      # Only once it built: the list is written at configure
-      - name: Build Summary
-        if: ${{ !cancelled() && env.HOST_BUILD != 'true' && steps.build.outcome == 'success' }}
-        run: |
-          python3 Support/testing/ci_summary.py built build/pele-covering-set.txt \
-            --title 'Tests-CMake (${{matrix.label}})'
-      # Of Source only, the code the tests are for; the report by file is
-      # the artifact coverage-report
-      - name: Coverage
-        if: ${{ !cancelled() && matrix.comp == 'coverage' }}
-        # report-only: a gcovr problem does not fail CI
-        continue-on-error: true
-        run: |
-          # Not CMake's compiler checks, also built with --coverage; a header's
-          # function is on other lines in other configurations' builds
-          mkdir -p coverage
-          gcovr -r . --object-directory build --filter 'Source/' -j $(nproc) \
-            --gcov-exclude-directories '.*/CMakeFiles/[0-9.]+/.*' \
-            --merge-mode-functions=separate \
-            --json-summary coverage.json --html-details coverage/index.html --txt-summary
-          python3 Support/testing/ci_summary.py coverage coverage.json \
-            --title 'Coverage of Source (gcc, 2D)'
-      - name: Upload the Coverage Report
-        if: ${{ !cancelled() && matrix.comp == 'coverage' }}
-        # report-only: a gcovr problem does not fail CI
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-report
-          path: coverage
-      - name: Ccache Report
-        if: always()
-        run: |
-          ccache -s
-          du -hs ${HOME}/.cache/ccache
-      - name: Save Ccache
-        uses: ./.github/actions/save-ccache
-      - name: Warnings Report
-        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
+    uses: ./.github/workflows/pele-tests.yml
+    with:
+      pelephysics-path: .
+      cmake-args: -DPELE_ENABLE_TINY_PROFILE=ON
+      # gcc and clang in 2D; the 3D and EB code (UtilityUnitTest, PMFReader,
+      # the 3D and EB radiation tests, Spray built only); gcc's coverage of
+      # Source; the 2D tests with the sanitizers and AMReX's checks; and
+      # single precision, built but not run (the tests' checks are set for
+      # double). Jacobian checks what CEPTR generates: on gcc 2D its
+      # mechanism is regenerated first (with Python 3.11: CEPTR needs < 3.12).
+      configs: >-
+        [{"name": "gnu", "label": "gcc, 2D: build and run",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++",
+          "setup": ".github/scripts/regenerate_jacobian_mechanism.sh", "python": "3.11"},
+         {"name": "llvm", "label": "clang, 2D: build and run",
+          "cmake_args": "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"},
+         {"name": "gnu-3d-eb", "label": "gcc, 3D EB: build and run",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3 -DPELE_ENABLE_EB=ON"},
+         {"name": "coverage", "label": "gcc, 2D: coverage", "preset": "coverage",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
+         {"name": "checked", "label": "gcc, 2D: sanitizers and AMReX checks", "preset": "checked",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
+         {"name": "single", "label": "gcc, 2D, single: build only", "build_only": true,
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_PRECISION=SINGLE"}]
 
   # The GNUmake build (Testing/Exec/Make.PelePhysics and the Make.package
   # files), which the CMake builds above do not read: built, not run (the
@@ -317,201 +148,71 @@ jobs:
   # Utility: a source missing from one of those fails to link here. Not
   # TurbForcing or MeshMap, which Make.PelePhysics does not include.
   GNUmake:
-    name: 'GNUmake (gcc, 2D: build only)'
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    env:
-      PELE_PHYSICS_HOME: ${{github.workspace}}
-      MAKE_ARGS: COMP=gnu USE_CCACHE=TRUE USE_AMREX_LIB=TRUE
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Set Up Ccache
-        uses: ./.github/actions/setup-ccache
-        with:
-          key: ccache-${{github.workflow}}-${{github.job}}
-      - name: SUNDIALS and AMReX
-        working-directory: Testing/Exec/Soot
-        run: |
-          make TPL COMP=gnu
-          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
-          ./configure --dim=2 --comp=gnu --with-mpi=no --enable-particle=yes \
-            --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no \
-            --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./
-          make -j $(nproc) COMP=gnu USE_CCACHE=TRUE USE_SUNDIALS=TRUE \
-            SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
-          make install
-      - name: Build
-        working-directory: Testing/Exec
-        run: |
-          build() {
-            echo "::group::$*"
-            if ! make -C "$1" -j $(nproc) ${MAKE_ARGS} "${@:2}"; then
-              echo "::endgroup::"
-              echo "| $* | :x: failed |" >> "${GITHUB_STEP_SUMMARY}"
-              echo "::error title=GNUmake build failed::$*"
-              exit 1
-            fi
-            make -C "$1" realclean
-            echo "::endgroup::"
-            echo "| $* | built |" >> "${GITHUB_STEP_SUMMARY}"
-          }
-          printf '### GNUmake (gcc, 2D: build only)\n\n| Build | |\n| --- | --- |\n' \
-            >> "${GITHUB_STEP_SUMMARY}"
-          build UtilityUnitTest
-          build ReactEval
-          build TranEval
-          build TranEval USE_MANIFOLD=TRUE
-          build Soot
-          build Spray
-          build Radiation TEST=POneMultiAF USE_SUNDIALS=TRUE
-      - name: Ccache Report
-        if: always()
-        run: |
-          ccache -s
-          du -hs ${HOME}/.cache/ccache
-      - name: Save Ccache
-        uses: ./.github/actions/save-ccache
+    uses: ./.github/workflows/pele-gnumake.yml
+    with:
+      pelephysics-path: .
+      label: 'gcc, 2D: build only'
+      make-args: COMP=gnu USE_CCACHE=TRUE USE_AMREX_LIB=TRUE
+      setup: .github/scripts/build_gnumake_libraries.sh
+      builds: >-
+        [{"dir": "Testing/Exec/UtilityUnitTest"},
+         {"dir": "Testing/Exec/ReactEval"},
+         {"dir": "Testing/Exec/TranEval"},
+         {"dir": "Testing/Exec/TranEval", "args": "USE_MANIFOLD=TRUE"},
+         {"dir": "Testing/Exec/Soot"},
+         {"dir": "Testing/Exec/Spray"},
+         {"dir": "Testing/Exec/Radiation", "args": "TEST=POneMultiAF USE_SUNDIALS=TRUE"}]
 
-  # CodeQL over the tests' covering set (pele-covering-set), 2D and 3D EB:
-  # the one analysis of PelePhysics' code, which PeleC and PeleLMeX leave out
-  # of theirs. Report-only (not in CI-Status), so that a CodeQL or upload
-  # outage does not block a PR. 2D's set, about three times 3D EB's, is
-  # split in two jobs (pele-covering-set-1 and -2), whose results
-  # Lint-codeql-2D uploads together: one category (config:2d), so an alert
-  # keeps its triage whichever part finds it.
-  Lint-codeql:
-    name: Lint-codeql (${{matrix.label}})
+  # The GPU builds (compile-only: the runners have no device), and only
+  # their covering set (pele-covering-set: every source and option value
+  # once), and clang-tidy over the tests' CMake builds, 2D and 3D EB, for the
+  # code PeleC's and PeleLMeX's builds (downstream.yml) do not reach: the
+  # workflow PeleC and PeleLMeX call too (pele-ci.yml).
+  Pele-CI:
     needs: Detect-Changes
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
     permissions:
-      actions: read
-      contents: read
-      security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - category: 2d
-            artifact: codeql-2d-1
-            label: '2D, covering set 1/2'
-            cmake_args: ''
-            target: pele-covering-set-1
-          - category: 2d
-            artifact: codeql-2d-2
-            label: '2D, covering set 2/2'
-            cmake_args: ''
-            target: pele-covering-set-2
-          - category: 3d-eb
-            artifact: ''
-            label: '3D EB, covering set'
-            cmake_args: '-DPELE_DIM=3 -DPELE_ENABLE_EB=ON'
-            target: pele-covering-set
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      # For AMReX and SUNDIALS only: CodeQL's build disables it below. The
-      # two 2D parts build the same, so share one cache, saved by the first.
-      - name: Set Up Ccache
-        uses: ./.github/actions/setup-ccache
-        with:
-          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.category}}
-          save: ${{ github.ref == 'refs/heads/development' && matrix.artifact != 'codeql-2d-2' }}
-      # -O0: the optimisation costs compile time and adds nothing to what
-      # CodeQL extracts
-      - name: Configure
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc \
-            -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_FLAGS_RELEASE='-O0 -DNDEBUG' \
-            -DCMAKE_CXX_FLAGS_RELEASE='-O0 -DNDEBUG' ${{matrix.cmake_args}}
-      # Before CodeQL starts, so not analysed
-      - name: AMReX and SUNDIALS
-        run: cmake --build build --parallel $(nproc) --target pele-third-party
-      - name: CodeQL
-        uses: ./.github/actions/codeql
-        with:
-          # No ccache: CodeQL sees only the compiles that run
-          build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) --target ${{matrix.target}}
-          category: /language:cpp/config:${{matrix.category}}
-          artifact: ${{matrix.artifact}}
-          exclude: |
-            -**/Mechanisms/**
-      - name: Save Ccache
-        uses: ./.github/actions/save-ccache
-
-  # The two parts of 2D's CodeQL analysis, uploaded together: upload-sarif
-  # merges CodeQL runs of one category into one. Only when both parts saved
-  # theirs, as an upload of one part would close the other's alerts; not
-  # held up by 3D EB, which uploads its own.
-  Lint-codeql-2D:
-    needs: Lint-codeql
-    if: ${{ !cancelled() && needs['Lint-codeql'].result != 'skipped' }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - name: Download the parts
-        uses: actions/download-artifact@v7
-        with:
-          pattern: codeql-2d-*
-          path: parts
-      - name: Check both parts are there
-        id: parts
-        run: echo "complete=$([ "$(ls parts/*/cpp.sarif 2>/dev/null | wc -l)" -eq 2 ] && echo true || echo false)" >> "${GITHUB_OUTPUT}"
-      - name: Upload CodeQL sarif
-        if: steps.parts.outputs.complete == 'true'
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: parts
-          category: /language:cpp/config:2d
-
-  # clang-tidy over the tests' CMake builds, 2D and 3D EB, for the code
-  # PeleC's and PeleLMeX's builds (downstream.yml) do not reach: configured
-  # only (Support/clang-tidy/build.cmake), nothing is built.
-  Lint-clang-tidy:
-    name: Lint-clang-tidy (${{matrix.label}})
-    needs: Detect-Changes
-    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    permissions:
-      contents: read
       actions: read  # the clang-tidy databases of earlier runs
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - config: 2d
-            label: '2D'
-            cmake_args: ''
-          - config: 3d-eb
-            label: '3D EB'
-            cmake_args: '-DPELE_DIM=3 -DPELE_ENABLE_EB=ON'
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Set Up Clang-Tidy
-        uses: ./.github/actions/setup-clang-tidy
-        with:
-          name: pelephysics-${{matrix.config}}
-          pelephysics-dir: .
-      - name: Configure
-        run: cmake -C Support/clang-tidy/build.cmake -B build ${{matrix.cmake_args}}
-      - name: Check
-        uses: ./.github/actions/run-clang-tidy
-        with:
-          build-dir: build
+      contents: read
+    uses: ./.github/workflows/pele-ci.yml
+    with:
+      pelephysics-path: .
+      build-target: pele-covering-set
+      # The tiny profiler's code too, as the GPU builds compiled it before;
+      # and single precision once, on CUDA (compile-only, as the codes' single
+      # builds are build-only: the tests' checks are set for double)
+      gpu: >-
+        [{"backend": "cuda", "label": "CUDA", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
+         {"backend": "cuda", "name": "cuda-single", "label": "CUDA, single",
+          "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON -DPELE_PRECISION=SINGLE"},
+         {"backend": "hip", "label": "HIP", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
+         {"backend": "sycl", "label": "SYCL", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"}]
+      lint: >-
+        [{"name": "2d", "label": "2D"},
+         {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
+
+  # CodeQL over the covering set, 2D and 3D EB: the one analysis of
+  # PelePhysics' code, which PeleC and PeleLMeX leave out of theirs.
+  # Report-only (not in CI-Status), so that a CodeQL or upload outage does
+  # not block a PR. 2D's set, about three times 3D EB's, is split in two
+  # jobs (pele-covering-set-1 and -2), uploaded together as one category.
+  CodeQL:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/pele-codeql.yml
+    with:
+      pelephysics-path: .
+      build-target: pele-covering-set
+      configs: >-
+        [{"name": "2d", "label": "2D 1/2", "target": "pele-covering-set-1", "part": 1},
+         {"name": "2d", "label": "2D 2/2", "target": "pele-covering-set-2", "part": 2},
+         {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
 
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry
@@ -519,10 +220,15 @@ jobs:
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, Lint-clang-tidy, Testing-Support, CEPTR, Tests-CMake, GNUmake]
+    needs: [Detect-Changes, Checks, Clang-Tidy-Config, Testing-Support, CEPTR, Tests, GNUmake, Pele-CI]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Check the job results
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Clone the Actions
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/actions
+      - name: Check the Job Results
+        uses: ./.github/actions/ci-status
+        with:
+          needs: ${{ toJSON(needs) }}

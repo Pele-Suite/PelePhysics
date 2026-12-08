@@ -133,16 +133,19 @@ def built_summary(path, title):
 
 
 def coverage_summary(path, title, root="Source"):
-    """The markdown of gcovr's JSON summary, by directory under root."""
+    """The markdown of gcovr's JSON summary, by directory under root (a
+    path relative to gcovr's root, e.g. Source or Submodules/PelePhysics/Source)."""
+    root_parts = root.strip("/").split("/")
+    n = len(root_parts)
     with open(path) as f:
         files = json.load(f)["files"]
     keys = ("line_covered", "line_total", "function_covered", "function_total")
     by_dir = defaultdict(lambda: dict.fromkeys(keys, 0))
     for entry in files:
         parts = entry["filename"].replace(os.sep, "/").split("/")
-        if parts[0] != root:
+        if parts[:n] != root_parts:
             continue
-        d = parts[1] if len(parts) > 2 else f"{root} (top)"
+        d = parts[n] if len(parts) > n + 1 else f"{root} (top)"
         for k in keys:
             by_dir[d][k] += entry.get(k, 0)
 
