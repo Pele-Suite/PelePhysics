@@ -379,7 +379,10 @@ jobs:
   # CodeQL over the tests' covering set (pele-covering-set), 2D and 3D EB:
   # the one analysis of PelePhysics' code, which PeleC and PeleLMeX leave out
   # of theirs. Report-only (not in CI-Status), so that a CodeQL or upload
-  # outage does not block a PR.
+  # outage does not block a PR. 2D's set, about three times 3D EB's, is
+  # split in two jobs (pele-covering-set-1 and -2), whose results
+  # Lint-codeql-2D uploads together: one category (config:2d), so an alert
+  # keeps its triage whichever part finds it.
   Lint-codeql:
     name: Lint-codeql (${{matrix.label}})
     needs: Detect-Changes
@@ -394,22 +397,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - config: 2d
-            label: '2D, covering set'
+          - category: 2d
+            artifact: codeql-2d-1
+            label: '2D, covering set 1/2'
             cmake_args: ''
-          - config: 3d-eb
+            target: pele-covering-set-1
+          - category: 2d
+            artifact: codeql-2d-2
+            label: '2D, covering set 2/2'
+            cmake_args: ''
+            target: pele-covering-set-2
+          - category: 3d-eb
+            artifact: ''
             label: '3D EB, covering set'
             cmake_args: '-DPELE_DIM=3 -DPELE_ENABLE_EB=ON'
+            target: pele-covering-set
     steps:
       - name: Clone PelePhysics
         uses: actions/checkout@v7
         with:
           submodules: recursive
-      # For AMReX and SUNDIALS only: CodeQL's build disables it below
+      # For AMReX and SUNDIALS only: CodeQL's build disables it below. The
+      # two 2D parts build the same, so share one cache, saved by the first.
       - name: Set Up Ccache
         uses: ./.github/actions/setup-ccache
         with:
-          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.config}}
+          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.category}}
+          save: ${{ github.ref == 'refs/heads/development' && matrix.artifact != 'codeql-2d-2' }}
       # -O0: the optimisation costs compile time and adds nothing to what
       # CodeQL extracts
       - name: Configure
@@ -424,12 +438,41 @@ jobs:
         uses: ./.github/actions/codeql
         with:
           # No ccache: CodeQL sees only the compiles that run
-          build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) --target pele-covering-set
-          category: /language:cpp/config:${{matrix.config}}
+          build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) --target ${{matrix.target}}
+          category: /language:cpp/config:${{matrix.category}}
+          artifact: ${{matrix.artifact}}
           exclude: |
             -**/Mechanisms/**
       - name: Save Ccache
         uses: ./.github/actions/save-ccache
+
+  # The two parts of 2D's CodeQL analysis, uploaded together: upload-sarif
+  # merges CodeQL runs of one category into one. Only when both parts saved
+  # theirs, as an upload of one part would close the other's alerts; not
+  # held up by 3D EB, which uploads its own.
+  Lint-codeql-2D:
+    needs: Lint-codeql
+    if: ${{ !cancelled() && needs['Lint-codeql'].result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Download the parts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: codeql-2d-*
+          path: parts
+      - name: Check both parts are there
+        id: parts
+        run: echo "complete=$([ "$(ls parts/*/cpp.sarif 2>/dev/null | wc -l)" -eq 2 ] && echo true || echo false)" >> "${GITHUB_OUTPUT}"
+      - name: Upload CodeQL sarif
+        if: steps.parts.outputs.complete == 'true'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: parts
+          category: /language:cpp/config:2d
 
   # clang-tidy over the tests' CMake builds, 2D and 3D EB, for the code
   # PeleC's and PeleLMeX's builds (downstream.yml) do not reach: configured
