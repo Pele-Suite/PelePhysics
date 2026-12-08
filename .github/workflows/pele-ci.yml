@@ -49,7 +49,7 @@ on:
           label, cmake_args}, name unique (its database), label its job's
           name (e.g. "3D EB").
         type: string
-        default: '[{"name": "default", "label": "default", "cmake_args": ""}]'
+        default: '[{"name": "default", "label": "default"}]'
       free-disk-space:
         description: "Whether the CUDA and SYCL builds first free the runner's disk (the HIP script always does)"
         type: boolean
@@ -67,13 +67,15 @@ env:
 jobs:
   # The submodule's commit against the workflow's: the workflow comes from
   # the caller's `uses:` ref, the scripts and actions from the submodule.
+  # Alongside the builds, not before them: it only warns, and a missing
+  # submodule fails the builds too. Not in PelePhysics itself.
   Check:
+    if: inputs.pelephysics-path != '.'
     runs-on: ubuntu-latest
     steps:
       - name: Clone
         uses: actions/checkout@v7
       - name: Same PelePhysics as the workflow
-        if: inputs.pelephysics-path != '.'
         env:
           WORKFLOW_SHA: ${{ job.workflow_sha }}
         run: |
@@ -89,7 +91,6 @@ jobs:
           fi
 
   GPU:
-    needs: Check
     name: "GPU (${{ matrix.label || matrix.backend }}: compile${{ inputs.build-target && format(' {0}', inputs.build-target) || '' }})"
     runs-on: ubuntu-24.04
     strategy:
@@ -170,14 +171,13 @@ jobs:
         if: always()
         run: |
           ccache -s
-          du -hs ${HOME}/.cache/ccache
+          du -hs "${HOME}/.cache/ccache"
       - name: Save Ccache
         uses: ./.pele-ci/.github/actions/save-ccache
 
   # clang-tidy with PelePhysics' shared checks (see setup-clang-tidy):
   # configured only (Support/clang-tidy/build.cmake), nothing is built.
   Lint-clang-tidy:
-    needs: Check
     name: Lint-clang-tidy (${{ matrix.label || matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120

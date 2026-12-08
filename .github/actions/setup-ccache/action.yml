@@ -120,7 +120,7 @@ runs:
           done
         fi
         if [ "${RUNNER_OS}" = macOS ] && ! command -v ccache > /dev/null; then
-          brew install ccache > /dev/null
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache > /dev/null
         fi
         # After four failed attempts too: check it is there.
         ccache --version | sed -n 1p

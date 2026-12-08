@@ -93,32 +93,30 @@ jobs:
           logged_make=${GITHUB_WORKSPACE}/${PP}/.github/scripts/logged_make.sh
           read -ra common <<< "${MAKE_ARGS}"
           printf '### GNUmake (%s)\n\n| Build | |\n| --- | --- |\n' "${LABEL}" >> "${GITHUB_STEP_SUMMARY}"
-          n=$(jq length <<< "${BUILDS}")
-          for ((i = 0; i < n; i++)); do
-            dir=$(jq -r ".[${i}].dir" <<< "${BUILDS}")
-            args=$(jq -r ".[${i}].args // \"\"" <<< "${BUILDS}")
-            run=$(jq -r ".[${i}].run // \"\"" <<< "${BUILDS}")
-            label=$(jq -r --arg d "${dir} ${args}" ".[${i}].label // \$d" <<< "${BUILDS}")
+          # One line per build, fields separated by the unit separator (not
+          # whitespace, so that read keeps empty fields), on fd 3 so that a
+          # build or run command reading stdin does not take the next lines
+          while IFS=$'\x1f' read -r -u 3 dir args run label; do
             read -ra extra <<< "${args}"
             echo "::group::${label}"
-            status=built
+            ok=true status=built
             if ! (cd "${dir}" && "${logged_make}" -j "$(nproc)" "${common[@]}" "${extra[@]}"); then
-              status=failed
+              ok=false status=failed
             elif [ -n "${run}" ] && ! (cd "${dir}" && eval "${run}"); then
-              status="built, run failed"
+              ok=false status="built, run failed"
             elif [ -n "${run}" ]; then
               status="built and run"
             fi
             make -C "${dir}" realclean "${common[@]}" "${extra[@]}" > /dev/null || true
             echo "::endgroup::"
-            if [ "${status}" = built ] || [ "${status}" = "built and run" ]; then
+            if "${ok}"; then
               echo "| ${label} | ${status} |" >> "${GITHUB_STEP_SUMMARY}"
             else
               echo "| ${label} | :x: ${status} |" >> "${GITHUB_STEP_SUMMARY}"
               echo "::error title=GNUmake build failed::${label}: ${status}"
               exit 1
             fi
-          done
+          done 3< <(jq -r '.[] | [.dir, .args // "", .run // "", .label // ([.dir, .args // empty] | join(" "))] | join("\u001f")' <<< "${BUILDS}")
       - name: Ccache Report
         if: always()
         run: |

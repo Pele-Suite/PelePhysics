@@ -38,7 +38,7 @@ on:
           cmake_args}, name unique (its results' category), label its job's
           name (e.g. "3D EB").
         type: string
-        default: '[{"name": "default", "label": "default", "cmake_args": ""}]'
+        default: '[{"name": "default", "label": "default"}]'
       codeql-exclude:
         description: >-
           More paths to leave out of CodeQL's results, one filter-sarif

@@ -104,6 +104,7 @@ jobs:
       CXXFLAGS: ${{ inputs.warning-flags }}
       BUILD_LOG: ${{ github.workspace }}/build-output.txt
       BUILD_DIR: ${{ github.workspace }}/build
+      LABEL: ${{ matrix.label || matrix.name }}
       CTEST_ARGS: ${{ matrix.ctest_args }}
       # Compare with the base branch, except on the base branch itself
       # (the PR's target branch, or base-branch on a push)
@@ -167,19 +168,20 @@ jobs:
           if [ "${MPI}" = true ]; then
             args+=(-DPELE_ENABLE_MPI=ON -DMPIEXEC_PREFLAGS=--oversubscribe)
           fi
+          # The callers' arguments split as a shell would
+          eval "extra=(${ARGS} ${MATRIX_ARGS})"
+          # For the reference build: all but saving the golds
+          echo "PELE_CONFIGURE_ARGS<<ARGS_EOF" >> "${GITHUB_ENV}"
+          printf '%q ' "${args[@]}" "${extra[@]}" >> "${GITHUB_ENV}"
+          printf '\nARGS_EOF\n' >> "${GITHUB_ENV}"
           # This run's plot files, for the base branch's build to compare
           if [ "${DO_REFERENCE}" = true ]; then
             args+=(-DPELE_SAVE_GOLDS=ON -DPELE_SAVED_GOLDS_DIRECTORY="${BUILD_DIR}")
           fi
-          # The callers' arguments split as a shell would
-          eval "extra=(${ARGS} ${MATRIX_ARGS})"
           # CMake's File API query, for ctest_targets.py
           mkdir -p "${BUILD_DIR}/.cmake/api/v1/query"
           touch "${BUILD_DIR}/.cmake/api/v1/query/codemodel-v2"
           cmake -B "${BUILD_DIR}" "${args[@]}" "${extra[@]}"
-          echo "PELE_CONFIGURE_ARGS<<ARGS_EOF" >> "${GITHUB_ENV}"
-          printf '%q ' "${args[@]}" "${extra[@]}" >> "${GITHUB_ENV}"
-          printf '\nARGS_EOF\n' >> "${GITHUB_ENV}"
       - name: Build
         id: build
         env:
@@ -208,8 +210,6 @@ jobs:
       # test
       - name: Test Summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          LABEL: ${{ matrix.label || matrix.name }}
         run: |
           python3 "${PELE_CI}/testing/ci_summary.py" tests ctest-results.xml \
             --title "Tests (${LABEL})"
@@ -220,7 +220,6 @@ jobs:
         continue-on-error: true
         env:
           FILTER: ${{ matrix.coverage_filter }}
-          LABEL: ${{ matrix.label || matrix.name }}
         run: |
           if [ -z "${FILTER}" ]; then
             FILTER='Source/'
@@ -241,7 +240,7 @@ jobs:
           # A table for each filter's sources (the code's, PelePhysics')
           for f in ${FILTER}; do
             python3 "${PELE_CI}/testing/ci_summary.py" coverage coverage.json \
-              --root "${f%/}" --title "Coverage of ${f%/} (${LABEL})"
+              --root "${f}" --title "Coverage of ${f%/} (${LABEL})"
           done
       - name: Upload the Coverage Report
         if: ${{ !cancelled() && matrix.preset == 'coverage' && steps.build.outcome == 'success' }}
@@ -268,13 +267,9 @@ jobs:
           ref=${GITHUB_WORKSPACE}/build-reference
           mkdir -p "${ref}/.cmake/api/v1/query"
           touch "${ref}/.cmake/api/v1/query/codemodel-v2"
-          # This run's arguments, without saving golds, and comparing instead
+          # This run's arguments, comparing instead of saving golds
           eval "args=(${PELE_CONFIGURE_ARGS})"
-          kept=()
-          for a in "${args[@]}"; do
-            case "${a}" in -DPELE_SAVE_GOLDS=*|-DPELE_SAVED_GOLDS_DIRECTORY=*) ;; *) kept+=("${a}") ;; esac
-          done
-          cmake -B "${ref}" "${kept[@]}" -DPELE_ENABLE_FCOMPARE=ON \
+          cmake -B "${ref}" "${args[@]}" -DPELE_ENABLE_FCOMPARE=ON \
             -DPELE_ENABLE_FCOMPARE_FOR_TESTS=ON -DPELE_REFERENCE_GOLDS_DIRECTORY="${BUILD_DIR}" \
             -DPELE_SKIP_NON_FCOMPARE_TESTS=ON
           read -ra ctest_args <<< "${CTEST_ARGS}"
@@ -290,8 +285,6 @@ jobs:
             --parallel "${NPROCS}" --output-junit "${GITHUB_WORKSPACE}/reference-results.xml"
       - name: Reference Summary
         if: ${{ !cancelled() && env.DO_REFERENCE == 'true' && steps.build.outcome == 'success' }}
-        env:
-          LABEL: ${{ matrix.label || matrix.name }}
         run: |
           python3 "${PELE_CI}/testing/ci_summary.py" tests reference-results.xml \
             --title "Comparison with ${BASE_BRANCH} (${LABEL})"

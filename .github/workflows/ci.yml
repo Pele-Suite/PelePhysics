@@ -182,8 +182,8 @@ jobs:
         [{"backend": "cuda", "label": "CUDA", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
          {"backend": "hip", "label": "HIP", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
          {"backend": "sycl", "label": "SYCL", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"}]
-      lint: >-
-        [{"name": "2d", "label": "2D", "cmake_args": ""},
+      lint: &configs_2d_3d_eb >-
+        [{"name": "2d", "label": "2D"},
          {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
 
   # CodeQL over the covering set, 2D and 3D EB: the one analysis of
@@ -201,9 +201,7 @@ jobs:
     with:
       pelephysics-path: .
       build-target: pele-covering-set
-      configs: >-
-        [{"name": "2d", "label": "2D", "cmake_args": ""},
-         {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
+      configs: *configs_2d_3d_eb
 
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry
