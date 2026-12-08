@@ -130,6 +130,48 @@ ReactorArkode::init(int reactor_type, int /*ncells*/)
   return (0);
 }
 
+void*
+ReactorArkode::integrate(
+  N_Vector y,
+  ARKODEUserData* user_data,
+  sunrealtype time,
+  sunrealtype time_out,
+  sunrealtype& time_reached)
+{
+  void* arkode_mem = nullptr;
+  if (use_erkstep == 0) {
+    arkode_mem = ARKStepCreate(
+      cF_RHS, nullptr, time, y, *amrex::sundials::The_Sundials_Context());
+    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
+    utils::set_sundials_solver_tols<Ordering>(
+      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
+      relTol, absTol, m_typ_vals, "arkstep", verbose);
+    ARKStepSetTableNum(
+      arkode_mem, ARKODE_DIRK_NONE, static_cast<ARKODE_ERKTableID>(rk_method));
+    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
+    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
+    BL_PROFILE_VAR(
+      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
+    ARKodeEvolve(arkode_mem, time_out, y, &time_reached, ARK_NORMAL);
+    BL_PROFILE_VAR_STOP(AroundARKEvolve);
+  } else {
+    arkode_mem =
+      ERKStepCreate(cF_RHS, time, y, *amrex::sundials::The_Sundials_Context());
+    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
+    utils::set_sundials_solver_tols<Ordering>(
+      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
+      relTol, absTol, m_typ_vals, "erkstep", verbose);
+    ERKStepSetTableNum(arkode_mem, static_cast<ARKODE_ERKTableID>(rk_method));
+    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
+    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
+    BL_PROFILE_VAR(
+      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
+    ARKodeEvolve(arkode_mem, time_out, y, &time_reached, ARK_NORMAL);
+    BL_PROFILE_VAR_STOP(AroundERKEvolve);
+  }
+  return arkode_mem;
+}
+
 int
 ReactorArkode::react(
   const amrex::Box& box,
@@ -194,37 +236,7 @@ ReactorArkode::react(
   sunrealtype time_init = time;
   sunrealtype time_out = time + dt_react;
 
-  void* arkode_mem = nullptr;
-  if (use_erkstep == 0) {
-    arkode_mem = ARKStepCreate(
-      cF_RHS, nullptr, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "arkstep", verbose);
-    ARKStepSetTableNum(
-      arkode_mem, ARKODE_DIRK_NONE, static_cast<ARKODE_ERKTableID>(rk_method));
-    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
-    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundARKEvolve);
-  } else {
-    arkode_mem =
-      ERKStepCreate(cF_RHS, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "erkstep", verbose);
-    ERKStepSetTableNum(arkode_mem, static_cast<ARKODE_ERKTableID>(rk_method));
-    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
-    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundERKEvolve);
-  }
+  void* arkode_mem = integrate(y, user_data, time, time_out, time_init);
 
 #ifdef MOD_REACTOR
   dt_react = time_init - time;
@@ -326,37 +338,7 @@ ReactorArkode::react(
   sunrealtype time_init = time;
   sunrealtype time_out = time + dt_react;
 
-  void* arkode_mem = nullptr;
-  if (use_erkstep == 0) {
-    arkode_mem = ARKStepCreate(
-      cF_RHS, nullptr, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "arkstep", verbose);
-    ARKStepSetTableNum(
-      arkode_mem, ARKODE_DIRK_NONE, static_cast<ARKODE_ERKTableID>(rk_method));
-    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
-    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundARKEvolve);
-  } else {
-    arkode_mem =
-      ERKStepCreate(cF_RHS, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "erkstep", verbose);
-    ERKStepSetTableNum(arkode_mem, static_cast<ARKODE_ERKTableID>(rk_method));
-    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
-    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundERKEvolve);
-  }
+  void* arkode_mem = integrate(y, user_data, time, time_out, time_init);
 #ifdef MOD_REACTOR
   dt_react = time_init - time;
   time = time_init;

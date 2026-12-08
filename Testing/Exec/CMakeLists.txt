@@ -196,13 +196,13 @@ if(PELE_DIM EQUAL 2)
   pele_cover(ReactEval-drm19)
   # The reactors' run-time options, with drm19. Smoke tests: ReactEval checks
   # no result, so a run fails only on an abort, an FPE trap, or (in the
-  # checked build) a sanitizer's or AMReX's report.
+  # checked build) a sanitizer's or AMReX's report. 10 steps each: an option
+  # takes effect on the first.
   set(re ReactEval.drm19)
-  set(cvode chem_integrator=ReactorCvode ode.dt=1.e-05 ode.ndt=100)
+  set(cvode chem_integrator=ReactorCvode ode.dt=1.e-05 ode.ndt=10)
   # CVODE's CPU-only linear solvers and preconditioner (YCOrder; the GPU
   # builds have GMRES): not KLU's (not built here), nor custom_direct and
-  # custom_simplified_AJacobian (no mechanism has their sgjsolve). Batched:
-  # 48-cell batches of 128-cell boxes, so each box's last batch is padded.
+  # custom_simplified_AJacobian (no mechanism has their sgjsolve)
   if(AMReX_GPU_BACKEND STREQUAL "NONE")
     foreach(solve fixed_point dense_direct denseAJ_direct)
       pele_test_run(${re}.Cvode.${solve} ReactEval-drm19 inputs.3d_Array4 ${cvode}
@@ -211,19 +211,18 @@ if(PELE_DIM EQUAL 2)
     pele_test_run(${re}.Cvode.precGMRES ReactEval-drm19 inputs.3d_Array4 ${cvode}
                   cvode.solve_type=precGMRES
                   cvode.precond_type=dense_simplified_AJacobian)
-    pele_test_run(${re}.Cvode.Batched ReactEval-drm19 inputs.3d_1dArray ${cvode}
-                  ode.ode_ncells=48 cvode.solve_type=denseAJ_direct)
   endif()
-  # Enthalpy (reactor_type 2) and typical values
+  # Enthalpy (reactor_type 2); typical values, with 48-cell batches of the
+  # 128-cell boxes (on CPUs; a GPU takes a box at once), so each box's last
+  # batch is padded
   pele_test_run(${re}.Cvode.Enthalpy ReactEval-drm19 inputs.3d_Array4 ${cvode}
                 ode.reactor_type=2)
   pele_test_run(${re}.Cvode.TypVals ReactEval-drm19 inputs.3d_1dArray ${cvode}
-                ode.use_typ_vals=1 "ode.typ_vals=1.e-7 3.e-9 1.e-8 3.e-5 7.e-8 1.e-6 1.e-7 5.e-9 1.e-9 9.e-7 6.e-6 1.e-6 1.7e-8 1.9e-8 7.4e-7 6.7e-9 3.5e-7 1.6e-8 1.3e-8 1.e-4 1.8e-33 2300")
-  # BDF (10 steps: it is the slowest): each scheme (3, with the SGS
-  # preconditioner, is the default), the Gauss-Jacobi preconditioner, and
-  # enthalpy. Not without a preconditioner: its GMRES takes minutes here,
-  # and with the default 10 restarts drives T out of range (an FPE trap in
-  # the rates)
+                ode.ode_ncells=48 ode.use_typ_vals=1 "ode.typ_vals=1.e-7 3.e-9 1.e-8 3.e-5 7.e-8 1.e-6 1.e-7 5.e-9 1.e-9 9.e-7 6.e-6 1.e-6 1.7e-8 1.9e-8 7.4e-7 6.7e-9 3.5e-7 1.6e-8 1.3e-8 1.e-4 1.8e-33 2300")
+  # BDF: each scheme (3, with the SGS preconditioner, is the default), the
+  # Gauss-Jacobi preconditioner, and enthalpy. Not without a preconditioner:
+  # its GMRES takes minutes here, and with the default 10 restarts drives T
+  # out of range (an FPE trap in the rates)
   set(bdf chem_integrator=ReactorBDF ode.dt=1.e-05 ode.ndt=10)
   foreach(scheme 0 1 2 3)
     pele_test_run(${re}.BDF.scheme${scheme} ReactEval-drm19 inputs.3d_Array4 ${bdf}
@@ -235,15 +234,15 @@ if(PELE_DIM EQUAL 2)
                 ode.reactor_type=2)
   # ARKODE's ARKStep (ERKStep is its default), and ERKStep with a method of
   # each order but the default's (40), on both layouts for one
-  set(arkode chem_integrator=ReactorArkode ode.dt=1.e-05 ode.ndt=100)
+  set(arkode chem_integrator=ReactorArkode ode.dt=1.e-05 ode.ndt=10)
   pele_test_run(${re}.Arkode.ARKStep ReactEval-drm19 inputs.3d_Array4 ${arkode}
                 ode.use_erkstep=0)
   foreach(method 20 30 31 41)
     pele_test_run(${re}.Arkode.method${method} ReactEval-drm19 inputs.3d_Array4
                   ${arkode} ode.rk_method=${method})
   endforeach()
-  pele_test_run(${re}.Arkode.method20.1dArray ReactEval-drm19 inputs.3d_1dArray
-                ${arkode} ode.rk_method=20)
+  pele_test_run(${re}.Arkode.method41.1dArray ReactEval-drm19 inputs.3d_1dArray
+                ${arkode} ode.rk_method=41)
   # The null reactor
   pele_test_run(${re}.Null ReactEval-drm19 inputs.3d_Array4
                 chem_integrator=ReactorNull ode.dt=1.e-05 ode.ndt=10)
