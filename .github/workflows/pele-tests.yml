@@ -1,0 +1,290 @@
+name: Pele-Tests
+
+# The host builds and their tests, shared by PelePhysics, PeleC and
+# PeleLMeX: each code lists its configurations, and every one is built and
+# tested the same way (ccache, strict warnings counted, ctest with results by
+# area in the job summary, optional coverage, sanitizers and a comparison
+# with the base branch's build). A call:
+#
+#   Tests:
+#     needs: Detect-Changes
+#     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+#     uses: Pele-Suite/PelePhysics/.github/workflows/pele-tests.yml@<sha>
+#     with:
+#       cmake-args: -DPELE_ENABLE_MPI=ON -DPELE_EXCLUDE_BUILD_IN_CI=ON
+#       configs: >-
+#         [{"name": "2d", "label": "gcc, 2D", "mpi": true,
+#           "cmake_args": "-DPELE_DIM=2", "ctest_args": "-LE no-ci"},
+#          {"name": "3d-checked", "label": "gcc, 3D: sanitizers", "preset": "checked",
+#           "cmake_args": "-DPELE_DIM=3", "ctest_args": "-L unit"}]
+#
+# <sha> is the commit of the code's PelePhysics submodule, as for Pele-CI.
+#
+# A configuration (configs, as JSON): name (unique: its cache, its coverage
+# artifact) and label (its job's name), and optionally
+#   os            the runner, ubuntu-24.04 (default) or macos-latest
+#   build_type    Release (default) or Debug
+#   preset        checked or coverage: Support/testing/<preset>.cmake
+#   cmake_args    its CMake arguments, after the call's cmake-args; split as
+#                 a shell would, so ${HOME} etc. expand
+#   ctest_args    which tests run (e.g. "-LE no-ci", "-L unit", "-R eb-c12")
+#   build_tests   true: build only the executables those tests run
+#   mpi           true: install MPI, and configure with PELE_ENABLE_MPI
+#   install, install_path, install_key
+#                 the code's own libraries (e.g. PeleLMeX's hypre): a command
+#                 in its checkout that builds them into install_path, run
+#                 when the cache (install_key) misses; cmake_args can then
+#                 name the path
+#   reference     true: compare the plot files with the base branch's build
+#                 (gold files), except on the base branch itself
+#   setup         a command run in the checkout before the configure
+#   coverage_filter  for the coverage preset: the sources reported, as
+#                 gcovr --filter regexes separated by spaces (default
+#                 Source/, and PelePhysics' Source in a code)
+on:
+  workflow_call:
+    inputs:
+      pelephysics-path:
+        description: "PelePhysics in the caller's checkout, with its submodules: '.' for PelePhysics itself"
+        type: string
+        default: Submodules/PelePhysics
+      configs:
+        description: The configurations, as JSON (see the header)
+        type: string
+        required: true
+      cmake-args:
+        description: "CMake arguments of every configuration, split as a shell would: quote a list value ('-DX=a;b')"
+        type: string
+        default: ''
+      build-target:
+        description: "What a configuration builds when not build_tests: a CMake target, or '' for all"
+        type: string
+        default: ''
+      python-packages:
+        description: Python packages the tests need, separated by spaces (numpy is always installed)
+        type: string
+        default: ''
+      base-branch:
+        description: The branch a reference configuration compares with
+        type: string
+        default: development
+      warning-flags:
+        description: Warnings every build compiles with (CXXFLAGS at the configure), counted in its Warnings Report
+        type: string
+        default: -Wshadow -Woverloaded-virtual -Wunreachable-code
+
+# Run steps with bash -eo pipefail, so a failing command stops the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  PP: ${{ inputs.pelephysics-path }}
+
+jobs:
+  Tests:
+    name: "Tests (${{ matrix.label || matrix.name }})"
+    runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
+    strategy:
+      # One configuration failing should not cancel the others before they
+      # report and save their caches.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.configs) }}
+    env:
+      # No -Werror: the report lists every warning outside the submodules at
+      # once instead of stopping at the first. CMake reads CXXFLAGS at the
+      # first configure (the presets keep it).
+      CXXFLAGS: ${{ inputs.warning-flags }}
+      BUILD_LOG: ${{ github.workspace }}/build-output.txt
+      BUILD_DIR: ${{ github.workspace }}/build
+      CTEST_ARGS: ${{ matrix.ctest_args }}
+      # Compare with the base branch, except on the base branch itself
+      DO_REFERENCE: ${{ matrix.reference && github.ref != format('refs/heads/{0}', inputs.base-branch) }}
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      # A fixed path to the shared actions, wherever PelePhysics is: `uses:`
+      # takes no expressions.
+      - name: Link PelePhysics
+        run: |
+          ln -sfn "${PP}" .pele-ci
+          # This run's scripts, for the steps after a reference checkout
+          # (which brings the base branch's PelePhysics)
+          mkdir -p "${RUNNER_TEMP}/pele-ci"
+          cp -R "${PP}/.github/scripts" "${PP}/.github/problem-matchers" "${PP}/Support/testing" \
+            "${RUNNER_TEMP}/pele-ci/"
+          echo "PELE_CI=${RUNNER_TEMP}/pele-ci" >> "${GITHUB_ENV}"
+          echo "NPROCS=$(getconf _NPROCESSORS_ONLN)" >> "${GITHUB_ENV}"
+      # Before setup-python: the script deletes the hosted tool cache.
+      - name: Free Disk Space
+        if: runner.os == 'Linux'
+        run: "${PP}/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Set Up Ccache
+        uses: ./.pele-ci/.github/actions/setup-ccache
+        with:
+          key: ccache-${{ github.workflow }}-Tests-${{ matrix.name }}
+      - name: Dependencies
+        uses: ./.pele-ci/.github/actions/setup-deps
+        with:
+          mpi: ${{ matrix.mpi || false }}
+          install: ${{ matrix.install || '' }}
+          install-path: ${{ matrix.install_path || '' }}
+          install-key: ${{ matrix.install_key || '' }}
+          python-packages: >-
+            numpy ${{ inputs.python-packages }}
+            ${{ matrix.preset == 'coverage' && 'gcovr==8.9' || '' }}
+      - name: Setup
+        if: matrix.setup
+        env:
+          SETUP: ${{ matrix.setup }}
+        run: eval "${SETUP}"
+      - name: Configure
+        env:
+          ARGS: ${{ inputs.cmake-args }}
+          MATRIX_ARGS: ${{ matrix.cmake_args }}
+          PRESET: ${{ matrix.preset }}
+          BUILD_TYPE: ${{ matrix.build_type || 'Release' }}
+          MPI: ${{ matrix.mpi || false }}
+        run: |
+          args=(-DCMAKE_BUILD_TYPE="${BUILD_TYPE}")
+          if [ -n "${PRESET}" ]; then
+            args=(-C "${PP}/Support/testing/${PRESET}.cmake" "${args[@]}")
+          fi
+          if [ "${MPI}" = true ]; then
+            args+=(-DPELE_ENABLE_MPI=ON -DMPIEXEC_PREFLAGS=--oversubscribe)
+          fi
+          # This run's plot files, for the base branch's build to compare
+          if [ "${DO_REFERENCE}" = true ]; then
+            args+=(-DPELE_SAVE_GOLDS=ON -DPELE_SAVED_GOLDS_DIRECTORY="${BUILD_DIR}")
+          fi
+          # The callers' arguments split as a shell would
+          eval "extra=(${ARGS} ${MATRIX_ARGS})"
+          # CMake's File API query, for ctest_targets.py
+          mkdir -p "${BUILD_DIR}/.cmake/api/v1/query"
+          touch "${BUILD_DIR}/.cmake/api/v1/query/codemodel-v2"
+          cmake -B "${BUILD_DIR}" "${args[@]}" "${extra[@]}"
+          echo "PELE_CONFIGURE_ARGS<<ARGS_EOF" >> "${GITHUB_ENV}"
+          printf '%q ' "${args[@]}" "${extra[@]}" >> "${GITHUB_ENV}"
+          printf '\nARGS_EOF\n' >> "${GITHUB_ENV}"
+      - name: Build
+        id: build
+        env:
+          BUILD_TESTS: ${{ matrix.build_tests || false }}
+          BUILD_TARGET: ${{ inputs.build-target }}
+        run: |
+          targets=${BUILD_TARGET}
+          if [ "${BUILD_TESTS}" = true ]; then
+            read -ra ctest_args <<< "${CTEST_ARGS}"
+            targets=$(python3 "${PELE_CI}/scripts/ctest_targets.py" "${BUILD_DIR}" "${ctest_args[@]}") \
+              || { echo "::warning::could not list the test targets, building all"; targets=""; }
+          fi
+          echo "Building: ${targets:-all targets}"
+          # -Otarget (GNU make 4): each compile's output in one piece, for
+          # the Warnings Report; macOS's make 3.81 has no -O
+          sync=()
+          if [ "${RUNNER_OS}" = Linux ]; then sync=(-- -Otarget); fi
+          cmake --build "${BUILD_DIR}" --parallel "${NPROCS}" ${targets:+--target ${targets}} \
+            "${sync[@]}" 2>&1 | tee "${BUILD_LOG}"
+      - name: Test
+        run: |
+          read -ra ctest_args <<< "${CTEST_ARGS}"
+          ctest --test-dir "${BUILD_DIR}" "${ctest_args[@]}" --output-on-failure \
+            --parallel "${NPROCS}" --output-junit "${GITHUB_WORKSPACE}/ctest-results.xml"
+      # The results by area in the job summary, and an annotation per failed
+      # test
+      - name: Test Summary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 "${PELE_CI}/testing/ci_summary.py" tests ctest-results.xml \
+            --title 'Tests (${{ matrix.label || matrix.name }})'
+      # The report by file is the artifact coverage-<name>
+      - name: Coverage
+        if: ${{ !cancelled() && matrix.preset == 'coverage' && steps.build.outcome == 'success' }}
+        # report-only: a gcovr problem does not fail CI
+        continue-on-error: true
+        env:
+          FILTER: ${{ matrix.coverage_filter }}
+        run: |
+          if [ -z "${FILTER}" ]; then
+            FILTER='Source/'
+            if [ "${PP}" != . ]; then FILTER="Source/ ${PP}/Source/"; fi
+          fi
+          filters=()
+          for f in ${FILTER}; do filters+=(--filter "${f}"); done
+          # Not CMake's compiler checks, also built with --coverage; a header's
+          # function is on other lines in other configurations' builds
+          mkdir -p coverage
+          gcovr -r . --object-directory "${BUILD_DIR}" "${filters[@]}" -j "${NPROCS}" \
+            --gcov-exclude-directories '.*/CMakeFiles/[0-9.]+/.*' \
+            --merge-mode-functions=separate \
+            --json-summary coverage.json --html-details coverage/index.html --txt-summary
+          python3 "${PELE_CI}/testing/ci_summary.py" coverage coverage.json \
+            --title 'Coverage (${{ matrix.label || matrix.name }})'
+      - name: Upload the Coverage Report
+        if: ${{ !cancelled() && matrix.preset == 'coverage' && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.name }}
+          path: coverage
+
+      # The base branch's build runs the same tests and compares its plot
+      # files with this run's (fcompare). It is checked out over this work
+      # tree, so its build sits where the base branch's own does and hits its
+      # ccache entries (CCACHE_BASEDIR).
+      - name: Reference Build
+        if: env.DO_REFERENCE == 'true' && steps.build.outcome == 'success'
+        env:
+          BASE: ${{ inputs.base-branch }}
+          BUILD_TESTS: ${{ matrix.build_tests || false }}
+        run: |
+          git fetch --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "${BASE}"
+          git checkout -q FETCH_HEAD
+          git submodule update -q --recursive --depth=1
+          ref=${GITHUB_WORKSPACE}/build-reference
+          mkdir -p "${ref}/.cmake/api/v1/query"
+          touch "${ref}/.cmake/api/v1/query/codemodel-v2"
+          # This run's arguments, without saving golds, and comparing instead
+          eval "args=(${PELE_CONFIGURE_ARGS})"
+          kept=()
+          for a in "${args[@]}"; do
+            case "${a}" in -DPELE_SAVE_GOLDS=*|-DPELE_SAVED_GOLDS_DIRECTORY=*) ;; *) kept+=("${a}") ;; esac
+          done
+          cmake -B "${ref}" "${kept[@]}" -DPELE_ENABLE_FCOMPARE=ON \
+            -DPELE_ENABLE_FCOMPARE_FOR_TESTS=ON -DPELE_REFERENCE_GOLDS_DIRECTORY="${BUILD_DIR}" \
+            -DPELE_SKIP_NON_FCOMPARE_TESTS=ON
+          read -ra ctest_args <<< "${CTEST_ARGS}"
+          targets=$(python3 "${PELE_CI}/scripts/ctest_targets.py" "${ref}" "${ctest_args[@]}") \
+            || { echo "::warning::could not list the test targets, building all"; targets=""; }
+          cmake --build "${ref}" --parallel "${NPROCS}" ${targets:+--target ${targets}}
+          echo "REFERENCE_DIR=${ref}" >> "${GITHUB_ENV}"
+      - name: Reference Comparison
+        if: env.DO_REFERENCE == 'true' && steps.build.outcome == 'success'
+        run: |
+          read -ra ctest_args <<< "${CTEST_ARGS}"
+          ctest --test-dir "${REFERENCE_DIR}" "${ctest_args[@]}" --output-on-failure \
+            --parallel "${NPROCS}" --output-junit "${GITHUB_WORKSPACE}/reference-results.xml"
+      - name: Reference Summary
+        if: ${{ !cancelled() && env.DO_REFERENCE == 'true' && steps.build.outcome == 'success' }}
+        run: |
+          python3 "${PELE_CI}/testing/ci_summary.py" tests reference-results.xml \
+            --title 'Comparison with ${{ inputs.base-branch }} (${{ matrix.label || matrix.name }})'
+
+      - name: Ccache Report
+        if: always()
+        run: |
+          ccache -s
+          du -hs "${HOME}/.cache/ccache"
+      - name: Save Ccache
+        uses: ./.pele-ci/.github/actions/save-ccache
+      # After Save Ccache, so that a warning does not stop the base branch
+      # saving its cache, and also after a failed build.
+      - name: Warnings Report
+        if: ${{ !cancelled() }}
+        run: '"${PELE_CI}/scripts/count_warnings.sh" "${BUILD_LOG}"'

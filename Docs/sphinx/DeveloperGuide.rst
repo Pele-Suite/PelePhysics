@@ -97,6 +97,10 @@ directories, configurations and build target:
 
 * ``pele-checks.yml``: clang-format and codespell, which a code's builds
   can wait for (PelePhysics' run alongside);
+* ``pele-tests.yml``: the host builds and their tests, one job per
+  configuration (compiler, dimension, the ``checked`` or ``coverage`` preset,
+  MPI, the ctest labels that run, a comparison with the base branch's plot
+  files), with the results and coverage by area in the job summaries;
 * ``pele-ci.yml``: the GPU builds (CUDA, HIP and SYCL, compile-only) and
   clang-tidy;
 * ``pele-codeql.yml``: CodeQL, apart so that a code can leave it out of the
@@ -106,6 +110,12 @@ A code pins them to its PelePhysics submodule's commit
 (``uses: Pele-Suite/PelePhysics/.github/workflows/pele-ci.yml@<sha>``), whose
 scripts and actions they use; ``pele-ci.yml`` warns when the two differ. Each
 file's header shows a call.
+
+Only what all three share lives here. A code keeps what is its own: its
+configurations and cases, and its third-party libraries (PeleLMeX's hypre,
+PeleC's MASA), which ``pele-tests.yml`` builds with the code's own script
+and caches (a configuration's ``install``, ``install_path`` and
+``install_key``).
 
 
 Python
