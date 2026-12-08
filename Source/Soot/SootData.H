@@ -340,6 +340,16 @@ struct SootData
     convertFromMol(mom);
   }
 
+  // Harmonic mean fm*cn/(fm+cn) for the transitional regime, 0 when both
+  // rates are 0. The divisor is made nonzero, with no branch or select to
+  // split: compilers may evaluate a guarded 0/0 anyway, which traps (FPE).
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static amrex::Real
+  transitionalRate(const amrex::Real fm, const amrex::Real cn)
+  {
+    const amrex::Real sum = fm + cn;
+    return fm * cn / (sum + static_cast<amrex::Real>(sum == 0.));
+  }
+
   // Compute the coagulation source term
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE void coagulationMomSrc(
     const amrex::Real& colConst,
@@ -350,7 +360,6 @@ struct SootData
     const amrex::Real momFV[],
     amrex::Real mom_src[]) const
   {
-    const amrex::Real tol = 0.;
     // Index of the weight of the delta function
     const int dwIndx = NUM_SOOT_MOMENTS;
     // Free molecular collision coefficient with van der Waals enhancements
@@ -376,10 +385,7 @@ struct SootData
       // Continuum regime
       amrex::Real ss_cn = 4. * C_cn * (1. + 1.257 * lambda * getNuclExp3(-1)) *
                           sscnCF[i] * weightDelta2;
-      amrex::Real prodss = ss_fm * ss_cn;
-      // Harmonic mean for transitional regime
-      amrex::Real ss =
-        (amrex::Math::abs(prodss) == tol) ? 0. : prodss / (ss_fm + ss_cn);
+      amrex::Real ss = transitionalRate(ss_fm, ss_cn);
 
       // Collision between a particle in each mode
       // Collision model: "Splashing"
@@ -390,10 +396,7 @@ struct SootData
       amrex::Real sl_fm = C_fm * FMCoagSL(i, momFV);
       // Continuum regime
       amrex::Real sl_cn = C_cn * CNCoagSL(i, lambda, momFV);
-      amrex::Real prodsl = sl_fm * sl_cn;
-      // Harmonic mean for transitional regime
-      amrex::Real sl =
-        (amrex::Math::abs(prodsl) == tol) ? 0. : prodsl / (sl_fm + sl_cn);
+      amrex::Real sl = transitionalRate(sl_fm, sl_cn);
 
       // Collision between two second mode particles
       // Collision model: Pure aggregation
@@ -402,10 +405,7 @@ struct SootData
       amrex::Real ll_fm = C_fm * FMCoagLL(i, momFV);
       // Continuum regime
       amrex::Real ll_cn = C_cn * CNCoagLL(i, lambda, momFV);
-      amrex::Real prodll = ll_fm * ll_cn;
-      // Harmonic mean for transitional regime
-      amrex::Real ll =
-        (amrex::Math::abs(prodll) == tol) ? 0. : prodll / (ll_fm + ll_cn);
+      amrex::Real ll = transitionalRate(ll_fm, ll_cn);
       mom_src[i] += (ss + sl + ll);
     }
     // Free molecular regime
@@ -413,18 +413,12 @@ struct SootData
     // Continuum regime
     amrex::Real ss_cn =
       -4. * C_cn * (1. + 1.257 * lambda * getNuclExp3(-1)) * weightDelta2;
-    // Harmonic mean for transitional regime
-    amrex::Real prodss = ss_fm * ss_cn;
-    amrex::Real ss =
-      (amrex::Math::abs(prodss) == tol) ? 0. : prodss / (ss_fm + ss_cn);
+    amrex::Real ss = transitionalRate(ss_fm, ss_cn);
     // Free molecular regime
     amrex::Real sl_fm = C_fm * FMCoagSL(dwIndx, momFV);
     // Continuum regime
     amrex::Real sl_cn = C_cn * CNCoagSL(dwIndx, lambda, momFV);
-    // Harmonic mean for transitional regime
-    amrex::Real prodsl = sl_fm * sl_cn;
-    amrex::Real sl =
-      (amrex::Math::abs(prodsl) == tol) ? 0. : prodsl / (sl_fm + sl_cn);
+    amrex::Real sl = transitionalRate(sl_fm, sl_cn);
     mom_src[dwIndx] += (ss + sl);
   }
 
