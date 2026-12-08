@@ -33,8 +33,8 @@ testSource(const SootModel& soot, Checker& check)
   amrex::Real err_add = 0.;
   amrex::Real ref_add = 0.;
   amrex::LoopOnCpu(bx, nS, [&](int i, int j, int k, int c) {
-    err_add =
-      amrex::max(err_add, std::abs(s(i, j, k, c) - 2. * s1(i, j, k, c)));
+    err_add = amrex::max(
+      err_add, std::abs(s(i, j, k, c) - amrex::Real(2.) * s1(i, j, k, c)));
     ref_add = amrex::max(ref_add, std::abs(s1(i, j, k, c)));
   });
   check(err_add <= tol * ref_add, "the source adds into its destination");

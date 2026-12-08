@@ -241,6 +241,9 @@ $(ONE_SUNDIALS_LIB_FILE): $(ONE_SS_LIB_FILE) $(ONE_MAGMA_LIB_FILE) \
         cmake --install $(SUNDIALS_BUILD_DIR) && \
         touch $@
 
+# The MAGMA and SuiteSparse rules only when used: their variables are empty
+# otherwise, and the download rules would all be rules for '/'.
+ifeq ($(PELE_USE_MAGMA),TRUE)
 $(ONE_MAGMA_LIB_FILE): $(ONE_MAGMA_SRC_FILE)
 	@echo "Building MAGMA"
 	#@cd $(MAGMA_SOURCE_DIR); sed -i '389s/#//' CMakeLists.txt
@@ -270,7 +273,9 @@ $(ONE_MAGMA_SRC_FILE): $(MAGMA_DIST_DIR)/$(MAGMA_DIST_FILE) $(MAGMA_PATCH_FILE)
 $(MAGMA_DIST_DIR)/$(MAGMA_DIST_FILE):
 	@mkdir -p $(MAGMA_DIST_DIR)
 	@cd $(MAGMA_DIST_DIR); wget https://icl.utk.edu/projectsfiles/magma/downloads/$(MAGMA_DIST_FILE)
+endif
 
+ifeq ($(PELE_USE_KLU),TRUE)
 $(ONE_SS_LIB_FILE): $(ONE_SS_SRC_FILE)
 	@cd $(SS_SOURCE_DIR)/SuiteSparse_config; $(MAKE) install BLAS=-lblas INSTALL=$(INSTALL_PREFIX)
 	@cd $(SS_SOURCE_DIR)/AMD; $(MAKE) install BLAS=-lblas INSTALL=$(INSTALL_PREFIX)
@@ -291,6 +296,7 @@ $(ONE_SS_SRC_FILE): $(SS_DIST_DIR)/$(SS_DIST_FILE)
 $(SS_DIST_DIR)/$(SS_DIST_FILE):
 	@mkdir -p $(SS_DIST_DIR)
 	@cd $(SS_DIST_DIR); wget https://github.com/DrTimothyAldenDavis/SuiteSparse/archive/$(SS_DIST_FILE)
+endif
 
 ifeq ($(PELE_USE_KLU),TRUE)
   clean_SS:

@@ -216,10 +216,10 @@ testUniformInit(Checker& check)
                 ij[dir] >= 0 && ij[dir] < np[dir];
     }
     ++lattice[{ij[0], ij[1]}];
-    vals_ok = vals_ok && dropVel(p) == vel && p.rdata(SC::pstateDia) == 3.e-3 &&
-              p.rdata(SC::pstateT) == 310. && p.rdata(SC::pstateY) == 1. &&
-              p.rdata(SC::pstateNumDens) == 7. &&
-              p.rdata(SC::pstateFilmHght) == 0.;
+    vals_ok =
+      vals_ok && dropVel(p) == vel && p.rdata(SC::pstateDia) == Real(3.e-3) &&
+      p.rdata(SC::pstateT) == 310. && p.rdata(SC::pstateY) == 1. &&
+      p.rdata(SC::pstateNumDens) == 7. && p.rdata(SC::pstateFilmHght) == 0.;
   }
   check(
     static_cast<int>(parts.size()) == expect &&
