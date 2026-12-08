@@ -29,9 +29,9 @@
 # dimension (AMReX built for one) and the GPU backend are AMReX's. A source a
 # Make.package lists that is the code's own (Spray's
 # SprayParticlesInitInsert.cpp) is left out.
-# A second call with the same <target> and the same options does nothing.
 
-# The sources Make.package files list that each code provides itself.
+# The sources Make.package files list that each code provides itself. TODO:
+# list them in the codes' Make.package files instead, and drop them here.
 set(PELE_PHYSICS_CODE_SOURCES SprayParticlesInitInsert.cpp)
 
 # The sources a Make.package lists (CEXE_sources), as paths in its directory,
@@ -67,13 +67,6 @@ function(pele_physics_lib target)
   endif()
   if(NOT P_EOS OR NOT P_CHEMISTRY OR NOT P_TRANSPORT)
     message(FATAL_ERROR "pele_physics_lib(${target}): EOS, CHEMISTRY and TRANSPORT are required")
-  endif()
-  if(TARGET ${target})
-    get_target_property(prev ${target} PELE_PHYSICS_LIB_OPTIONS)
-    if(NOT prev STREQUAL "${ARGN}")
-      message(FATAL_ERROR "pele_physics_lib(${target}): already made with other options (${prev})")
-    endif()
-    return()
   endif()
 
   get_filename_component(pp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.. ABSOLUTE)
@@ -156,7 +149,6 @@ function(pele_physics_lib target)
   endif()
 
   add_library(${target} OBJECT)
-  set_target_properties(${target} PROPERTIES PELE_PHYSICS_LIB_OPTIONS "${ARGN}")
   set(dirs ${src} ${src}/Eos ${pp}/Mechanisms)
   foreach(p IN LISTS packages)
     _pele_make_package(s ${src}/${p})

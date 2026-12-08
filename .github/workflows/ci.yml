@@ -538,7 +538,8 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          cmake --build build --parallel $(nproc) 2>&1 | tee "${BUILD_LOG}"
+          # -Otarget: each compile's output in one piece, for Warnings Report
+          cmake --build build --parallel $(nproc) -- -Otarget 2>&1 | tee "${BUILD_LOG}"
       - name: Test
         if: env.HOST_BUILD == 'true'
         run: ctest --test-dir build --output-on-failure --parallel $(nproc)
