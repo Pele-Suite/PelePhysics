@@ -164,7 +164,9 @@ jobs:
           BUILD_TYPE: ${{ matrix.build_type || 'Release' }}
           MPI: ${{ matrix.mpi || false }}
         run: |
-          args=(-DCMAKE_BUILD_TYPE="${BUILD_TYPE}")
+          # AMReX built for the tests' FPE traps, and new FABs filled with
+          # signalling NaN (pele_fpe_options)
+          args=(-DCMAKE_BUILD_TYPE="${BUILD_TYPE}" -DAMReX_TESTING=ON)
           if [ -n "${PRESET}" ]; then
             args=(-C "${PP}/Support/testing/${PRESET}.cmake" "${args[@]}")
           fi

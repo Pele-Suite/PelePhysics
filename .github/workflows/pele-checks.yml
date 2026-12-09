@@ -2,7 +2,7 @@ name: Pele-Checks
 
 # The quick checks PelePhysics, PeleC and PeleLMeX share: clang-format and
 # codespell. A code calls it with its own directories. Its builds may wait
-# for it (needs: Checks; PelePhysics' run alongside): then a spelling
+# for it (needs: Checks, as PelePhysics' do): then a spelling
 # mistake holds them too, unless codespell is off (e.g. on scheduled runs,
 # codespell: ${{ github.event_name != 'schedule' }}). Not skipped on
 # docs-only changes, which codespell checks; Formatting skips them:

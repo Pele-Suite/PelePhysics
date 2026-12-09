@@ -39,8 +39,9 @@ pele_add_test(NAME POneSingle COMMAND $<TARGET_FILE:POneSingle.exe>
 
 Both functions run every test the same way: under MPI on `PELE_NP` ranks (4,
 or 2 with a GPU; `RANKS` overrides) when `PELE_ENABLE_MPI` is on, with
-AMReX's FPE traps when `PELE_ENABLE_FPE_TRAP_FOR_TESTS` is on (not on
-macOS), and with the output kept in `<NAME>.log`.
+AMReX's FPE traps when `PELE_ENABLE_FPE_TRAP_FOR_TESTS` is on and AMReX is
+built for them (`-DAMReX_TESTING=ON`, or a GCC Debug build; not on macOS:
+see `pele_fpe_options`), and with the output kept in `<NAME>.log`.
 
 ## Where the numbers come from
 
