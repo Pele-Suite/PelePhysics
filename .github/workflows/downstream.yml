@@ -90,8 +90,12 @@ jobs:
           amrex-dir: ${{ matrix.code }}/Submodules/PelePhysics/Submodules/amrex
       - name: System Dependencies
         # OpenMPI (and the compilers, already on the runner), with AMReX's
-        # script, from the AMReX this PR's PelePhysics pins.
-        run: ${GITHUB_WORKSPACE}/${{ matrix.code }}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/dependencies.sh
+        # script, from the AMReX this PR's PelePhysics pins; retried, as in
+        # setup-deps.
+        run: |
+          source "${GITHUB_WORKSPACE}/pelephysics-pr/.github/scripts/retry.sh"
+          retry 3 "AMReX's MPI install" \
+            "${GITHUB_WORKSPACE}/${{ matrix.code }}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/dependencies.sh"
       - name: Build
         working-directory: ${{ matrix.code }}/Exec/RegTests/${{ matrix.case }}
         run: |
