@@ -124,7 +124,10 @@ jobs:
       # gcc and clang in 2D; the 3D and EB code (UtilityUnitTest, PMFReader,
       # the 3D and EB radiation tests, Spray built only); gcc's coverage of
       # Source; the 2D tests with the sanitizers and AMReX's checks; single
-      # precision, built but not run (the tests' checks are set for double);
+      # precision, built but not run (the tests' checks are set for double),
+      # with gcc in 2D and with clang in 3D EB (the 3D and EB code, and
+      # clang's -ffp-exception-behavior=maytrap from AMReX_TESTING, under
+      # which an inexact constant division in a brace initialiser narrows);
       # OpenMP in 2D with MPI (2 ranks of 2 threads: the OpenMP sections
       # compiled, and run threaded);
       # and AppleClang on macOS (arm64), built only: macOS runners are slow
@@ -147,7 +150,9 @@ jobs:
          {"name": "checked", "label": "gcc, 2D: sanitizers and AMReX checks", "preset": "checked",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
          {"name": "single", "label": "gcc, 2D, single: build only", "build_only": true,
-          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_PRECISION=SINGLE"}]
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_PRECISION=SINGLE"},
+         {"name": "llvm-3d-eb-single", "label": "clang, 3D EB, single: build only", "build_only": true,
+          "cmake_args": "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DPELE_DIM=3 -DPELE_ENABLE_EB=ON -DPELE_PRECISION=SINGLE"}]
 
   # The GNUmake build (Testing/Exec/Make.PelePhysics and the Make.package
   # files), which the CMake builds above do not read: built, not run (the

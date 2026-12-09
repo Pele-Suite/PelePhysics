@@ -175,7 +175,7 @@ main(int argc, char* argv[])
     amrex::Real const shift = std::sqrt(2.0) / 3.0;
 #endif
     amrex::EB2::BoxIF box(
-      {AMREX_D_DECL(-la, -la, -1.0)}, {AMREX_D_DECL(la, la, -1 + 4.0 * shift)},
+      {AMREX_D_DECL(-la, -la, -1.0)}, {AMREX_D_DECL(la, la, -1 + 4 * shift)},
       true);
     auto gshop = amrex::EB2::makeShop(
       amrex::EB2::translate(

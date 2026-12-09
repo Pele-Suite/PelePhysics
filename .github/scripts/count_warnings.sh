@@ -4,7 +4,7 @@
 # Print the unique compiler and clang-tidy diagnostics in a build log
 # (file:line:column: warning|error: ..., the lines the gcc problem matcher
 # annotates), leaving out those in third-party code (the submodules and
-# ThirdParty) and in the generated QSS mechanisms, then a "Warnings: N"
+# ThirdParty) and in the CEPTR-generated mechanisms, then a "Warnings: N"
 # line. Fails when N is not zero. Other lines that say warning (CMake's, the
 # linker's, a program's own output) do not have that form and are not
 # counted. Also counted, but not annotated (the matcher needs a line): the
@@ -30,10 +30,13 @@ if [ ! -r "${log}" ]; then
   echo "count_warnings.sh: cannot read log ${log}" >&2
   exit 2
 fi
-# Also left out for now: the CEPTR-generated QSS mechanisms (Mechanisms/*_qss),
-# whose generated code still has unused variables and parameters. Drop that
-# entry once CEPTR stops generating them.
-exclude='Submodules/amrex|Submodules/sundials|Submodules/AMReX-Hydro|ThirdParty|Mechanisms/[^/]*_qss/'
+# Also left out for now: the CEPTR-generated mechanisms (Mechanisms/), whose
+# code still has warnings: the QSS ones' unused variables and parameters, and
+# whole-number constants printed as integer literals (1350000000000), which
+# clang flags when they are converted to a single-precision amrex::Real
+# (-Wimplicit-const-int-float-conversion). Drop that entry once CEPTR is
+# reworked and the mechanisms regenerated.
+exclude='Submodules/amrex|Submodules/sundials|Submodules/AMReX-Hydro|ThirdParty|Mechanisms/'
 
 # CCACHE_BASEDIR makes the compiler print paths relative to the compile's
 # directory: ../<repo>/Source/X.H from an out-of-tree build, ../../../Source/X.H
