@@ -123,10 +123,12 @@ jobs:
       cmake-args: -DPELE_ENABLE_TINY_PROFILE=ON
       # gcc and clang in 2D; the 3D and EB code (UtilityUnitTest, PMFReader,
       # the 3D and EB radiation tests, Spray built only); gcc's coverage of
-      # Source; the 2D tests with the sanitizers and AMReX's checks; and
-      # single precision, built but not run (the tests' checks are set for
-      # double). Jacobian checks what CEPTR generates: on gcc 2D its
-      # mechanism is regenerated first (with Python 3.11: CEPTR needs < 3.12).
+      # Source; the 2D tests with the sanitizers and AMReX's checks; single
+      # precision, built but not run (the tests' checks are set for double);
+      # and AppleClang on macOS (arm64), built only: macOS runners are slow
+      # and few, and clang 2D runs the same tests. Jacobian checks what CEPTR
+      # generates: on gcc 2D its mechanism is regenerated first (with Python
+      # 3.11: CEPTR needs < 3.12).
       configs: >-
         [{"name": "gnu", "label": "gcc, 2D: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++",
@@ -135,6 +137,7 @@ jobs:
           "cmake_args": "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"},
          {"name": "gnu-3d-eb", "label": "gcc, 3D EB: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3 -DPELE_ENABLE_EB=ON"},
+         {"name": "macos", "label": "macOS, 2D: build only", "os": "macos-latest", "build_only": true},
          {"name": "coverage", "label": "gcc, 2D: coverage", "preset": "coverage",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
          {"name": "checked", "label": "gcc, 2D: sanitizers and AMReX checks", "preset": "checked",
