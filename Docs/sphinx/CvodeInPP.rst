@@ -185,6 +185,13 @@ The general ``ode.*`` keywords are shared by all ODE integrators and thus are al
 - ``ode.reactor_type`` enable to switch from a CV reactor (``=1``) to a CVH reactor (``=2``).
 - ``cvode.solve_type`` controls the CVODE linear integration method: choose ``1`` to enable the dense direct linear solver, 
   ``5`` for the sparse direct linear solver (if the KLU library has been linked) and ``99`` for the Krylov iterative solver
+- ``cvode.max_substeps`` sets the maximum number of internal CVODE steps per call (default ``10000``).
+- ``cvode.abort_on_failure`` controls what happens when CVODE fails to integrate a cell (e.g. repeated convergence
+  or error test failures, or ``cvode.max_substeps`` exceeded). With ``1`` (default), the rank, cell index, input state,
+  source terms and failed state are printed and the run aborts. With ``0``, a short warning is printed and the state
+  reached by CVODE before the failure is kept, with the external sources applied only over the interval actually
+  integrated. This option applies to the CPU ``Array4`` version of ``react()``; the
+  other code paths always abort on failure.
 - ``ode.analytical_jacobian`` is a bit less obvious: 
 
   - If ``cvode.solve_type = 1``, then ``ode.analytical_jacobian = 1`` will activate the use of an Analytical Jacobian. 
