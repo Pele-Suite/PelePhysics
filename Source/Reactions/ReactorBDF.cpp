@@ -164,6 +164,9 @@ ReactorBDF::react(
 
   // No cells: nothing to do, and no 0/0 in the cost returned at the end
   if (ncells <= 0) {
+#ifdef MOD_REACTOR
+    time += dt_react;
+#endif
     return 0;
   }
 
