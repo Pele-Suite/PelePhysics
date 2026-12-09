@@ -1,5 +1,9 @@
 #include <TurbForcing.H>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 namespace pele::physics::turbforcing {
 void
 TurbForcing::init(amrex::GeometryData const& geomdata)
@@ -17,8 +21,18 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
   const amrex::Real Lx = probhi[0] - problo[0];
   const amrex::Real Ly = probhi[1] - problo[1];
   amrex::Real Lz = probhi[2] - problo[2];
-  AMREX_ALWAYS_ASSERT(
-    Lx == Ly); // Forcing requires that Lx==Ly, Lz can be longer
+  // Lengths of directions d1 and d2 equal to rounding, which scales with the
+  // coordinates' magnitude, not the lengths' (so not amrex::almostEqual)
+  auto same_length =
+    [=](const int d1, const int d2, const amrex::Real a, const amrex::Real b) {
+      const amrex::Real scale = std::max(
+        {std::abs(problo[d1]), std::abs(probhi[d1]), std::abs(problo[d2]),
+         std::abs(probhi[d2])});
+      return std::abs(a - b) <=
+             100 * std::numeric_limits<amrex::Real>::epsilon() * scale;
+    };
+  // Forcing requires that Lx==Ly, Lz can be longer
+  AMREX_ALWAYS_ASSERT(same_length(0, 1, Lx, Ly));
 
   // parse in variables
   amrex::ParmParse pp("turbforce");
@@ -66,7 +80,7 @@ TurbForcing::init(amrex::GeometryData const& geomdata)
   //
   // calculate turbulent forcing scales (using AJA's reference values)
   //
-  if (Lx == Lz) {
+  if (same_length(0, 2, Lx, Lz)) {
     m_tfp.m_fsr = 1.47e7; // cubic reference value
   } else {
     m_tfp.m_fsr = 1.41e7; // non-cubic reference value
