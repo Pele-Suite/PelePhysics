@@ -1328,10 +1328,23 @@ ReactorCvode::react(
 
   // Actual CVODE solve
   BL_PROFILE_VAR("Pele::ReactorCvode::react():CVode", AroundCVODE);
+  // CVODE does not set the returned time on every error path
+  CvodeActual_time_final = time_start;
   int flag =
     CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
-  if (cvode::is_failure(flag) && utils::check_flag(&flag, "CVode", 1)) {
-    return (1);
+  // The whole batch is integrated as one system: a failure flags every cell
+  const bool batch_failed = cvode::is_failure(flag);
+  if (batch_failed) {
+    if (m_abort_on_failure) {
+      utils::check_flag(&flag, "CVode", 1); // aborts
+      return (1);
+    }
+    amrex::AllPrint() << "ReactorCvode: CVODE failed with flag " << flag
+                      << " on rank " << amrex::ParallelDescriptor::MyProc()
+                      << " for a batch of " << ncells
+                      << " cells; continuing with the state reached at t = "
+                      << CvodeActual_time_final
+                      << " (cvode.abort_on_failure = 0)\n";
   }
   BL_PROFILE_VAR_STOP(AroundCVODE);
 
@@ -1348,12 +1361,21 @@ ReactorCvode::react(
   // Get workload estimate
   long int nfe;
   flag = CVodeGetNumRhsEvals(cvode_mem, &nfe);
+  // A failed integration is marked with a negative function count,
+  // -(nfe + 1), so that the caller can detect it
+  if (batch_failed) {
+    nfe = -nfe - 1;
+  }
 
   amrex::Gpu::DeviceVector<long int> v_nfe(ncells, nfe);
   long int* d_nfe = v_nfe.data();
+  // After a failure, only apply the energy source over the interval actually
+  // integrated, consistent with the species (as on the CPU path)
+  const amrex::Real dt_unflatten =
+    batch_failed ? CvodeActual_time_final - time_start : dt_react;
   unflatten(
     box, ncells, rY_in, T_in, rEner_in, rEner_src_in, FC_in, yvec_d,
-    udata->rhoe_init, d_nfe, dt_react);
+    udata->rhoe_init, d_nfe, dt_unflatten);
 
   if (udata->verbose > 1) {
     print_final_stats(cvode_mem, LS != nullptr);
@@ -1438,6 +1460,12 @@ ReactorCvode::react(
           // After a failure, only apply the energy source over the interval
           // actually integrated, consistent with the species
           failed ? actual_dt : dt_react);
+        // A failed integration (cvode.abort_on_failure = 0) is marked with a
+        // negative function count, -(nfe + 1), so that the caller can detect
+        // it
+        if (failed) {
+          FC_in(i, j, k, 0) = -static_cast<amrex::Real>(nfe_tot) - 1.0;
+        }
 
         // cppcheck-suppress knownConditionTrueFalse
         if ((udata->verbose > 3) && (omp_thread == 0)) {

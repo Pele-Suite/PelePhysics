@@ -190,8 +190,10 @@ The general ``ode.*`` keywords are shared by all ODE integrators and thus are al
   or error test failures, or ``cvode.max_substeps`` exceeded). With ``1`` (default), the rank, cell index, input state,
   source terms and failed state are printed and the run aborts. With ``0``, a short warning is printed and the state
   reached by CVODE before the failure is kept, with the external sources applied only over the interval actually
-  integrated. This option applies to the CPU ``Array4`` version of ``react()``; the
-  other code paths always abort on failure.
+  integrated, and the function count returned in ``FC`` is set to ``-(nfe + 1)`` for the failed cells, so that the
+  caller can detect the failure (e.g. to reject the time step and redo it with a smaller one). This option applies
+  to the ``Array4`` version of ``react()``, on CPU (cell by cell) and GPU (where the cells are integrated as one
+  batch, so a failure flags every cell of the batch); the other code paths always abort on failure.
 - ``ode.analytical_jacobian`` is a bit less obvious: 
 
   - If ``cvode.solve_type = 1``, then ``ode.analytical_jacobian = 1`` will activate the use of an Analytical Jacobian. 
