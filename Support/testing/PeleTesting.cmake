@@ -50,7 +50,14 @@
 # Every test runs with FPE traps when PELE_ENABLE_FPE_TRAP_FOR_TESTS is on and
 # AMReX is built for them (see pele_fpe_options; not on macOS), and under MPI
 # when PELE_ENABLE_MPI is on: on PELE_NP ranks (4, or 2 with a GPU) unless the
-# test says otherwise. In a checked build
+# test says otherwise. In an OpenMP build (PELE_ENABLE_OPENMP, not a GPU
+# one) with PELE_OMP_THREADS set, each rank runs that many threads
+# (OMP_NUM_THREADS), PELE_NP is 4 / PELE_OMP_THREADS but at least 2 (so
+# that the ranks check still compares 1 rank with several), and ctest counts
+# ranks x threads processors; Open MPI's binding of ranks to cores is turned
+# off, so that a rank's threads do not share one core (other MPIs: bind
+# through MPIEXEC_PREFLAGS). Without PELE_OMP_THREADS, OpenMP builds run as
+# the others do, with OMP_NUM_THREADS from the environment. In a checked build
 # (Support/testing/checked.cmake, PELE_SANITIZERS) the sanitizers' run-time
 # options are set: no leak check yet (AMReX, SUNDIALS and MPI keep memory to
 # the end), and each UndefinedBehaviorSanitizer report with its stack; those
@@ -65,6 +72,22 @@ if(PELE_SANITIZERS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
     "directory, or with cmake --fresh")
 endif()
 
+# OpenMP threads per rank in the tests: PELE_OMP_THREADS in an OpenMP CPU
+# build that sets it, else 0 (the test sets none).
+set(PELE_OMP_THREADS "" CACHE STRING "OpenMP threads per MPI rank in the tests (OpenMP builds; empty: from the environment)")
+if(PELE_ENABLE_OPENMP AND NOT PELE_OMP_THREADS STREQUAL ""
+   AND NOT PELE_OMP_THREADS MATCHES "^[1-9][0-9]*$")
+  message(FATAL_ERROR "PELE_OMP_THREADS is a positive integer, not '${PELE_OMP_THREADS}'")
+endif()
+function(_pele_threads out)
+  if(PELE_ENABLE_OPENMP AND NOT PELE_OMP_THREADS STREQUAL ""
+     AND NOT (PELE_ENABLE_CUDA OR PELE_ENABLE_HIP OR PELE_ENABLE_SYCL))
+    set(${out} ${PELE_OMP_THREADS} PARENT_SCOPE)
+  else()
+    set(${out} 0 PARENT_SCOPE)
+  endif()
+endfunction()
+
 # The ranks a test runs on, and the MPI launch for them ("" without MPI).
 function(_pele_ranks out_np out_mpi ranks)
   if(NOT PELE_ENABLE_MPI)
@@ -76,7 +99,16 @@ function(_pele_ranks out_np out_mpi ranks)
     if(PELE_ENABLE_CUDA OR PELE_ENABLE_HIP OR PELE_ENABLE_SYCL)
       set(ranks 2)
     else()
+      # About 4 cores a test, ranks x threads, but 2 ranks at least: the
+      # ranks check compares 1 rank with PELE_NP
       set(ranks 4)
+      _pele_threads(threads)
+      if(threads GREATER 0)
+        math(EXPR ranks "4 / ${threads}")
+        if(ranks LESS 2)
+          set(ranks 2)
+        endif()
+      endif()
     endif()
   endif()
   set(${out_np} ${ranks} PARENT_SCOPE)
@@ -145,9 +177,24 @@ function(_pele_register name cmd dir np labels logs timeout cost no_ci will_fail
   endif()
   list(REMOVE_DUPLICATES labels)
   add_test(NAME ${name} COMMAND bash -c "${cmd}")
+  # ctest's processors: every rank's threads
+  _pele_threads(threads)
+  set(procs ${np})
+  if(threads GREATER 0)
+    math(EXPR procs "${np} * ${threads}")
+  endif()
   set_tests_properties(${name} PROPERTIES
-    TIMEOUT ${timeout} PROCESSORS ${np} WORKING_DIRECTORY ${dir}
+    TIMEOUT ${timeout} PROCESSORS ${procs} WORKING_DIRECTORY ${dir}
     LABELS "${labels}" ATTACHED_FILES "${logs}")
+  if(threads GREATER 0)
+    # The threads, and no binding of ranks to cores: Open MPI binds each of
+    # 2 or fewer ranks to a core, where its threads would share that core
+    # (OMPI_MCA_: Open MPI 4, PRTE_MCA_: Open MPI 5)
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                 OMP_NUM_THREADS=set:${threads}
+                 OMPI_MCA_hwloc_base_binding_policy=set:none
+                 PRTE_MCA_hwloc_default_binding_policy=set:none)
+  endif()
   if(cost)
     set_tests_properties(${name} PROPERTIES COST ${cost})
   endif()

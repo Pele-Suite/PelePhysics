@@ -109,9 +109,11 @@ This builds and runs the 2D tests that CI runs (``IgnitionDelay``'s check
 needs Python with numpy; without, ctest skips it). ``-DPELE_DIM=3
 -DPELE_ENABLE_EB=ON`` builds the 3D ones (``UtilityUnitTest``, ``PMFReader``
 and the 3D and EB radiation tests, and ``Spray``, which only runs in 2D
-without EB), and ``-DPELE_ENABLE_MPI=ON``, ``-DPELE_ENABLE_CUDA=ON``,
-``-DPELE_ENABLE_HIP=ON`` or ``-DPELE_ENABLE_SYCL=ON`` build for MPI or a
-GPU (CI only compiles the GPU builds, and only their covering set:
+without EB), and ``-DPELE_ENABLE_MPI=ON``, ``-DPELE_ENABLE_OPENMP=ON``,
+``-DPELE_ENABLE_CUDA=ON``, ``-DPELE_ENABLE_HIP=ON`` or
+``-DPELE_ENABLE_SYCL=ON`` build for MPI, OpenMP or a GPU
+(``-DPELE_OMP_THREADS=2`` runs each test's ranks with 2 threads; see
+``Support/testing/README.md``) (CI only compiles the GPU builds, and only their covering set:
 ``cmake --build build --target pele-covering-set`` builds every source and
 compile-time option once). ``Jacobian`` checks the analytical Jacobian of
 ``dodecane_lu_qss`` as committed; CI's gcc build first regenerates that

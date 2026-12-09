@@ -125,6 +125,8 @@ jobs:
       # the 3D and EB radiation tests, Spray built only); gcc's coverage of
       # Source; the 2D tests with the sanitizers and AMReX's checks; single
       # precision, built but not run (the tests' checks are set for double);
+      # OpenMP in 2D with MPI (2 ranks of 2 threads: the OpenMP sections
+      # compiled, and run threaded);
       # and AppleClang on macOS (arm64), built only: macOS runners are slow
       # and few, and clang 2D runs the same tests. Jacobian checks what CEPTR
       # generates: on gcc 2D its mechanism is regenerated first (with Python
@@ -135,6 +137,8 @@ jobs:
           "setup": ".github/scripts/regenerate_jacobian_mechanism.sh", "python": "3.11"},
          {"name": "llvm", "label": "clang, 2D: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"},
+         {"name": "gnu-omp", "label": "gcc, 2D, MPI and OpenMP: build and run", "mpi": true,
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_ENABLE_OPENMP=ON -DPELE_OMP_THREADS=2"},
          {"name": "gnu-3d-eb", "label": "gcc, 3D EB: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3 -DPELE_ENABLE_EB=ON"},
          {"name": "macos", "label": "macOS, 2D: build only", "os": "macos-latest", "build_only": true},
