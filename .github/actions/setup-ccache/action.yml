@@ -92,21 +92,7 @@ runs:
         # run. Non-zero: SUNDIALS tests them with if($ENV{...}), and 0 is false.
         echo "CI_JOB_ID=1" >> "${GITHUB_ENV}"
         echo "CI_JOB_STARTED_AT=1" >> "${GITHUB_ENV}"
-        # retry <attempts> <what> <command...>: warn and back off on each failure.
-        retry() {
-          local attempts=$1 what=$2 attempt
-          shift 2
-          for ((attempt = 1; attempt <= attempts; attempt++)); do
-            if "$@"; then
-              return 0
-            fi
-            echo "::warning::${what}: attempt ${attempt} of ${attempts} failed"
-            if [ "${attempt}" -lt "${attempts}" ]; then
-              sleep $((attempt * 15))
-            fi
-          done
-          return 1
-        }
+        source "${GITHUB_ACTION_PATH}/../../scripts/retry.sh"
         if [ "${RUNNER_OS}" = Linux ]; then
           if [ -z "${AMREX_DIR}" ]; then
             AMREX_DIR="${GITHUB_ACTION_PATH}/../../../Submodules/amrex"

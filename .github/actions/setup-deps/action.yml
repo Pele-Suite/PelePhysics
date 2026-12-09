@@ -45,12 +45,25 @@ runs:
         HOMEBREW_NO_AUTO_UPDATE: 1
         HOMEBREW_NO_INSTALL_CLEANUP: 1
       run: |
+        # Downloads that fail now and then: retry them rather than fail the
+        # job. The installs are safe to run again. An attempt counts only if
+        # MPI is on PATH: a brew install that fails while linking succeeds
+        # when run again ("already installed"). libtool-bin's retries update
+        # the package lists too, in case a mirror sync made them stale.
+        source "${GITHUB_ACTION_PATH}/../../scripts/retry.sh"
         if [ "${RUNNER_OS}" = macOS ]; then
-          brew install open-mpi libtool automake
+          install_mpi() {
+            brew install open-mpi libtool automake &&
+              command -v mpicc > /dev/null && command -v mpirun > /dev/null
+          }
+          retry 3 "brew install MPI" install_mpi
         else
           amrex=${AMREX_DIR:-${GITHUB_ACTION_PATH}/../../../Submodules/amrex}
-          "${amrex}/.github/workflows/dependencies/dependencies.sh"
-          sudo apt-get install -y libtool-bin
+          retry 3 "AMReX's MPI install" "${amrex}/.github/workflows/dependencies/dependencies.sh"
+          install_libtool() {
+            sudo apt-get update -q > /dev/null && sudo apt-get install -y libtool-bin
+          }
+          retry 3 "apt-get install libtool-bin" install_libtool
         fi
         echo "PELE_TOOLCHAIN_ID=$({ mpirun --version; mpicc --version; } 2>&1 | shasum -a 256 | cut -c1-8)" >> "${GITHUB_ENV}"
     - name: Python Packages
