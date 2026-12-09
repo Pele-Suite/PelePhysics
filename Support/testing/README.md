@@ -41,7 +41,14 @@ Both functions run every test the same way: under MPI on `PELE_NP` ranks (4,
 or 2 with a GPU; `RANKS` overrides) when `PELE_ENABLE_MPI` is on, with
 AMReX's FPE traps when `PELE_ENABLE_FPE_TRAP_FOR_TESTS` is on and AMReX is
 built for them (`-DAMReX_TESTING=ON`, or a GCC Debug build; not on macOS:
-see `pele_fpe_options`), and with the output kept in `<NAME>.log`.
+see `pele_fpe_options`), and with the output kept in `<NAME>.log`. In an
+OpenMP build (`PELE_ENABLE_OPENMP`, not a GPU one) configured with
+`-DPELE_OMP_THREADS=<n>`, each rank runs n threads (`OMP_NUM_THREADS` is
+set on each test) on 4 / n ranks, but 2 at least, so that the ranks check
+still runs; ctest counts ranks × threads processors, and Open MPI's binding
+of ranks to cores is turned off (with another MPI, set the binding in
+`MPIEXEC_PREFLAGS`). Without `PELE_OMP_THREADS`, an OpenMP build's tests run
+as any other's, with `OMP_NUM_THREADS` from the environment.
 
 ## Where the numbers come from
 
