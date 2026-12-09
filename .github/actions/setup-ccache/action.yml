@@ -31,9 +31,9 @@ inputs:
     default: 'false'
   amrex-dir:
     description: >-
-      AMReX's checkout, for its ccache install script: absolute, or relative
-      to the workspace. Defaults to PelePhysics' own submodule, next to this
-      action.
+      AMReX's checkout, for the ccache version its install script pins:
+      absolute, or relative to the workspace. Defaults to PelePhysics' own
+      submodule, next to this action.
     default: ''
 runs:
   using: composite
@@ -92,37 +92,66 @@ runs:
         # run. Non-zero: SUNDIALS tests them with if($ENV{...}), and 0 is false.
         echo "CI_JOB_ID=1" >> "${GITHUB_ENV}"
         echo "CI_JOB_STARTED_AT=1" >> "${GITHUB_ENV}"
+        # retry <attempts> <what> <command...>: warn and back off on each failure.
+        retry() {
+          local attempts=$1 what=$2 attempt
+          shift 2
+          for ((attempt = 1; attempt <= attempts; attempt++)); do
+            if "$@"; then
+              return 0
+            fi
+            echo "::warning::${what}: attempt ${attempt} of ${attempts} failed"
+            if [ "${attempt}" -lt "${attempts}" ]; then
+              sleep $((attempt * 15))
+            fi
+          done
+          return 1
+        }
         if [ "${RUNNER_OS}" = Linux ]; then
           if [ -z "${AMREX_DIR}" ]; then
             AMREX_DIR="${GITHUB_ACTION_PATH}/../../../Submodules/amrex"
           elif [ "${AMREX_DIR#/}" = "${AMREX_DIR}" ]; then
             AMREX_DIR="${GITHUB_WORKSPACE}/${AMREX_DIR}"
           fi
-          # AMReX's script makes one unchecked download, which the release
-          # CDN sometimes refuses (e.g. "618 jwt:expired"); its last command
-          # (the copy) then fails. Retry it, each time in a fresh directory
-          # outside the checkout: it downloads into the current one, and wget
-          # would save a second copy as .1 next to a partial one, which tar
-          # would keep reading. timeout bounds a stalled download (wget
-          # retries network errors itself, for a long time).
-          for attempt in 1 2 3 4; do
-            dir=$(mktemp -d -p "${RUNNER_TEMP}")
-            if (cd "${dir}" && timeout 120 \
-                  "${AMREX_DIR}/.github/workflows/dependencies/dependencies_ccache.sh" > /dev/null); then
-              rm -rf "${dir}"
-              break
-            fi
-            rm -rf "${dir}"
-            echo "::warning::ccache install attempt ${attempt} failed"
-            if [ "${attempt}" -lt 4 ]; then
-              sleep $((attempt * 15))
-            fi
-          done
+          # AMReX's release of ccache, at the version its install script pins
+          # (cache entries hit only within a version). Not the script itself:
+          # its one wget is unchecked, and it ignores tar's status. curl
+          # retries any error, as the release CDN sometimes refuses the
+          # download (e.g. "618 jwt:expired"), and tar fails on a truncated
+          # archive. The release is built for x86_64 only.
+          CVER=$(sed -nE "s/^[[:space:]]*CVER=[\"']?([0-9][0-9.]*).*/\\1/p" \
+                   "${AMREX_DIR}/.github/workflows/dependencies/dependencies_ccache.sh" | sed -n 1p)
+          NAME="ccache-${CVER}-linux-x86_64"
+          dir=$(mktemp -d -p "${RUNNER_TEMP}")
+          if ! { [ -n "${CVER}" ] && [ "$(uname -m)" = x86_64 ] &&
+                 curl -fsSL --retry 4 --retry-delay 15 --retry-all-errors --max-time 60 \
+                   -o "${dir}/ccache.tar.xz" \
+                   "https://github.com/ccache/ccache/releases/download/v${CVER}/${NAME}.tar.xz" &&
+                 tar -xJf "${dir}/ccache.tar.xz" -C "${dir}" &&
+                 sudo install -m 0755 "${dir}/${NAME}/ccache" /usr/local/bin/ccache &&
+                 /usr/local/bin/ccache --version > /dev/null; }; then
+            # Use the distribution's ccache rather than fail the job (and
+            # remove a copy that does not run: /usr/local/bin comes first in
+            # PATH). Its entries must not replace development's cache
+            # (save-ccache would keep only them), so the cache is not saved,
+            # nor compressed hard.
+            echo "::warning::could not install AMReX's ccache release (version '${CVER}', $(uname -m)); using the distribution's ccache (fewer cache hits, cache not saved)"
+            sudo rm -f /usr/local/bin/ccache
+            { echo "COMPILER_CACHE_SAVE=false"; echo "CCACHE_COMPRESSLEVEL=1"; } >> "${GITHUB_ENV}"
+            install_distro() {
+              sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ccache > /dev/null
+            }
+            retry 3 "distribution ccache install" install_distro || true
+          fi
+          rm -rf "${dir}"
         fi
         if [ "${RUNNER_OS}" = macOS ] && ! command -v ccache > /dev/null; then
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache > /dev/null
+          install_brew() {
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache > /dev/null
+          }
+          retry 3 "brew install ccache" install_brew || true
         fi
-        # After four failed attempts too: check it is there.
+        # The job fails here only if there is no ccache at all.
         ccache --version | sed -n 1p
     - name: Restore ccache
       uses: actions/cache/restore@v6
