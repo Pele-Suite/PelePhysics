@@ -1,0 +1,213 @@
+name: Pele-CI
+
+# The CI jobs PelePhysics, PeleC and PeleLMeX share: the GPU builds
+# (compile-only: the runners have no device) and clang-tidy; CodeQL is
+# pele-codeql.yml. Each code calls it with its own configurations and build
+# target:
+#
+#   Pele:
+#     needs: Detect-Changes
+#     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+#     permissions:
+#       actions: read  # clang-tidy's databases of earlier runs
+#       contents: read
+#     uses: Pele-Suite/PelePhysics/.github/workflows/pele-ci.yml@<sha>
+#     with:
+#       cmake-args: -DPELE_EXCLUDE_BUILD_IN_CI=ON
+#
+# <sha> is the commit of the code's PelePhysics submodule: the scripts and
+# actions come from the submodule (pelephysics-path), as Detect-Changes'
+# callers pin it, and the Check step warns when the two differ.
+on:
+  workflow_call:
+    inputs:
+      pelephysics-path:
+        description: "PelePhysics in the caller's checkout, with its submodules: '.' for PelePhysics itself"
+        type: string
+        default: Submodules/PelePhysics
+      cmake-args:
+        description: "CMake arguments of every build here (e.g. -DPELE_EXCLUDE_BUILD_IN_CI=ON), split as a shell would: quote a list value ('-DX=80;90')"
+        type: string
+        default: ''
+      build-target:
+        description: "What the GPU builds build: a CMake target, or '' for all"
+        type: string
+        default: ''
+      gpu:
+        description: >-
+          The GPU builds, as JSON: a list of {backend, name, label,
+          cmake_args}, with backend cuda, hip or sycl; name (unique, for its
+          cache, e.g. cuda-eb), label (its job's name, e.g. "CUDA, EB") and
+          cmake_args optional.
+        type: string
+        default: >-
+          [{"backend": "cuda", "label": "CUDA"}, {"backend": "hip", "label": "HIP"},
+           {"backend": "sycl", "label": "SYCL"}]
+      lint:
+        description: >-
+          The configurations clang-tidy checks, as JSON: a list of {name,
+          label, cmake_args}, name unique (its database), label its job's
+          name (e.g. "3D EB").
+        type: string
+        default: '[{"name": "default", "label": "default"}]'
+      free-disk-space:
+        description: "Whether the CUDA and SYCL builds first free the runner's disk (the HIP script always does)"
+        type: boolean
+        default: false
+
+# Run steps with bash -eo pipefail, so a failing command stops the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  PP: ${{ inputs.pelephysics-path }}
+  BUILD_TARGET: ${{ inputs.build-target }}
+
+jobs:
+  # The submodule's commit against the workflow's: the workflow comes from
+  # the caller's `uses:` ref, the scripts and actions from the submodule.
+  # Alongside the builds, not before them: it only warns, and a missing
+  # submodule fails the builds too. Not in PelePhysics itself.
+  Check:
+    if: inputs.pelephysics-path != '.'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      - name: Same PelePhysics as the workflow
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          sha=$(git ls-tree HEAD "${PP}" | awk '{print $3}')
+          if [ -z "${sha}" ]; then
+            echo "::error::No submodule at ${PP}: set pelephysics-path"
+            exit 1
+          fi
+          if [ -z "${WORKFLOW_SHA}" ]; then
+            echo "No job.workflow_sha on this runner: not checked"
+          elif [ "${sha}" != "${WORKFLOW_SHA}" ]; then
+            echo "::warning::Pele-CI is PelePhysics ${WORKFLOW_SHA}, but ${PP} is ${sha}: pin the workflow to the submodule's commit"
+          fi
+
+  GPU:
+    name: "GPU (${{ matrix.label || matrix.backend }}: compile${{ inputs.build-target && format(' {0}', inputs.build-target) || '' }})"
+    runs-on: ubuntu-24.04
+    strategy:
+      # One backend failing (e.g. a mirror hiccup) should not cancel the
+      # others before they report and save their caches.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.gpu) }}
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      # A fixed path to the shared actions, wherever PelePhysics is: `uses:`
+      # takes no expressions.
+      - name: Link PelePhysics
+        run: ln -sfn "${PP}" .pele-ci
+      - name: Free Disk Space
+        if: inputs.free-disk-space && matrix.backend != 'hip'
+        run: ${PP}/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
+      # Each script also exports the toolchain's environment to the later steps.
+      - name: Compiler Dependencies
+        run: |
+          case "${{ matrix.backend }}" in
+            cuda) script=dependencies_cuda.sh ;;
+            hip) script=dependencies_hip.sh ;;
+            sycl) script=dependencies_dpcpp.sh ;;
+            *) echo "::error::Unknown GPU backend '${{ matrix.backend }}': cuda, hip or sycl"; exit 1 ;;
+          esac
+          "${PP}/.github/workflows/dependencies/${script}"
+      # Depend mode for SYCL, as AMReX's oneAPI jobs: without it only 78% of
+      # the SYCL compiles hit the cache (96% for the other backends).
+      - name: Set Up Ccache
+        uses: ./.pele-ci/.github/actions/setup-ccache
+        with:
+          key: ccache-${{ github.workflow }}-GPU-${{ matrix.name || matrix.backend }}
+          depend: ${{ matrix.backend == 'sycl' }}
+      - name: Configure
+        env:
+          MATRIX_ARGS: ${{ matrix.cmake_args }}
+          ARGS: ${{ inputs.cmake-args }}
+        run: |
+          case "${{ matrix.backend }}" in
+            cuda)
+              backend=(-DPELE_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=80
+                       -DAMReX_CUDA_ERROR_CAPTURE_THIS=ON) ;;
+            # ROCm's clang (dependencies_hip.sh puts it first on PATH)
+            hip)
+              backend=(-DPELE_ENABLE_HIP=ON -DCMAKE_C_COMPILER="$(which clang)"
+                       -DCMAKE_CXX_COMPILER="$(which clang++)" -DAMReX_AMD_ARCH=gfx90a
+                       -DCMAKE_HIP_ARCHITECTURES=gfx90a -DAMDGPU_TARGETS=gfx90a
+                       -DGPU_TARGETS=gfx90a -DAMReX_GPU_RDC=OFF) ;;
+            # One device image per link, not one per kernel (AMReX's
+            # default): each link compiles the device code, uncached.
+            sycl)
+              backend=(-DPELE_ENABLE_SYCL=ON -DCMAKE_C_COMPILER=icx
+                       -DCMAKE_CXX_COMPILER=icpx -DCMAKE_CXX_FLAGS=-fsycl
+                       -DAMReX_SYCL_SPLIT_KERNEL=OFF -DAMReX_PARALLEL_LINK_JOBS=4) ;;
+          esac
+          # The callers' arguments split as a shell would (quote a list
+          # value, '-DX=80;90')
+          eval "extra=(${ARGS} ${MATRIX_ARGS})"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DPELE_ENABLE_MPI=OFF \
+            "${backend[@]}" "${extra[@]}"
+      - name: Build
+        id: build
+        run: cmake --build build --parallel $(nproc) ${BUILD_TARGET:+--target ${BUILD_TARGET}}
+      # What it compiled, by area, where the build lists it (PelePhysics'
+      # pele-covering-set.txt), once it built
+      - name: Build Summary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && hashFiles('build/pele-covering-set.txt') != '' }}
+        env:
+          LABEL: ${{ matrix.label || matrix.backend }}
+        run: |
+          python3 "${PP}/Support/testing/ci_summary.py" built build/pele-covering-set.txt \
+            --title "GPU (${LABEL})"
+      - name: Ccache Report
+        if: always()
+        run: |
+          ccache -s
+          du -hs "${HOME}/.cache/ccache"
+      - name: Save Ccache
+        uses: ./.pele-ci/.github/actions/save-ccache
+
+  # clang-tidy with PelePhysics' shared checks (see setup-clang-tidy):
+  # configured only (Support/clang-tidy/build.cmake), nothing is built.
+  Lint-clang-tidy:
+    name: Lint-clang-tidy (${{ matrix.label || matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read  # the clang-tidy databases of earlier runs
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.lint) }}
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Link PelePhysics
+        run: ln -sfn "${PP}" .pele-ci
+      - name: Set Up Clang-Tidy
+        uses: ./.pele-ci/.github/actions/setup-clang-tidy
+        with:
+          name: ${{ matrix.name }}
+          pelephysics-dir: ${{ inputs.pelephysics-path }}
+      - name: Configure
+        env:
+          MATRIX_ARGS: ${{ matrix.cmake_args }}
+          ARGS: ${{ inputs.cmake-args }}
+        run: |
+          eval "extra=(${ARGS} ${MATRIX_ARGS})"
+          cmake -C "${PP}/Support/clang-tidy/build.cmake" -B build "${extra[@]}"
+      - name: Check
+        uses: ./.pele-ci/.github/actions/run-clang-tidy
+        with:
+          build-dir: build

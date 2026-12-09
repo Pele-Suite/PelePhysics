@@ -1,22 +1,10 @@
+#include <cmath>
 #include <iostream>
-#include <vector>
-
-#include <AMReX_MultiFab.H>
-#include <AMReX_iMultiFab.H>
-#include <AMReX_Print.H>
-#include <AMReX_PlotFileUtil.H>
-#include <AMReX_VisMF.H>
-#include <AMReX_ParmParse.H>
-
-#ifdef AMREX_USE_GPU
-#include <AMReX_SUNMemory.H>
-#endif
-
-#include "mechanism.H"
-
-#include <PelePhysics.H>
-#include <ReactorBase.H>
 #include <random>
+
+// Only the mechanism: the CMake build compiles this file with the
+// mechanism's source alone
+#include "mechanism.H"
 
 void
 GotoNextLine(std::istream& is)
@@ -82,7 +70,9 @@ main()
   // output is fixed, the distributions' are not)
   std::mt19937 gen(42);
   for (int i = 0; i < NUM_SPECIES; ++i) {
-    sc[i] = static_cast<amrex::Real>(gen()) / std::mt19937::max() + 1e-4;
+    sc[i] = static_cast<amrex::Real>(
+      static_cast<double>(gen()) / static_cast<double>(std::mt19937::max()) +
+      1e-4);
   }
 
   // Compute analytically

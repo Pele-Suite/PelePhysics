@@ -513,7 +513,8 @@ main(int argc, char* argv[])
 #ifdef AMREX_USE_GPU
           ode_ncells = nc;
 #endif
-          extra_cells = nc - (nc / ode_ncells) * ode_ncells;
+          // Pad to a whole number of ode_ncells batches
+          extra_cells = (ode_ncells - nc % ode_ncells) % ode_ncells;
           if (omp_thread == 0) {
             amrex::Print() << " Integrating " << nc << " cells with a "
                            << ode_ncells << " ode cell buffer ";
@@ -555,15 +556,20 @@ main(int argc, char* argv[])
             box, nCells, rhoY, frcExt, T, rhoE, frcEExt, tmp_vect, tmp_src_vect,
             tmp_vect_energy, tmp_src_vect_energy);
 
+          // The padding cells: copies of the tile's first cell
+          const auto lo = amrex::lbound(box);
           for (int icell = nc; icell < nc + extra_cells; icell++) {
             for (int sp = 0; sp < NUM_SPECIES; sp++) {
-              tmp_vect[icell * (NUM_SPECIES + 1) + sp] = rhoY(0, 0, 0, sp);
-              tmp_src_vect[icell * NUM_SPECIES + sp] = frcExt(0, 0, 0, sp);
+              tmp_vect[icell * (NUM_SPECIES + 1) + sp] =
+                rhoY(lo.x, lo.y, lo.z, sp);
+              tmp_src_vect[icell * NUM_SPECIES + sp] =
+                frcExt(lo.x, lo.y, lo.z, sp);
             }
-            tmp_vect[icell * (NUM_SPECIES + 1) + NUM_SPECIES] = T(0, 0, 0);
-            tmp_vect_energy[icell] = rhoE(0, 0, 0);
-            tmp_src_vect_energy[icell] = frcEExt(0, 0, 0);
-            tmp_mask[icell] = mask(0, 0, 0);
+            tmp_vect[icell * (NUM_SPECIES + 1) + NUM_SPECIES] =
+              T(lo.x, lo.y, lo.z);
+            tmp_vect_energy[icell] = rhoE(lo.x, lo.y, lo.z);
+            tmp_src_vect_energy[icell] = frcEExt(lo.x, lo.y, lo.z);
+            tmp_mask[icell] = mask(lo.x, lo.y, lo.z);
           }
 #else
           reactor->flatten(

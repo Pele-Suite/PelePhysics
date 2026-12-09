@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 
 # ROCm on a plain ubuntu-24.04 runner: AMReX's dependencies_hip.sh, the
-# script and version AMReX's own HIP CI uses, without MPI, rocFFT and the
-# tracer and profiler (no Pele GPU build uses them; gfortran stays, as
-# hip.mak links libgfortran), plus the environment for the CI job's later
-# steps. Also used by PeleC and PeleLMeX through their
-# PelePhysics submodule, from the AMReX in PelePhysics' Submodules/amrex.
+# script and version AMReX's own HIP CI uses, with only the ROCm packages
+# the Pele builds use, plus the environment for the CI job's later steps.
+# Also used by PeleC and PeleLMeX through their PelePhysics submodule, from
+# the AMReX in PelePhysics' Submodules/amrex.
 #
-# On ROCm 7, rocsparse depends on rocblas, which depends on hipblaslt (a
-# ~1.5 GB download, ~4.8 GB installed): the install takes a few minutes and
-# about 10 GB of disk, so AMReX's ubuntu_free_disk_space.sh runs first.
+# Left out of AMReX's list: MPI, rocFFT, the tracer and profiler, and the
+# rocm-dev meta-package, which brings rocBLAS, hipBLASLt, rocm-gdb, OpenCL,
+# openmp-extras, hipify and the HIP samples. In its place: the compiler
+# (hipcc, and rocm-llvm, which also has the flang AMReX's script checks
+# for), HIP's headers and CMake package (hip-dev), and the device
+# libraries. gfortran stays, as hip.mak links libgfortran. rocsparse, which
+# AMReX's linear solvers use, still depends on rocBLAS and hipBLASLt (~1.6 GB
+# of the ~2.7 GB download).
+#
+# The runner has ~90 GB free and ROCm takes ~9 GB, so AMReX's
+# ubuntu_free_disk_space.sh, which took 4-14 minutes, does not run.
 
 set -eu -o pipefail
 
@@ -19,8 +26,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/amrex_deps.sh"
 AMREX_DEPS=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../Submodules/amrex/.github/workflows/dependencies" && pwd)
 # AMReX's scripts download keys into the current directory: not the checkout.
 cd "$(mktemp -d)"
-"${AMREX_DEPS}/ubuntu_free_disk_space.sh"
-amrex_deps_without 'libopenmpi-dev|openmpi-bin|rocfft-dev.*|roctracer-dev.*|rocprofiler-dev.*' \
+V=${ROCM_VERSION}
+AMREX_DEPS_ADD="hipcc${V} hip-dev${V} rocm-llvm${V} rocm-device-libs${V}" \
+  amrex_deps_without 'libopenmpi-dev|openmpi-bin|rocm-dev.*|rocfft-dev.*|roctracer-dev.*|rocprofiler-dev.*' \
   "${AMREX_DEPS}/dependencies_hip.sh" "${ROCM_VERSION}"
 sudo apt-get clean
 

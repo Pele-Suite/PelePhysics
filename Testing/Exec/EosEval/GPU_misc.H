@@ -75,7 +75,9 @@ initialize_data(
     mf_pt[n] = mf(i, j, k, n);
   }
 
-#ifndef USE_MANIFOLD_EOS
+#ifdef USE_MANIFOLD_EOS
+  energy(i, j, k) = 0.0;
+#else
   eos.RTY2E(rho(i, j, k), temp(i, j, k), mf_pt.arr, energy(i, j, k));
 #endif
 #if (AMREX_SPACEDIM != 1)

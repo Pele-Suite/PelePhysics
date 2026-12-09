@@ -29,28 +29,17 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/detect-changes.yml
 
-  Formatting:
+  # clang-format and codespell: the checks PeleC and PeleLMeX call too
+  # (pele-checks.yml). Codespell also runs on docs-only changes. The builds
+  # wait for them, as in PeleC and PeleLMeX: a PR that fails formatting is
+  # fixed and pushed again before the builds are worth running.
+  Checks:
     needs: Detect-Changes
-    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Clone
-        uses: actions/checkout@v7
-      # Shared with PeleC and PeleLMeX: the version is CEPTR's
-      # (Support/ceptr/pyproject.toml), so the generated mechanisms agree
-      - name: Check formatting
-        uses: ./.github/actions/check-format
-        with:
-          dirs: Source Testing Mechanisms
-
-  Codespell:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Clone
-        uses: actions/checkout@v7
-      # pipx is on the runner: no Python setup or install step.
-      - name: Run codespell
-        run: pipx run codespell
+    uses: ./.github/workflows/pele-checks.yml
+    with:
+      pelephysics-path: .
+      format-dirs: Source Testing Mechanisms
+      source-changes: ${{ needs['Detect-Changes'].outputs['has-source-changes'] == 'true' }}
 
   # The generated .clang-tidy matches the AMReX submodule's checks and
   # Support/clang-tidy/pele-checks.txt: an AMReX update that changes AMReX's
@@ -79,7 +68,8 @@ jobs:
         run: pipx run pytest -q Support/testing
 
   CEPTR:
-    needs: Detect-Changes
+    name: CEPTR (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -116,531 +106,115 @@ jobs:
       - name: Convert LiDryer mechanism
         run: poetry run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
 
-  Transport-EOS-Reactions:
-    needs: Detect-Changes
+  # PelePhysics' tests (Testing/Exec), built with CMake (CMakeLists.txt,
+  # through Support/cmake/PelePhysicsLib.cmake) and run with ctest
+  # (Support/testing, the harness PeleC and PeleLMeX share): everything,
+  # built and run, with strict warnings counted, by the workflow PeleC and
+  # PeleLMeX call too (pele-tests.yml). Each leg's job summary has its
+  # results by area (the tests' labels: Source's directories); the coverage
+  # leg adds the line coverage of Source by directory. The GPU builds are in
+  # Pele-CI below.
+  Tests:
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    strategy:
-      # One backend failing (e.g. a mirror hiccup) should not cancel the
-      # others before they report and save their caches.
-      fail-fast: false
-      matrix:
-        comp: [gnu, llvm, cuda, hip, sycl]
-        python-version: ['3.11']
-        poetry-version: ['1.4.2']
-        include:
-          # host: built and run, with strict warnings counted. The GPU
-          # backends are only compiled: there is no device to run on.
-          - comp: gnu
-            host: true
-            amrex_build_args: 'COMP=gnu'
-            amrex_build_flags: '--comp=gnu'
-          - comp: llvm
-            host: true
-            amrex_build_args: 'COMP=llvm'
-            amrex_build_flags: '--comp=llvm'
-          - comp: cuda
-            amrex_build_args: 'COMP=gnu USE_CUDA=TRUE'
-            amrex_build_flags: '--comp=gnu --with-cuda=yes'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_cuda.sh'
-          - comp: hip
-            amrex_build_args: 'USE_HIP=TRUE AMD_ARCH=gfx90a LIBRARY_LOCATIONS=/opt/rocm/lib'
-            amrex_build_flags: '--with-hip=yes'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
-          - comp: sycl
-            # Each link compiles the device code, which ccache cannot cache
-            # (~60 s per executable). Nothing runs on a device here, so link
-            # one device image rather than one per kernel, on all 4 cores.
-            # So the per-kernel device-code split, AMReX's default, is not
-            # covered here.
-            amrex_build_args: 'USE_SYCL=TRUE SYCL_SPLIT_KERNEL=FALSE SYCL_PARALLEL_LINK_JOBS=4'
-            amrex_build_flags: '--with-sycl=yes'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_dpcpp.sh'
-            ccache_depend: true
-    env:
-      PELE_PHYSICS_HOME: ${{github.workspace}}
-      MAKE_ARGS: TINY_PROFILE=TRUE USE_CCACHE=TRUE USE_AMREX_LIB=TRUE ${{matrix.amrex_build_args}}
-      EXE: ./Pele2d.${{matrix.comp}}.TPROF.ex
-      HOST_BUILD: ${{matrix.host == true}}
-      # Manifold models are not built with SYCL.
-      MANIFOLD: ${{matrix.comp != 'sycl' && 'Manifold' || ''}}
-      # Strict warnings for the host builds, counted in Warnings Report.
-      # AMReX's comps/gnu.mak assigns CXXFLAGS, which overrides a CXXFLAGS
-      # environment variable; XTRA_CXXFLAGS is appended to it
-      # (Tools/GNUmake/Make.defs). No -Werror: the report lists every
-      # warning outside the submodules at once instead of stopping at the
-      # first, and leaves out AMReX's own. gcc accepts -Wunreachable-code
-      # but ignores it; only clang warns.
-      XTRA_CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
-      # The build steps' make output, for Warnings Report (logged_make.sh).
-      BUILD_LOG: ${{github.workspace}}/build-output.txt
-    steps:
-      # Python and Poetry for the host builds' tests; AMReX's configure uses
-      # the runner's python3.
-      - uses: actions/setup-python@v7
-        if: env.HOST_BUILD == 'true'
-        with:
-          python-version: ${{matrix.python-version}}
-      - name: Install Poetry
-        if: env.HOST_BUILD == 'true'
-        run: pipx install poetry==${{matrix.poetry-version}}
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      # Installs ccache and restores development's cache; only development
-      # saves it (save-ccache, at the end). A PR's own pushes would each store
-      # a full copy (~1.5 GB per PR across the matrix) for little gain.
-      # Depend mode for SYCL, as AMReX's oneAPI jobs: without it only 78% of
-      # the SYCL compiles hit the cache (96% for the other backends).
-      - name: Set Up Ccache
-        uses: ./.github/actions/setup-ccache
-        with:
-          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}
-          depend: ${{matrix.ccache_depend == true}}
-      # The dependency scripts also export the toolchain's environment to the
-      # steps after this one.
-      - name: Compiler Dependencies
-        if: matrix.dependency_cmds
-        run: ${{matrix.dependency_cmds}}
-      - name: SUNDIALS and AMReX
-        working-directory: Testing/Exec/TranEval
-        run: |
-          # Not logged for Warnings Report: AMReX builds from its own
-          # directory, so its warnings name Src/... and the report's
-          # Submodules/amrex exclusion would not catch them.
-          make TPL ${{matrix.amrex_build_args}}
-          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
-          ./configure --dim=2 --with-mpi=no --enable-particle=no --with-fortran=no --enable-linear-solver=no --enable-fortran-api=no --prefix=./ --enable-tiny-profile=yes ${{matrix.amrex_build_flags}}
-          make -j $(nproc) ${{matrix.amrex_build_args}} USE_CCACHE=TRUE USE_SUNDIALS=TRUE SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
-          make install
-      - name: Unit Test Utilities
-        working-directory: Testing/Exec/UtilityUnitTest
-        run: |
-          # Copies make's output to BUILD_LOG for Warnings Report (see
-          # logged_make.sh); the same line starts each build step below.
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          make -j $(nproc) ${MAKE_ARGS}
-          if [ ${HOST_BUILD} = true ]; then ${EXE} input; fi
-          make realclean
-      - name: Test Transport
-        working-directory: Testing/Exec/TranEval
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          run_simple() {
-            ${EXE} inputs.2d_Simple_Matrix
-            ${EXE} inputs.2d_Simple_Matrix transport.matrix_diffusion_niter=1
-            ${EXE} inputs.2d_Simple_Matrix transport.matrix_diffusion_niter=30 tran_eval.matrix_ref_tol=1.e-6
-            for LCT in lct1 lct3; do
-              ${EXE} inputs.2d_Simple_LCT transport.conductivity_model=${LCT}
-              ${EXE} inputs.2d_Simple_LCT transport.conductivity_model=${LCT} transport.conductivity_niter=30 tran_eval.lct_ref_tol=1.e-6
-            done
-          }
-          for TYPE in Constant Simple Sutherland ${MANIFOLD}; do
-            printf "\n-------- ${TYPE} --------\n"
-            case ${TYPE} in
-              Manifold) EOS=Manifold; CHEMISTRY=Null ;;
-              *)        EOS=Fuego;    CHEMISTRY=air ;;
-            esac
-            make -j $(nproc) Eos_Model=${EOS} Chemistry_Model=${CHEMISTRY} Transport_Model=${TYPE} ${MAKE_ARGS}
-            if [ ${HOST_BUILD} = true ]; then
-              ${EXE} inputs.2d_${TYPE}
-              case ${TYPE} in
-                Manifold) ${EXE} inputs.2d_Network ;;
-                Simple)   run_simple ;;
-              esac
-            fi
-            make realclean
-          done
-          if [ "${{matrix.comp}}" = gnu ]; then
-            printf "\n-------- Simple (LiDryer, multicomponent diffusion) --------\n"
-            make -j $(nproc) Eos_Model=Fuego Chemistry_Model=LiDryer Transport_Model=Simple ${MAKE_ARGS}
-            run_simple
-            make realclean
-            printf "\n-------- Simple (LiDryer, LCT models not compiled in) --------\n"
-            make -j $(nproc) Eos_Model=Fuego Chemistry_Model=LiDryer Transport_Model=Simple USE_LCT_TRANSPORT=FALSE ${MAKE_ARGS}
-            ${EXE} inputs.2d_Simple
-            ${EXE} inputs.2d_Simple_Matrix
-            make realclean
-          fi
-      - name: Test EOS
-        working-directory: Testing/Exec/EosEval
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          for TYPE in Fuego GammaLaw Soave-Redlich-Kwong ${MANIFOLD}; do
-            printf "\n-------- ${TYPE} --------\n"
-            case ${TYPE} in
-              Fuego)               CHEMISTRY=LiDryer; TRANSPORT=Constant ;;
-              Soave-Redlich-Kwong) CHEMISTRY=LiDryer; TRANSPORT=Simple ;;
-              *)                   CHEMISTRY=Null;    TRANSPORT=Constant ;;
-            esac
-            make -j $(nproc) Eos_Model=${TYPE} Chemistry_Model=${CHEMISTRY} Transport_Model=${TRANSPORT} ${MAKE_ARGS}
-            if [ ${HOST_BUILD} = true ]; then
-              if [ ${TYPE} = Manifold ]; then
-                ${EXE} inputs.2d.table2d
-                ${EXE} inputs.2d.network
-              else
-                ${EXE} inputs.2d
-              fi
-            fi
-            make realclean
-          done
-      - name: Test Integration
-        working-directory: Testing/Exec/ReactEval
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          # Mechanism, then any extra run arguments
-          for SPEC in "drm19" "LiDryer fuel_name=H2"; do
-            read -r CHEMISTRY EXTRA <<< "${SPEC}"
-            printf "\n-------- ${CHEMISTRY} --------\n"
-            make -j $(nproc) Eos_Model=Fuego Chemistry_Model=${CHEMISTRY} ${MAKE_ARGS}
-            if [ ${HOST_BUILD} = true ]; then
-              for TYPE in Cvode Arkode RK64; do
-                printf "\n-------- ${TYPE} --------\n"
-                for INPUT in inputs.3d_Array4 inputs.3d_1dArray; do
-                  ${EXE} ${INPUT} ${EXTRA} ode.dt=1.e-05 ode.ndt=100 chem_integrator="Reactor${TYPE}"
-                done
-              done
-            fi
-            make realclean
-          done
-      - name: Test Ignition delay
-        if: env.HOST_BUILD == 'true'
-        working-directory: Testing/Exec/IgnitionDelay
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          pip install numpy
-          make -j $(nproc) Eos_Model=Fuego Chemistry_Model=dodecane_lu ${MAKE_ARGS}
-          bash exec_ignDelay.sh firstpass
-          python check_ignDelay.py
-          rm log PPreaction.txt inputs/inputs.0d_refine
-          make realclean
-          make -j $(nproc) Eos_Model=Manifold Transport_Model=Manifold Manifold_Dim=1 Chemistry_Model=Null ${MAKE_ARGS}
-          bash exec_ignDelay.sh manifold
-          python check_ignDelay.py 0.0766 10
-          make realclean
-      - name: Test Jacobian
-        if: env.HOST_BUILD == 'true'
-        working-directory: Testing/Exec/Jacobian
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          MECH=${PELE_PHYSICS_HOME}/Mechanisms/dodecane_lu_qss
-          (
-            cd ${PELE_PHYSICS_HOME}/Support/ceptr
-            poetry install
-            poetry run qssa -f ${MECH}/skeletal.yaml -n ${MECH}/non_qssa_list.yaml
-            poetry run convert -f ${MECH}/qssa.yaml --qss_format_input ${MECH}/qssa_input_non_optimized.toml --qss_symbolic_jacobian
-          )
-          make TPL DEBUG=TRUE TINY_PROFILE=TRUE ${{matrix.amrex_build_args}}
-          make -j $(nproc) Eos_Model=Fuego Chemistry_Model=dodecane_lu_qss DEBUG=TRUE TINY_PROFILE=TRUE USE_CCACHE=TRUE ${{matrix.amrex_build_args}}
-          ./Pele3d.${{matrix.comp}}.DEBUG.TPROF.ex
-          make realclean
-      - name: Ccache Report
-        if: always()
-        run: |
-          ccache -s
-          du -hs ${HOME}/.cache/ccache
-      # Trims the cache to what this run used and saves it, on development
-      # only and only after a successful job.
-      - name: Save Ccache
-        uses: ./.github/actions/save-ccache
-      # Warnings in the host builds fail the job (count_warnings.sh); the GPU
-      # compilers' are not counted. After Save Ccache, so that warnings do
-      # not stop development saving its cache, and also after a failed build
-      # step, to list the warnings that came before it.
-      - name: Warnings Report
-        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
+    uses: ./.github/workflows/pele-tests.yml
+    with:
+      pelephysics-path: .
+      cmake-args: -DPELE_ENABLE_TINY_PROFILE=ON
+      # gcc and clang in 2D; the 3D and EB code (UtilityUnitTest, PMFReader,
+      # the 3D and EB radiation tests, Spray built only); gcc's coverage of
+      # Source; the 2D tests with the sanitizers and AMReX's checks; and
+      # single precision, built but not run (the tests' checks are set for
+      # double). Jacobian checks what CEPTR generates: on gcc 2D its
+      # mechanism is regenerated first (with Python 3.11: CEPTR needs < 3.12).
+      configs: >-
+        [{"name": "gnu", "label": "gcc, 2D: build and run",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++",
+          "setup": ".github/scripts/regenerate_jacobian_mechanism.sh", "python": "3.11"},
+         {"name": "llvm", "label": "clang, 2D: build and run",
+          "cmake_args": "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"},
+         {"name": "gnu-3d-eb", "label": "gcc, 3D EB: build and run",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_DIM=3 -DPELE_ENABLE_EB=ON"},
+         {"name": "coverage", "label": "gcc, 2D: coverage", "preset": "coverage",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
+         {"name": "checked", "label": "gcc, 2D: sanitizers and AMReX checks", "preset": "checked",
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"},
+         {"name": "single", "label": "gcc, 2D, single: build only", "build_only": true,
+          "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPELE_PRECISION=SINGLE"}]
 
-  # Soot, spray and radiation need an AMReX library with particles and linear
-  # solvers, which the other unit tests do not, so they have their own.
-  Soot-Spray-Radiation:
-    needs: Detect-Changes
+  # The GNUmake build (Testing/Exec/Make.PelePhysics and the Make.package
+  # files), which the CMake builds above do not read: built, not run (the
+  # CMake tests run the same code), against one AMReX library. The builds
+  # reach the Make.package files of Eos, Transport, Reactions (with
+  # SUNDIALS), the Manifold models, Soot, Spray, Radiation and most of
+  # Utility: a source missing from one of those fails to link here. Not
+  # TurbForcing or MeshMap, which Make.PelePhysics does not include.
+  GNUmake:
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        comp: [gnu, llvm, cuda, hip, sycl]
-        include:
-          # As in Transport-EOS-Reactions: the host builds are run, with
-          # strict warnings counted, and the GPU backends are only compiled.
-          - comp: gnu
-            host: true
-            amrex_build_args: 'COMP=gnu'
-            amrex_build_flags: '--comp=gnu'
-          - comp: llvm
-            host: true
-            amrex_build_args: 'COMP=llvm'
-            amrex_build_flags: '--comp=llvm'
-          - comp: cuda
-            amrex_build_args: 'COMP=gnu USE_CUDA=TRUE'
-            amrex_build_flags: '--comp=gnu --with-cuda=yes'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_cuda.sh'
-          - comp: hip
-            amrex_build_args: 'USE_HIP=TRUE AMD_ARCH=gfx90a LIBRARY_LOCATIONS=/opt/rocm/lib'
-            amrex_build_flags: '--with-hip=yes'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
-          - comp: sycl
-            # One device image per link, as in Transport-EOS-Reactions.
-            amrex_build_args: 'USE_SYCL=TRUE SYCL_SPLIT_KERNEL=FALSE SYCL_PARALLEL_LINK_JOBS=4'
-            amrex_build_flags: '--with-sycl=yes'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_dpcpp.sh'
-            ccache_depend: true
-    env:
-      PELE_PHYSICS_HOME: ${{github.workspace}}
-      MAKE_ARGS: TINY_PROFILE=TRUE USE_CCACHE=TRUE USE_AMREX_LIB=TRUE ${{matrix.amrex_build_args}}
-      EXE: ./Pele2d.${{matrix.comp}}.TPROF.ex
-      HOST_BUILD: ${{matrix.host == true}}
-      # The GPU backends are only compiled, so one soot variant (6 moments)
-      # is enough there
-      SOOT_MOMENTS: ${{matrix.host && '3 6' || '6'}}
-      # Likewise for radiation: RadProps and POneSingleAF add no headers to
-      # the other tests' coverage, so the GPU backends skip them
-      RAD_TESTS: ${{matrix.host && 'RadProps RadCoupling POneSingle POneSingleAF POneMultiAF' || 'RadCoupling POneSingle POneMultiAF'}}
-      # Strict warnings for the host builds, as in Transport-EOS-Reactions.
-      XTRA_CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
-      BUILD_LOG: ${{github.workspace}}/build-output.txt
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Set Up Ccache
-        uses: ./.github/actions/setup-ccache
-        with:
-          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}
-          depend: ${{matrix.ccache_depend == true}}
-      - name: Compiler Dependencies
-        if: matrix.dependency_cmds
-        run: ${{matrix.dependency_cmds}}
-      - name: SUNDIALS and AMReX
-        working-directory: Testing/Exec/Soot
-        run: |
-          # Not logged for Warnings Report, as in Transport-EOS-Reactions.
-          make TPL ${{matrix.amrex_build_args}}
-          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
-          ./configure --dim=2 --with-mpi=no --enable-particle=yes --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./ --enable-tiny-profile=yes ${{matrix.amrex_build_flags}}
-          make -j $(nproc) ${{matrix.amrex_build_args}} USE_CCACHE=TRUE USE_SUNDIALS=TRUE SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
-          make install
-      - name: Test Soot
-        working-directory: Testing/Exec/Soot
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          for NMOM in ${SOOT_MOMENTS}; do
-            printf "\n-------- ${NMOM} moments --------\n"
-            make -j $(nproc) NUM_SOOT_MOMENTS=${NMOM} ${MAKE_ARGS}
-            if [ ${HOST_BUILD} = true ]; then ${EXE} inputs; fi
-            make realclean
-          done
-      - name: Test Spray
-        working-directory: Testing/Exec/Spray
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          make -j $(nproc) ${MAKE_ARGS}
-          if [ ${HOST_BUILD} = true ]; then ${EXE} inputs; fi
-          make realclean
-      - name: Test Radiation
-        working-directory: Testing/Exec/Radiation
-        run: |
-          make() { "${GITHUB_WORKSPACE}/.github/scripts/logged_make.sh" "$@"; }
-          # The EB tests and POneMulti are 3D only
-          for TEST in ${RAD_TESTS}; do
-            printf "\n-------- ${TEST} --------\n"
-            # The AMReX library above is built with SUNDIALS
-            make -j $(nproc) TEST=${TEST} USE_SUNDIALS=TRUE ${MAKE_ARGS}
-            if [ ${HOST_BUILD} = true ]; then
-              # Each test has its own executable, tst<TEST>2d.<...>.ex
-              RAD_EXE=${EXE/Pele/tst${TEST}}
-              ${RAD_EXE} inputs/inputs.tst${TEST}
-              if [ ${TEST} = POneMultiAF ]; then
-                ${RAD_EXE} inputs/inputs.tst${TEST}LevbyLev
-              fi
-            fi
-          done
-          make realclean
-      - name: Ccache Report
-        if: always()
-        run: |
-          ccache -s
-          du -hs ${HOME}/.cache/ccache
-      - name: Save Ccache
-        uses: ./.github/actions/save-ccache
-      - name: Warnings Report
-        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
+    uses: ./.github/workflows/pele-gnumake.yml
+    with:
+      pelephysics-path: .
+      label: 'gcc, 2D: build only'
+      make-args: COMP=gnu USE_CCACHE=TRUE USE_AMREX_LIB=TRUE
+      setup: .github/scripts/build_gnumake_libraries.sh
+      builds: >-
+        [{"dir": "Testing/Exec/UtilityUnitTest"},
+         {"dir": "Testing/Exec/ReactEval"},
+         {"dir": "Testing/Exec/TranEval"},
+         {"dir": "Testing/Exec/TranEval", "args": "USE_MANIFOLD=TRUE"},
+         {"dir": "Testing/Exec/Soot"},
+         {"dir": "Testing/Exec/Spray"},
+         {"dir": "Testing/Exec/Radiation", "args": "TEST=POneMultiAF USE_SUNDIALS=TRUE"}]
 
-  # The same tests built with CMake (CMakeLists.txt, through
-  # Support/cmake/PelePhysicsLib.cmake) and run with ctest (Support/testing,
-  # the harness PeleC and PeleLMeX share). Alongside the make jobs above
-  # until it has run green for a while, then in their place; not in
-  # CI-Status until then.
-  Tests-CMake:
-    needs: Detect-Changes
+  # The GPU builds (compile-only: the runners have no device), and only
+  # their covering set (pele-covering-set: every source and option value
+  # once), and clang-tidy over the tests' CMake builds, 2D and 3D EB, for the
+  # code PeleC's and PeleLMeX's builds (downstream.yml) do not reach: the
+  # workflow PeleC and PeleLMeX call too (pele-ci.yml).
+  Pele-CI:
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        comp: [gnu, llvm, cuda, hip, sycl]
-        include:
-          # As in the make jobs: the host builds are run, with strict
-          # warnings counted, and the GPU backends are only compiled.
-          - comp: gnu
-            host: true
-            cmake_args: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'
-          - comp: llvm
-            host: true
-            cmake_args: '-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++'
-          - comp: cuda
-            cmake_args: '-DPELE_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=80'
-            dependency_cmds: '.github/workflows/dependencies/dependencies_cuda.sh'
-          - comp: hip
-            # ROCm's clang (dependencies_hip.sh puts it first on PATH)
-            cmake_args: >-
-              -DPELE_ENABLE_HIP=ON -DCMAKE_C_COMPILER=$(which clang)
-              -DCMAKE_CXX_COMPILER=$(which clang++) -DAMReX_AMD_ARCH=gfx90a
-              -DCMAKE_HIP_ARCHITECTURES=gfx90a -DAMDGPU_TARGETS=gfx90a
-              -DGPU_TARGETS=gfx90a -DAMReX_GPU_RDC=OFF
-            dependency_cmds: '.github/workflows/dependencies/dependencies_hip.sh'
-          - comp: sycl
-            # One device image per link, as in the make jobs.
-            cmake_args: >-
-              -DPELE_ENABLE_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx
-              -DCMAKE_CXX_FLAGS=-fsycl -DAMReX_SYCL_SPLIT_KERNEL=OFF
-              -DAMReX_PARALLEL_LINK_JOBS=4
-            dependency_cmds: '.github/workflows/dependencies/dependencies_dpcpp.sh'
-            ccache_depend: true
-    env:
-      HOST_BUILD: ${{matrix.host == true}}
-      # Strict warnings for the host builds, as in the make jobs (CMake reads
-      # CXXFLAGS at the first configure).
-      CXXFLAGS: ${{matrix.host && '-Wshadow -Woverloaded-virtual -Wunreachable-code' || ''}}
-      BUILD_LOG: ${{github.workspace}}/build-output.txt
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      # Also sets CMAKE_<LANG>_COMPILER_LAUNCHER=ccache.
-      - name: Set Up Ccache
-        uses: ./.github/actions/setup-ccache
-        with:
-          key: ccache-${{github.workflow}}-${{github.job}}-${{matrix.comp}}
-          depend: ${{matrix.ccache_depend == true}}
-      - name: Compiler Dependencies
-        if: matrix.dependency_cmds
-        run: ${{matrix.dependency_cmds}}
-      - name: Configure
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DPELE_ENABLE_TINY_PROFILE=ON \
-            ${{matrix.cmake_args}}
-      - name: Build
-        run: |
-          set -o pipefail
-          # -Otarget: each compile's output in one piece, for Warnings Report
-          cmake --build build --parallel $(nproc) -- -Otarget 2>&1 | tee "${BUILD_LOG}"
-      - name: Test
-        if: env.HOST_BUILD == 'true'
-        run: ctest --test-dir build --output-on-failure --parallel $(nproc)
-      - name: Ccache Report
-        if: always()
-        run: |
-          ccache -s
-          du -hs ${HOME}/.cache/ccache
-      - name: Save Ccache
-        uses: ./.github/actions/save-ccache
-      - name: Warnings Report
-        if: ${{ !cancelled() && env.HOST_BUILD == 'true' }}
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh "${BUILD_LOG}"
+    permissions:
+      actions: read  # the clang-tidy databases of earlier runs
+      contents: read
+    uses: ./.github/workflows/pele-ci.yml
+    with:
+      pelephysics-path: .
+      build-target: pele-covering-set
+      # The tiny profiler's code too, as the GPU builds compiled it before;
+      # and single precision once, on CUDA (compile-only, as the codes' single
+      # builds are build-only: the tests' checks are set for double)
+      gpu: >-
+        [{"backend": "cuda", "label": "CUDA", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
+         {"backend": "cuda", "name": "cuda-single", "label": "CUDA, single",
+          "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON -DPELE_PRECISION=SINGLE"},
+         {"backend": "hip", "label": "HIP", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"},
+         {"backend": "sycl", "label": "SYCL", "cmake_args": "-DPELE_ENABLE_TINY_PROFILE=ON"}]
+      lint: >-
+        [{"name": "2d", "label": "2D"},
+         {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
 
-  # CodeQL over the test builds (.github/scripts/test_builds.sh), 2D and
-  # 3D EB: the one analysis of PelePhysics' code, which PeleC and PeleLMeX
-  # leave out of theirs. Report-only (not in CI-Status), so that a CodeQL or
-  # upload outage does not block a PR.
-  Lint-codeql:
-    needs: Detect-Changes
+  # CodeQL over the covering set, 2D and 3D EB: the one analysis of
+  # PelePhysics' code, which PeleC and PeleLMeX leave out of theirs.
+  # Report-only (not in CI-Status), so that a CodeQL or upload outage does
+  # not block a PR. 2D's set, about three times 3D EB's, is split in two
+  # jobs (pele-covering-set-1 and -2), uploaded together as one category.
+  CodeQL:
+    needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
     permissions:
       actions: read
       contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - config: 2d
-            amrex_flags: '--dim=2'
-          - config: 3d-eb
-            amrex_flags: '--dim=3 --enable-eb=yes'
-    env:
-      PELE_PHYSICS_HOME: ${{github.workspace}}
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      # Before CodeQL starts, so not analysed. One library for every test:
-      # particles for Spray, linear solvers for Radiation.
-      - name: SUNDIALS and AMReX
-        working-directory: Testing/Exec/Soot
-        run: |
-          make TPL COMP=gnu
-          cd ${PELE_PHYSICS_HOME}/Submodules/amrex
-          ./configure ${{matrix.amrex_flags}} --with-mpi=no --enable-particle=yes --with-fortran=no --enable-linear-solver=yes --enable-linear-solver-incflo=no --enable-linear-solver-em=no --enable-fortran-api=no --prefix=./ --comp=gnu
-          make -j $(nproc) COMP=gnu USE_SUNDIALS=TRUE SUNDIALS_HOME=${PELE_PHYSICS_HOME}/ThirdParty/INSTALL/*/
-          make install
-      - name: CodeQL
-        uses: ./.github/actions/codeql
-        with:
-          # No ccache: CodeQL sees only the compiles that run
-          build: .github/scripts/test_builds.sh compile ${{matrix.config}}
-          category: /language:cpp/config:${{matrix.config}}
-          exclude: |
-            -**/Mechanisms/**
-
-  # clang-tidy over the test builds' compile commands (test_builds.sh), for
-  # the code PeleC's and PeleLMeX's builds (downstream.yml) do not reach.
-  Lint-clang-tidy:
-    needs: Detect-Changes
-    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    permissions:
-      contents: read
-      actions: read  # the clang-tidy databases of earlier runs
-    env:
-      BUILD_DIR: ${{github.workspace}}/build-clang-tidy
-      # SUNDIALS writes the time of its configure into sundials_config.h
-      # unless these are set, which would change the hash of every unit that
-      # includes it (see Support/clang-tidy/build.cmake)
-      CI_JOB_ID: 1
-      CI_JOB_STARTED_AT: 1
-    steps:
-      - name: Clone PelePhysics
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Set Up Clang-Tidy
-        uses: ./.github/actions/setup-clang-tidy
-        with:
-          name: pelephysics
-          pelephysics-dir: .
-      # The SUNDIALS headers that the reactors and radiation include
-      - name: SUNDIALS
-        working-directory: Testing/Exec/Soot
-        run: make TPL COMP=llvm DEBUG=TRUE
-      - name: Compile commands
-        run: |
-          for CONFIG in 2d 3d-eb; do
-            .github/scripts/test_builds.sh commands ${CONFIG} ${BUILD_DIR}
-          done
-      - name: Check
-        uses: ./.github/actions/run-clang-tidy
-        with:
-          build-dir: ${{env.BUILD_DIR}}
+    uses: ./.github/workflows/pele-codeql.yml
+    with:
+      pelephysics-path: .
+      build-target: pele-covering-set
+      configs: >-
+        [{"name": "2d", "label": "2D 1/2", "target": "pele-covering-set-1", "part": 1},
+         {"name": "2d", "label": "2D 2/2", "target": "pele-covering-set-2", "part": 2},
+         {"name": "3d-eb", "label": "3D EB", "cmake_args": "-DPELE_DIM=3 -DPELE_ENABLE_EB=ON"}]
 
   # The one check for branch protection to require. A job skipped by its own
   # `if:` (docs-only changes) does not expand its matrix, so its per-entry
@@ -648,10 +222,15 @@ jobs:
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Formatting, Codespell, Clang-Tidy-Config, Lint-clang-tidy, Testing-Support, CEPTR, Transport-EOS-Reactions, Soot-Spray-Radiation]
+    needs: [Detect-Changes, Checks, Clang-Tidy-Config, Testing-Support, CEPTR, Tests, GNUmake, Pele-CI]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Check the job results
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Clone the Actions
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/actions
+      - name: Check the Job Results
+        uses: ./.github/actions/ci-status
+        with:
+          needs: ${{ toJSON(needs) }}

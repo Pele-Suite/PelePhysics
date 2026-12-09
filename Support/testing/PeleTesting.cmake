@@ -47,9 +47,23 @@
 # with fcompare (PELE_TESTING_FCOMPARE, or AMReX's, built if the code
 # doesn't), and the two runs' summaries too.
 
-# Every test runs with FPE traps when PELE_ENABLE_FPE_TRAP_FOR_TESTS is on
-# (not on macOS), and under MPI when PELE_ENABLE_MPI is on: on PELE_NP ranks
-# (4, or 2 with a GPU) unless the test says otherwise.
+# Every test runs with FPE traps when PELE_ENABLE_FPE_TRAP_FOR_TESTS is on and
+# AMReX is built for them (see pele_fpe_options; not on macOS), and under MPI
+# when PELE_ENABLE_MPI is on: on PELE_NP ranks (4, or 2 with a GPU) unless the
+# test says otherwise. In a checked build
+# (Support/testing/checked.cmake, PELE_SANITIZERS) the sanitizers' run-time
+# options are set: no leak check yet (AMReX, SUNDIALS and MPI keep memory to
+# the end), and each UndefinedBehaviorSanitizer report with its stack; those
+# in ASAN_OPTIONS and UBSAN_OPTIONS when ctest runs come after, and win. A
+# WILL_FAIL test passes on any failure, a sanitizer's report included.
+
+# PELE_SANITIZERS without the sanitizers in the flags: checked.cmake given to
+# a build directory whose cache already had the flags
+if(PELE_SANITIZERS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+  message(FATAL_ERROR "PELE_SANITIZERS is on, but CMAKE_CXX_FLAGS has no "
+    "-fsanitize: configure with Support/testing/checked.cmake in a new build "
+    "directory, or with cmake --fresh")
+endif()
 
 # The ranks a test runs on, and the MPI launch for them ("" without MPI).
 function(_pele_ranks out_np out_mpi ranks)
@@ -69,14 +83,59 @@ function(_pele_ranks out_np out_mpi ranks)
   set(${out_mpi} "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}" PARENT_SCOPE)
 endfunction()
 
-# AMReX's run-time options for FPE traps, as a list.
-function(_pele_fpe_options out)
-  if(PELE_ENABLE_FPE_TRAP_FOR_TESTS AND NOT APPLE)
-    set(${out} amrex.signal_handling=1 amrex.fpe_trap_invalid=1 amrex.fpe_trap_zero=1
-               amrex.fpe_trap_overflow=1 PARENT_SCOPE)
-  else()
-    set(${out} amrex.signal_handling=0 PARENT_SCOPE)
+# AMReX's run-time options for FPE traps, as a list: the traps when
+# PELE_ENABLE_FPE_TRAP_FOR_TESTS is on and the code is built for them (not
+# on macOS). Public, for a code's own tests; call it after adding AMReX.
+#
+# Optimized code may evaluate both sides of a guarded expression
+# (b > 0 ? a/b : 0) in vector lanes whose results it then discards: GCC with
+# -fno-trapping-math (AMReX's default in non-Debug GCC builds since AMReX
+# 26.12) and Clang always. The FP exceptions that raises change no result,
+# but traps report them, and no rewrite of the guard prevents it
+# (AMReX-Codes/amrex#6309). AMReX built with AMReX_TESTING compiles for
+# trapping instead (GCC without -fno-trapping-math, Clang's C++ with
+# -ffp-exception-behavior=maytrap, not its C: SUNDIALS), and fills new
+# FABs with signalling NaN, which the traps catch when read unset; CI's
+# tests build it so. GCC Debug builds are safe as they are. Otherwise the
+# tests run without traps, and configure says so once.
+function(pele_fpe_options out)
+  get_property(opts GLOBAL PROPERTY PELE_TESTING_FPE_OPTIONS)
+  if(NOT opts)
+    set(built OFF)
+    if(TARGET amrex)
+      # Built here: AMReX links Flags_FP_EXCEPTIONS exactly when built for
+      # traps (AMReX_TESTING, or AMReX_FPE, which the Pele codes keep off)
+      get_target_property(libs amrex LINK_LIBRARIES)
+      if("${libs}" MATCHES "Flags_FP_EXCEPTIONS")
+        set(built ON)
+      elseif(AMReX_TESTING)
+        message(FATAL_ERROR "pele_fpe_options: AMReX_TESTING is on, but amrex does not link "
+          "Flags_FP_EXCEPTIONS: has AMReX changed how it builds for traps?")
+      elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+        set(built ON)
+      endif()
+    elseif(TARGET AMReX::amrex)
+      # Installed: it exports AMReX_FPE, and its flags for trapping reach
+      # the code's own sources with GCC only
+      if(AMReX_FPE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        set(built ON)
+      endif()
+    else()
+      message(FATAL_ERROR "pele_fpe_options: call it after adding AMReX")
+    endif()
+    set(opts amrex.signal_handling=0)
+    if(PELE_ENABLE_FPE_TRAP_FOR_TESTS AND NOT APPLE)
+      if(built)
+        set(opts amrex.signal_handling=1 amrex.fpe_trap_invalid=1 amrex.fpe_trap_zero=1
+                 amrex.fpe_trap_overflow=1)
+      else()
+        message(STATUS "FPE traps in the tests: off, AMReX is not built for them "
+          "(configure with -DAMReX_TESTING=ON)")
+      endif()
+    endif()
+    set_property(GLOBAL PROPERTY PELE_TESTING_FPE_OPTIONS "${opts}")
   endif()
+  set(${out} ${opts} PARENT_SCOPE)
 endfunction()
 
 # Registers a test: bash runs cmd in dir.
@@ -94,6 +153,11 @@ function(_pele_register name cmd dir np labels logs timeout cost no_ci will_fail
   endif()
   if(will_fail)
     set_tests_properties(${name} PROPERTIES WILL_FAIL TRUE)
+  endif()
+  if(PELE_SANITIZERS)
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                 ASAN_OPTIONS=string_prepend:detect_leaks=0:
+                 UBSAN_OPTIONS=string_prepend:print_stacktrace=1:)
   endif()
 endfunction()
 
@@ -166,7 +230,7 @@ function(pele_add_test)
     set(T_TIMEOUT 7200)
   endif()
   _pele_ranks(np mpi "${T_RANKS}")
-  _pele_fpe_options(fpe)
+  pele_fpe_options(fpe)
   _pele_sh(args ${T_INPUT} ${T_ARGS} ${fpe})
   set(cmd "set -o pipefail && ${mpi} ${T_COMMAND} ${MPIEXEC_POSTFLAGS} ${args} 2>&1 | tee ${T_NAME}.log")
   _pele_register(${T_NAME} "${cmd}" ${T_WORKING_DIRECTORY} ${np} "${T_LABELS}"
@@ -486,7 +550,7 @@ function(pele_add_case)
 
   # Run-time options, as shell words (_pele_run puts them in order).
   set(input ${C_INPUT})
-  _pele_fpe_options(fpe)
+  pele_fpe_options(fpe)
   set(o ${PELE_TESTING_RUNTIME_OPTIONS} ${fpe})
   if("conservation" IN_LIST C_CHECKS AND C_DOMAIN STREQUAL "open")
     list(APPEND o ${PELE_TESTING_OPEN_BUDGET_OPTIONS})

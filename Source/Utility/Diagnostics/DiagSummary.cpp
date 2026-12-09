@@ -3,11 +3,14 @@
 
 #include <AMReX_Math.H>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <map>
+#include <type_traits>
 
 void
 DiagSummary::init(const std::string& a_prefix, std::string_view a_diagName)
@@ -63,6 +66,20 @@ DiagSummary::addVars(amrex::Vector<std::string>& a_varList)
 }
 
 namespace {
+// Whether v is finite, from its exponent bits: no floating-point comparison,
+// which could raise the invalid exception on NaN (and trap with
+// amrex.fpe_trap_invalid) where the compiler assumes no traps, as in GCC
+// builds with -fno-trapping-math (AMReX's default for optimized builds).
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
+finite_bits(amrex::Real v) noexcept
+{
+  using U =
+    std::conditional_t<sizeof(amrex::Real) == 8, std::uint64_t, std::uint32_t>;
+  constexpr U exp_mask =
+    (sizeof(amrex::Real) == 8) ? U(0x7ff0'0000'0000'0000ULL) : U(0x7f80'0000U);
+  return (std::bit_cast<U>(v) & exp_mask) != exp_mask;
+}
+
 // Over the cells kept by the masks, for one field: the fluid volume, the
 // sums of v V, |v| V and v^2 V, the number of cells where v is not finite
 // (NaN or Inf), which the other values leave out (amrex::min and max drop a
@@ -105,7 +122,7 @@ localMoments(
         }
         const Real vol = varrs[box_no](i, j, k);
         const Real v = sarrs[box_no](i, j, k, a_comp);
-        if (!amrex::Math::isfinite(v)) {
+        if (!finite_bits(v)) {
           return {vol, 0.0, 0.0, 0.0, 1.0, big, lowest};
         }
         return {vol, v * vol, std::abs(v) * vol, v * v * vol, 0.0, v, v};
