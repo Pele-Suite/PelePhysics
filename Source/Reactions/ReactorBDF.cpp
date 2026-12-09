@@ -81,13 +81,12 @@ get_bdf_matrix_and_rhs(
     -bdfp.FCOEFFMAT[tstepscheme][0] *
     Jmat1d[(NUM_SPECIES + 1) * (NUM_SPECIES + 1) - 1];
 
-  // FIXME: need to change this to Ordering
-  utils::fKernelSpec<utils::YCOrder>(
+  utils::fKernelSpec<ReactorBDF::Ordering>(
     0, 1, current_time - time_init, reactor_type, soln, ydot, rhoe_init,
     rhoesrc_ext, rYsrc_ext);
 
   if (tstepscheme == TRPZSCHEME) {
-    utils::fKernelSpec<utils::YCOrder>(
+    utils::fKernelSpec<ReactorBDF::Ordering>(
       0, 1, current_time - time_init, reactor_type, soln_n, ydot_n, rhoe_init,
       rhoesrc_ext, rYsrc_ext);
   }
@@ -230,7 +229,7 @@ ReactorBDF::react(
     amrex::Real rho = 0.0;
     amrex::Real massfrac[NUM_SPECIES] = {0.0};
     for (int i = 0; i < neq; i++) {
-      soln_n[i] = d_rY[icell * neq + i];
+      soln_n[i] = d_rY[utils::vec_index<Ordering>(i, icell, ncells)];
     }
     get_rho_and_massfracs(soln_n, rho, massfrac);
 
@@ -238,7 +237,7 @@ ReactorBDF::react(
     amrex::Real rhoesrc_ext[] = {d_rX_src[icell]};
 
     for (int sp = 0; sp < NUM_SPECIES; sp++) {
-      rYsrc_ext[sp] = d_rYsrc[icell * NUM_SPECIES + sp];
+      rYsrc_ext[sp] = d_rYsrc[utils::spec_index<Ordering>(sp, icell, ncells)];
     }
 
     for (int ii = 0; ii < neq; ii++) {
@@ -302,7 +301,7 @@ ReactorBDF::react(
 
     // copy data back
     for (int sp = 0; sp < neq; sp++) {
-      d_rY[icell * neq + sp] = soln_n[sp];
+      d_rY[utils::vec_index<Ordering>(sp, icell, ncells)] = soln_n[sp];
     }
     d_rX[icell] = rhoe_init[0] + dt_react * rhoesrc_ext[0];
   });

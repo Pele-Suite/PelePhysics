@@ -214,6 +214,9 @@ jobs:
     with:
       pelephysics-path: .
       build-target: pele-covering-set
+      # The tests' exact float comparisons (clamping, copies, values read
+      # back) are the point
+      codeql-exclude: -Testing/Exec/**:cpp/equality-on-floats
       configs: >-
         [{"name": "2d", "label": "2D 1/2", "target": "pele-covering-set-1", "part": 1},
          {"name": "2d", "label": "2D 2/2", "target": "pele-covering-set-2", "part": 2},
