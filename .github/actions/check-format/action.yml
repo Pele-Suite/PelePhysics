@@ -6,7 +6,8 @@ description: >-
   version is the one CEPTR formats the generated mechanisms with
   (Support/ceptr/pyproject.toml), so there is one pin for all three codes.
   Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
-  submodule): run after checking out the code.
+  submodule): run after checking out the code and setting up Python 3.13 or
+  newer (actions/setup-python).
 inputs:
   dirs:
     description: The top-level directories to check, separated by spaces or new lines (e.g. "Source Exec").
@@ -22,14 +23,15 @@ runs:
       run: |
         pp="${GITHUB_ACTION_PATH}/../../.."
         # The clang-format==X entry of CEPTR's [project] dependencies
-        version=$(python3 -c 'import sys, tomllib; print(*[d.split("==", 1)[1].strip() for d in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"] if d.replace(" ", "").startswith("clang-format==")])' "${pp}/Support/ceptr/pyproject.toml")
+        # (empty if there is none, so the message below says why)
+        version=$(python3 -c 'import sys, tomllib; print(*[d.split("==", 1)[1].strip() for d in tomllib.load(open(sys.argv[1], "rb")).get("project", {}).get("dependencies", []) if d.replace(" ", "").startswith("clang-format==")])' "${pp}/Support/ceptr/pyproject.toml")
         if [ -z "${version}" ] || [[ "${version}" == *" "* ]]; then
           echo "check-format: no single clang-format pin (\"clang-format==X\") in the dependencies of Support/ceptr/pyproject.toml"
           exit 1
         fi
         # --force: replace a clang-format that pipx already has, of
         # another version
-        pipx install --force "clang-format==${version}"
+        pipx install --force --python python3 "clang-format==${version}"
         # The tracked C++ files under the directories (pathspecs, not a
         # regex, so a directory name is taken as it is)
         read -ra dirs <<< "$(tr -s '[:space:]' ' ' <<< "${DIRS}")"
