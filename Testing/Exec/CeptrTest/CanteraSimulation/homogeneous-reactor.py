@@ -1,8 +1,8 @@
 """Run a homogeneous reactor in Cantera."""
 import argparse
+import csv
 
 import cantera as ct
-import pandas as pd
 
 
 def main():
@@ -45,11 +45,12 @@ def main():
             }
         )
 
-    df = pd.DataFrame(lst)
-
     # Write result to file
     oname = "results.txt"
-    df.to_csv(oname, index=False)
+    with open(oname, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(lst[0]))
+        writer.writeheader()
+        writer.writerows(lst)
 
 
 if __name__ == "__main__":

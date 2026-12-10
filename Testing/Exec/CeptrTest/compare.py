@@ -2,8 +2,8 @@
 import argparse
 
 import matplotlib.pyplot as plt
+import numpy as np
 import numpy.testing as npt
-import pandas as pd
 from matplotlib.backends.backend_pdf import PdfPages
 
 plt.rc("text", usetex=True)
@@ -49,6 +49,12 @@ attrs = {
 }
 
 
+def read_results(fname):
+    """Read a results file (CSV with a header row) as a dict of columns."""
+    data = np.genfromtxt(fname, delimiter=",", names=True)
+    return {name: data[name] for name in data.dtype.names}
+
+
 def main():
     """Compare results."""
     parser = argparse.ArgumentParser(description="")
@@ -60,8 +66,8 @@ def main():
     )
     args = parser.parse_args()
 
-    cdf = pd.read_csv(args.cname)
-    pdf = pd.read_csv(args.pname)
+    cdf = read_results(args.cname)
+    pdf = read_results(args.pname)
 
     fields = ["temperature", "density"]
 
@@ -70,9 +76,9 @@ def main():
 
     for field in fields:
         plt.figure(field)
-        p = plt.plot(cdf.time, cdf[field], lw=2, color=cmap[0], label="Cantera")
+        p = plt.plot(cdf["time"], cdf[field], lw=2, color=cmap[0], label="Cantera")
         p[0].set_dashes(dashseq[0])
-        p = plt.plot(pdf.time, pdf[field], lw=2, color=cmap[1], label="PelePhysics")
+        p = plt.plot(pdf["time"], pdf[field], lw=2, color=cmap[1], label="PelePhysics")
         p[0].set_dashes(dashseq[1])
 
     fname = "plots.pdf"
