@@ -1,0 +1,57 @@
+name: CEPTR
+
+# CEPTR's checks (Support/ceptr), PelePhysics' own: PeleC and PeleLMeX do
+# not call it. PelePhysics-CI calls it as one group (CEPTR / Lint, CEPTR /
+# Tests) and CI-Status waits for the group, so a check added here needs no
+# change there. The tests wait for Lint, as the builds wait for Checks: a
+# change that fails ruff is fixed and pushed again first.
+on:
+  workflow_call:
+
+# Run steps with bash -eo pipefail, so a failing command stops the step.
+defaults:
+  run:
+    shell: bash
+    working-directory: Support/ceptr
+
+jobs:
+  # ruff needs none of CEPTR's dependencies, nor a Python matrix
+  Lint:
+    runs-on: ubuntu-latest
+    env:
+      # The ruff in pyproject.toml's dev dependencies
+      RUFF: ruff==0.17.6
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      # pipx is on the runner: no Python setup or install step
+      - name: Formatting with ruff
+        run: pipx run ${RUFF} format --diff .
+      - name: Lint with ruff
+        run: pipx run ${RUFF} check .
+
+  Tests:
+    name: Tests (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
+    needs: Lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.11']
+        poetry-version: ['1.4.2']
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{matrix.python-version}}
+      - name: Install Poetry
+        run: pipx install poetry==${{matrix.poetry-version}}
+      - name: Install Dependencies using Poetry
+        run: poetry install
+      - name: Run tests
+        run: poetry run pytest
+      - name: Convert air mechanism
+        run: poetry run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
+      - name: Convert LiDryer mechanism
+        run: poetry run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
