@@ -57,25 +57,6 @@ jobs:
       - name: Check .clang-tidy
         run: python3 Support/clang-tidy/pele_clang_tidy.py config --check
 
-  CEPTR-Lint:
-    # ruff needs none of CEPTR's dependencies, nor a Python matrix
-    needs: Detect-Changes
-    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ${{github.workspace}}/Support/ceptr
-    env:
-      # The ruff in pyproject.toml's dev dependencies
-      RUFF: ruff==0.17.6
-    steps:
-      - uses: actions/checkout@v7
-      # pipx is on the runner images: no third-party action needed
-      - name: Formatting with ruff
-        run: pipx run ${RUFF} format --diff .
-      - name: Lint with ruff
-        run: pipx run ${RUFF} check .
-
   # The checkers PeleC and PeleLMeX tests call (Support/testing), on
   # synthetic outputs: seconds, so on every change.
   Testing-Support:
@@ -86,34 +67,12 @@ jobs:
       - name: Run the tests
         run: pipx run pytest -q Support/testing
 
+  # CEPTR's checks, as one group (ceptr.yml): ruff, then its tests on each
+  # Python version and the conversion of two mechanisms.
   CEPTR:
-    name: CEPTR (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
     needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.10', '3.11']
-        poetry-version: ['1.4.2']
-    defaults:
-      run:
-        working-directory: ${{github.workspace}}/Support/ceptr
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{matrix.python-version}}
-      - name: Install Poetry
-        run: pipx install poetry==${{matrix.poetry-version}}
-      - name: Install Dependencies using Poetry
-        run: poetry install
-      - name: Run tests
-        run: poetry run pytest
-      - name: Convert air mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
-      - name: Convert LiDryer mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
+    uses: ./.github/workflows/ceptr.yml
 
   # PelePhysics' tests (Testing/Exec), built with CMake (CMakeLists.txt,
   # through Support/cmake/PelePhysicsLib.cmake) and run with ctest
@@ -246,7 +205,7 @@ jobs:
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build.
   CI-Status:
-    needs: [Detect-Changes, Checks, Clang-Tidy-Config, Testing-Support, CEPTR-Lint, CEPTR, Tests, GNUmake, Pele-CI]
+    needs: [Detect-Changes, Checks, Clang-Tidy-Config, Testing-Support, CEPTR, Tests, GNUmake, Pele-CI]
     if: always()
     runs-on: ubuntu-latest
     # The run's jobs and their annotations, to tell a macOS job that never
