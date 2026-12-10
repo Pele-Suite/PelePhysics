@@ -18,24 +18,17 @@ jobs:
   # ruff needs none of CEPTR's dependencies, nor a Python matrix
   Lint:
     runs-on: ubuntu-latest
+    env:
+      # The ruff in pyproject.toml's dev dependencies
+      RUFF: ruff==0.17.6
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      # The ruff pinned in pyproject.toml's dev dependencies, as check-format
-      # reads clang-format's: one pin for CI and poetry run ruff
-      - name: ruff version
-        run: |
-          version=$(sed -n 's/^ruff = "==\(.*\)"$/\1/p' pyproject.toml)
-          if [ -z "${version}" ]; then
-            echo "no ruff pin (ruff = \"==X\") in Support/ceptr/pyproject.toml"
-            exit 1
-          fi
-          echo "RUFF=ruff==${version}" >> "${GITHUB_ENV}"
       # pipx is on the runner: no Python setup or install step
       - name: Formatting with ruff
-        run: pipx run "${RUFF}" format --diff .
+        run: pipx run ${RUFF} format --diff .
       - name: Lint with ruff
-        run: pipx run "${RUFF}" check .
+        run: pipx run ${RUFF} check .
 
   Tests:
     name: Tests (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})

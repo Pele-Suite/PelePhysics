@@ -21,7 +21,7 @@ pyarrow = "^15.0.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^7.4.0"
-ruff = "==0.17.6"
+ruff = "^0.17.6"
 ipython = "^8.14.0"
 clang-format = "==22.1.8"
 
