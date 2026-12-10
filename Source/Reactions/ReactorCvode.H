@@ -70,6 +70,22 @@ public:
   void close() override;
 
   void print_final_stats(void* cvodemem, bool print_ls_stats);
+
+  // Report a failed CVODE integration of a single cell (CPU box path), then
+  // abort unless cvode.abort_on_failure = 0
+  void report_cell_failure(
+    void* cvode_mem,
+    int flag,
+    const amrex::IntVect& iv,
+    amrex::Real time_start,
+    amrex::Real time_final,
+    amrex::Real T_init,
+    const amrex::Real* y_fail,
+    amrex::Array4<const amrex::Real> const& rY_in,
+    amrex::Array4<const amrex::Real> const& rYsrc_in,
+    amrex::Array4<const amrex::Real> const& T_in,
+    amrex::Array4<const amrex::Real> const& rEner_in,
+    amrex::Array4<const amrex::Real> const& rEner_src_in) const;
   void print_final_stats(void* cvodemem) override
   {
     print_final_stats(cvodemem, true);
@@ -194,6 +210,7 @@ private:
   int m_analytical_jacobian{-1};
   int m_precond_type{-1};
   bool m_clean_init_massfrac{false};
+  bool m_abort_on_failure{true};
 };
 } // namespace pele::physics::reactions
 #endif

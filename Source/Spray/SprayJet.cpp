@@ -70,7 +70,6 @@ SprayJet::SprayJet(std::string jet_name, const amrex::Geometry& geom)
     }
     ps.query("start_time", m_startTime);
     ps.query("end_time", m_endTime);
-    // m_endTime = verylargenum;
 
     ps.get("initial_injection_dpm_time", m_dpm_time_initial_injection);
     ps.get("initial_injection_flow_time", m_flow_time_initial_injection);
@@ -82,7 +81,6 @@ SprayJet::SprayJet(std::string jet_name, const amrex::Geometry& geom)
         (m_dpm_time_final - m_dpm_time_initial_injection);
       set_jet_endtime(
         (m_endTime < final_flow_time ? m_endTime : final_flow_time));
-      // set_jet_endtime(verylargenum);
     }
     m_cur_inj_dpm_time = m_dpm_time_initial_injection;
     m_nxt_inj_flw_time = m_flow_time_initial_injection;

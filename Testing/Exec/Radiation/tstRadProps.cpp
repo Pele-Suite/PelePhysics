@@ -274,8 +274,8 @@ check_gas(PeleRad::PlanckMean const& p)
       close(kappa(p, xc, xh, xo, T, 3 * P), 3 * k, 1e-13),
     "kappa is linear in the composition and in P");
   check(
-    kappa(p, 0, 0, 0, T, P) == 0.001 &&
-      kappa(p, 9e-6, 9e-6, 9e-6, 2000.0, 1e7) == 0.001,
+    kappa(p, 0, 0, 0, T, P) == amrex::Real(0.001) &&
+      kappa(p, 9e-6, 9e-6, 9e-6, 2000.0, 1e7) == amrex::Real(0.001),
     "with no radiating species kappa is the 0.001 cm^-1 floor");
   // In CGS units (PeleC's), P is in dyn/cm^2 and kappa is scaled by 0.1
   check(

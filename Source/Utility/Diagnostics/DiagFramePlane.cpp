@@ -157,7 +157,7 @@ DiagFramePlane::prepare(
     }
     initDomain.setRange(AMREX_SPACEDIM - 1, 0, 1);
     initRealBox.setLo(AMREX_SPACEDIM - 1, 0.0);
-    initRealBox.setHi(AMREX_SPACEDIM - 1, dxlcl[2]);
+    initRealBox.setHi(AMREX_SPACEDIM - 1, dxlcl[AMREX_SPACEDIM - 1]);
     m_geomLev0.define(
       initDomain, initRealBox, a_geoms[0].Coord(),
       amrex::Array<int, AMREX_SPACEDIM>({AMREX_D_DECL(0, 0, 0)}));

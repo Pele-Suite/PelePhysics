@@ -2,13 +2,14 @@ name: Save ccache
 description: >-
   Trims the cache directories set up by setup-ccache to the entries this run
   used, then saves them, when setup-ccache's `save` is true (by default only
-  on development). Use with the default condition, so that it runs only after
-  a successful job: a failed one never reached some files.
+  on development), unless setup-ccache fell back to the distribution's ccache
+  on Linux. Use with the default condition, so that it runs only after a
+  successful job: a failed one never reached some files.
 runs:
   using: composite
   steps:
     - name: Trim the caches
-      if: env.SAVE_CCACHE == 'true'
+      if: env.SAVE_CCACHE == 'true' && env.COMPILER_CACHE_SAVE != 'false'
       shell: bash
       # Hits refresh an entry's mtime, so the entries older than the start of
       # the run are the ones it did not use.
@@ -19,7 +20,7 @@ runs:
         # so it is not saved again (see setup-ccache).
         rm -rf "${HOME}/.cache/ctcache" && mkdir -p "${HOME}/.cache/ctcache"
     - name: Save the caches
-      if: env.SAVE_CCACHE == 'true'
+      if: env.SAVE_CCACHE == 'true' && env.COMPILER_CACHE_SAVE != 'false'
       uses: actions/cache/save@v6
       with:
         path: ${{ env.COMPILER_CACHE_PATH }}

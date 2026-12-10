@@ -125,7 +125,7 @@ testJetInjection(Checker& check, Env& env)
     m.pc->Redistribute();
     const Real dt_inj = test_jet.m_totalInjTime - inj_time0;
     for (const auto& kv : collect(m)) {
-      if (seen.count(kv.first) > 0) {
+      if (seen.contains(kv.first)) {
         continue;
       }
       const PType& p = kv.second;
@@ -212,14 +212,14 @@ testUniformInit(Checker& check)
     for (int dir = 0; dir < 2; ++dir) {
       const Real s = (p.pos(dir) - spec.plo[dir]) / spec.length * np[dir] - 0.5;
       ij[dir] = std::lround(s);
-      vals_ok = vals_ok && std::abs(s - ij[dir]) <= 1.e-12 && ij[dir] >= 0 &&
-                ij[dir] < np[dir];
+      vals_ok = vals_ok && std::abs(s - static_cast<Real>(ij[dir])) <= 1.e-12 &&
+                ij[dir] >= 0 && ij[dir] < np[dir];
     }
     ++lattice[{ij[0], ij[1]}];
-    vals_ok = vals_ok && dropVel(p) == vel && p.rdata(SC::pstateDia) == 3.e-3 &&
-              p.rdata(SC::pstateT) == 310. && p.rdata(SC::pstateY) == 1. &&
-              p.rdata(SC::pstateNumDens) == 7. &&
-              p.rdata(SC::pstateFilmHght) == 0.;
+    vals_ok =
+      vals_ok && dropVel(p) == vel && p.rdata(SC::pstateDia) == Real(3.e-3) &&
+      p.rdata(SC::pstateT) == 310. && p.rdata(SC::pstateY) == 1. &&
+      p.rdata(SC::pstateNumDens) == 7. && p.rdata(SC::pstateFilmHght) == 0.;
   }
   check(
     static_cast<int>(parts.size()) == expect &&

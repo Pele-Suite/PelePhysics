@@ -74,7 +74,7 @@ main(int argc, char* argv[])
     {
       BL_PROFILE("Pele::init()");
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
       for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
            ++mfi) {
@@ -96,7 +96,7 @@ main(int argc, char* argv[])
     {
       BL_PROFILE("Pele::get_cp()");
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
       for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
            ++mfi) {
@@ -116,17 +116,19 @@ main(int argc, char* argv[])
     {
       BL_PROFILE("Pele::get_wdot()");
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
       for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
            ++mfi) {
 
         const amrex::Box& box = mfi.tilebox();
 
+#ifndef USE_GAMMALAW_EOS
         auto const& Y_a = mass_frac.const_array(mfi);
         auto const& T_a = temperature.const_array(mfi);
-        auto const& wdot_a = wdot.array(mfi);
         auto const& rho_a = density.array(mfi);
+#endif
+        auto const& wdot_a = wdot.array(mfi);
         amrex::ParallelFor(
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
 #ifndef USE_GAMMALAW_EOS
@@ -142,7 +144,7 @@ main(int argc, char* argv[])
     {
       BL_PROFILE("Pele::get_T()");
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
       for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
            ++mfi) {

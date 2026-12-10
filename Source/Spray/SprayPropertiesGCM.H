@@ -105,7 +105,7 @@ struct GCMLiqProps : public BaseLiqProps
     const amrex::Real sigma = std::pow(Pc_i, 2. / 3.) *
                               std::pow(Tc_i, 1. / 3.) * Q *
                               std::pow(1 - Tr, 11. / 9.);
-    return sigma * 1e-3; // Convert from dyn/cm to N/m;
+    return sigma * 1e-3; // Convert from dyn/cm to N/m
   }
 
   AMREX_GPU_HOST_DEVICE

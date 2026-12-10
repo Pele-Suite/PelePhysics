@@ -8,9 +8,8 @@
 #include <AMReX_VisMF.H>
 #include <AMReX_ParmParse.H>
 
-#ifdef AMREX_USE_GPU
-#include <AMReX_SUNMemory.H>
-#endif
+#include <AMReX_OpenMP.H>
+#include <AMReX_Sundials.H>
 
 #include "mechanism.H"
 #include <GPU_misc.H>
@@ -23,10 +22,6 @@
 #include "utils/plotFunctions.H"
 #include "utils/reactFunctions.H"
 
-namespace {
-const std::string level_prefix{"Level_"};
-}
-
 void
 GotoNextLine(std::istream& is)
 {
@@ -38,9 +33,10 @@ int
 main(int argc, char* argv[])
 {
   amrex::Initialize(argc, argv);
-
-#ifdef AMREX_USE_GPU
-  amrex::sundials::Initialize();
+  // AMReX built with SUNDIALS (GNU make) sets up its SUNDIALS context;
+  // without (CMake), it is set up here, as in ReactEval
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Initialize(amrex::OpenMP::get_max_threads());
 #endif
   {
 
@@ -109,8 +105,8 @@ main(int argc, char* argv[])
     amrex::Vector<amrex::iMultiFab> dummyMask(finest_level + 1);
     initializeData(
       num_grow, mf, rY_source_ext, mfE, rY_source_energy_ext, t0, equiv_ratio,
-      press, fctCount, dummyMask, finest_level, geoms, grids, dmaps, fuel_idx,
-      ode_iE, leosparm);
+      press, fctCount, dummyMask, finest_level, grids, dmaps, fuel_idx, ode_iE,
+      leosparm);
 
     // ~~~~ Reac
     amrex::Print() << " \n STARTING THE ADVANCE \n";
@@ -172,7 +168,7 @@ main(int argc, char* argv[])
 
     eos_parms.deallocate();
   }
-#ifdef AMREX_USE_GPU
+#ifndef AMREX_USE_SUNDIALS
   amrex::sundials::Finalize();
 #endif
   amrex::Finalize();

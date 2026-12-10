@@ -1,6 +1,7 @@
 """Convert cantera mechanism to C++ files."""
 
 import argparse
+import math
 import pathlib
 import time
 from itertools import repeat
@@ -13,13 +14,22 @@ import ceptr.converter as converter
 import ceptr.reaction_info as cri
 
 
+def pressure(value):
+    """Return a PLOG pressure in Pa from text, which must be finite and positive."""
+    result = float(value)
+    if not (math.isfinite(result) and result > 0):
+        raise ValueError(f"the pressure must be finite and positive, got {value}")
+    return result
+
+
 def parse_lst_lines(lst, n_fields=1, default_pressure=None):
     """Return the entries and PLOG pressures of a list file.
 
     Blank lines and lines starting with '#' are skipped. Each entry must have
     n_fields whitespace-separated fields (an int, or a tuple of the allowed
     counts) before an optional --plog=<pressure>; an entry without it gets
-    default_pressure.
+    default_pressure. With one field, the whole entry is the file name, which
+    may contain spaces, but no word of it may start with '--'.
     """
     allowed = (n_fields,) if isinstance(n_fields, int) else tuple(n_fields)
     expected = " or ".join(str(n) for n in allowed)
@@ -31,21 +41,25 @@ def parse_lst_lines(lst, n_fields=1, default_pressure=None):
             if not line or line.startswith("#"):
                 continue
             entry, sep, plog = line.partition("--plog=")
-            if len(entry.split()) not in allowed:
+            words = entry.split()
+            # One field: the whole entry is the name, spaces included
+            n_words = 1 if allowed == (1,) and words else len(words)
+            if n_words not in allowed or any(w.startswith("--") for w in words):
                 raise ValueError(
                     f"{lst}:{lineno}: expected {expected} file name(s) and an"
                     f" optional --plog=<pressure>, got '{line}'"
                 )
-            pressure = default_pressure
+            entry_pressure = default_pressure
             if sep:
                 try:
-                    pressure = float(plog)
+                    entry_pressure = pressure(plog)
                 except ValueError:
                     raise ValueError(
-                        f"{lst}:{lineno}: invalid --plog= pressure '{plog.strip()}'"
+                        f"{lst}:{lineno}: invalid --plog= pressure '{plog.strip()}':"
+                        " give a finite, positive pressure in Pa"
                     ) from None
             entries.append(entry.strip())
-            plog_pressures.append(pressure)
+            plog_pressures.append(entry_pressure)
     return entries, plog_pressures
 
 
@@ -70,7 +84,7 @@ def parse_qss_lst_file(lst, default_pressure=None):
 def ask_plog_pressure():
     """Ask for the pressure at which to evaluate the PLOG reactions."""
     try:
-        return float(
+        return pressure(
             input(
                 "Please specify the pressure, at which you want to evaluate the"
                 f" rates in Pascal (1 atm = {cc.Patm_pa} Pa, 1 bar = 1e5 Pa):\n"
@@ -282,7 +296,7 @@ def main():
         "-p",
         "--plog_pressure",
         help="Pressure in Pascal to evaluate PLOG reactions",
-        type=float,
+        type=pressure,
         default=None,
     )
 

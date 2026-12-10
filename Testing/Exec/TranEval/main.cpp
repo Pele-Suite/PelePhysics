@@ -19,8 +19,10 @@ using TransParmType = pele::physics::transport::TransParm<
   pele::physics::PhysicsType::eos_type,
   pele::physics::PhysicsType::transport_type>;
 using TransportType = pele::physics::PhysicsType::transport_type;
+#if defined(USE_SIMPLE_TRANSPORT) && defined(PELE_TRANSPORT_LCT)
 using pele::physics::transport::ConductivityModel;
 using pele::physics::transport::TransportOutputs;
+#endif
 using pele::physics::transport::TransportRequest;
 
 constexpr int NS = NUM_SPECIES;
@@ -39,7 +41,7 @@ constexpr amrex::Real precision_scale =
 struct CheckMax
 {
   amrex::Real value{0.0};
-  amrex::IntVect cell{};
+  amrex::IntVect cell;
   void update(amrex::Real v, const amrex::IntVect& iv)
   {
     if (!std::isfinite(v)) {
@@ -86,12 +88,14 @@ to_host(const amrex::MultiFab& mf)
   return h;
 }
 
+#ifdef USE_SIMPLE_TRANSPORT
 // Invert a dense n x n row-major matrix in place with Gauss-Jordan
 // elimination and partial pivoting
 void
 invert_dense(const int n, std::vector<amrex::Real>& A)
 {
-  std::vector<amrex::Real> inv(n * n, 0.0);
+  AMREX_ALWAYS_ASSERT(A.size() == static_cast<std::size_t>(n) * n);
+  std::vector<amrex::Real> inv(A.size(), 0.0);
   for (int i = 0; i < n; ++i) {
     inv[i * n + i] = 1.0;
   }
@@ -128,7 +132,6 @@ invert_dense(const int n, std::vector<amrex::Real>& A)
   A = inv;
 }
 
-#ifdef USE_SIMPLE_TRANSPORT
 // Trace-adjusted mass/mole fractions exactly as SimpleTransport computes them
 void
 trace_fractions(
@@ -198,8 +201,8 @@ reference_matrix(
   const amrex::Real scale = binary_coefficients(T, rho, Ytr, tp, batm, binv);
 
   amrex::Real s = 0.0;
-  for (int i = 0; i < NS; ++i) {
-    s += Ytr[i];
+  for (const amrex::Real y : Ytr) {
+    s += y;
   }
   std::vector<amrex::Real> A(NS * NS, 0.0);
   for (int i = 0; i < NS; ++i) {
@@ -925,7 +928,7 @@ main(int argc, char* argv[])
     const auto geomdata = geom.data();
 
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
     for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
          ++mfi) {
@@ -977,7 +980,7 @@ main(int argc, char* argv[])
     req.chit = do_chit;
 
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
     for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
          ++mfi) {

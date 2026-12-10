@@ -110,8 +110,9 @@ struct InitParm<eos::EosParm<eos::Manifold>>
 
     parm_in->m_h_parm.manf_data = d_manf_data_in;
     // First (N-1) species are table dimensions (last species corresponds to
-    // density)
+    // density), and the build's MANIFOLD_DIM
     AMREX_ALWAYS_ASSERT(h_manf_data_in->Ndim == NUM_SPECIES - 1);
+    AMREX_ALWAYS_ASSERT(h_manf_data_in->Ndim == MANIFOLD_DIM);
 
     pp.query("v", parm_in->m_h_parm.verbose);
     int verbose = parm_in->m_h_parm.verbose;
@@ -164,7 +165,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
       const int num_of_chemspecies = static_cast<int>(spec_idx_vect.size());
       parm_in->m_h_parm.num_chemspecies = num_of_chemspecies;
 
-      // Dynamically allocate memory for chemSpecies_Mwt;
+      // Dynamically allocate memory for chemSpecies_Mwt
       constexpr std::streamsize real_size = sizeof(amrex::Real);
       parm_in->m_h_parm.chemSpecies_Mwt = static_cast<amrex::Real*>(
         amrex::The_Pinned_Arena()->alloc(num_of_chemspecies * real_size));
@@ -232,7 +233,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
     // source term is 0 For neural net, require a definition to be supplied for
     // each manifold parameter
     if (parm_in->m_h_parm.has_mani_src) {
-      for (int idim = 0; idim < h_manf_data_in->Ndim; idim++) {
+      for (int idim = 0; idim < MANIFOLD_DIM; idim++) {
         const std::string dimname = std::string(
           &h_manf_data_in->dimnames[idim * h_manf_data_in->len_str],
           h_manf_data_in->len_str);
@@ -250,29 +251,25 @@ struct InitParm<eos::EosParm<eos::Manifold>>
         }
       }
     } else {
-      for (int idim = 0; idim < h_manf_data_in->Ndim; idim++) {
-        // The info file / metadata loader will ensure we have a definition for
-        // each
-        parm_in->m_h_parm.idx_Wdot[idim] = -1;
-        amrex::Abort(
-          "Computation of manifold src terms from species src terms "
-          "needs to be reimplemented");
-      }
+      amrex::Abort(
+        "Computation of manifold src terms from species src terms "
+        "needs to be reimplemented");
     }
 
     // Variances - any manifold parameter ending in "VAR" is assumed to be
     // the variance of another parameter - e.g. ZMIXVAR would be the variance
     // of ZMIX
-    for (int idim = 0; idim < h_manf_data_in->Ndim; idim++) {
+    for (int idim = 0; idim < MANIFOLD_DIM; idim++) {
       const std::string dimname = amrex::trim(
         std::string(
           &h_manf_data_in->dimnames[idim * h_manf_data_in->len_str],
           h_manf_data_in->len_str));
-      size_t suffix_start = amrex::max<size_t>(dimname.length() - 3, size_t(0));
+      const size_t suffix_start =
+        dimname.length() >= 3 ? dimname.length() - 3 : 0;
       if (dimname.substr(suffix_start) == "VAR") {
         const std::string variance_of = dimname.substr(0, suffix_start);
         int jdim;
-        for (jdim = 0; jdim < h_manf_data_in->Ndim; jdim++) {
+        for (jdim = 0; jdim < MANIFOLD_DIM; jdim++) {
           const std::string test_dimname = amrex::trim(
             std::string(
               &h_manf_data_in->dimnames[jdim * h_manf_data_in->len_str],
@@ -286,7 +283,7 @@ struct InitParm<eos::EosParm<eos::Manifold>>
             break;
           }
         }
-        if (jdim == h_manf_data_in->Ndim) {
+        if (jdim == MANIFOLD_DIM) {
           std::string msg = "Manifold EOS: variance " + dimname;
           msg += " is used but ";
           msg += variance_of;

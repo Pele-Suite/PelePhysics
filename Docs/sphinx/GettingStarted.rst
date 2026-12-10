@@ -96,3 +96,46 @@ To run the program, execute: ::
 If you need to clean your build, you can run ::
 
   make TPLrealclean && make realclean
+
+All the test programs can also be built with CMake and run with ``ctest``,
+from the top of PelePhysics, with AMReX and `SUNDIALS` from the submodules
+(the CMake build does not use ``ThirdParty``) ::
+
+  cmake -B build -DCMAKE_BUILD_TYPE=Release
+  cmake --build build --parallel 4
+  ctest --test-dir build --output-on-failure
+
+This builds and runs the 2D tests that CI runs (``IgnitionDelay``'s check
+needs Python with numpy; without, ctest skips it). ``-DPELE_DIM=3
+-DPELE_ENABLE_EB=ON`` builds the 3D ones (``UtilityUnitTest``, ``PMFReader``
+and the 3D and EB radiation tests, and ``Spray``, which only runs in 2D
+without EB), and ``-DPELE_ENABLE_MPI=ON``, ``-DPELE_ENABLE_OPENMP=ON``,
+``-DPELE_ENABLE_CUDA=ON``, ``-DPELE_ENABLE_HIP=ON`` or
+``-DPELE_ENABLE_SYCL=ON`` build for MPI, OpenMP or a GPU
+(``-DPELE_OMP_THREADS=2`` runs each test's ranks with 2 threads; see
+``Support/testing/README.md``) (CI only compiles the GPU builds, and only their covering set:
+``cmake --build build --target pele-covering-set`` builds every source and
+compile-time option once). ``Jacobian`` checks the analytical Jacobian of
+``dodecane_lu_qss`` as committed; CI's gcc build first regenerates that
+mechanism with CEPTR's ``--qss_symbolic_jacobian``. Each test runs in its
+own directory under ``build/Testing/Exec``, with its output in
+``<test>.log``. Each test is labelled with the parts of ``Source`` it
+checks (``eos``, ``transport``, ``reactions``, ``soot``, ``spray``,
+``radiation``, ``utility``, and ``manifold`` and ``ceptr``): ``ctest
+--test-dir build -L soot`` runs one, and ``ctest --test-dir build
+--print-labels`` lists them. CI's job summaries give the results by label,
+and its coverage build the line coverage of ``Source`` by directory (with
+the report by file as the ``coverage-report`` artifact). Two initial caches
+configure the same builds as CI's: ``cmake -C
+Support/testing/coverage.cmake -B build`` (gcc's coverage, read with gcovr)
+and ``cmake -C Support/testing/checked.cmake -B build`` (AddressSanitizer,
+UndefinedBehaviorSanitizer, and AMReX's assertions, ``Array4`` bounds checks
+and signalling-NaN initialisation), in which ctest runs the tests as usual.
+An initial cache only sets what the cache does not have yet: give it a new
+build directory, or add ``--fresh``. PelePhysics' CI also builds some of
+the tests (``ReactEval``, ``TranEval``, ``Soot``, ``Spray``, one
+``Radiation`` test and ``UtilityUnitTest``) with their ``GNUmakefile``
+(built, not run), to check ``Make.PelePhysics`` and the ``Make.package``
+files it includes.
+``Support/cmake/PelePhysicsLib.cmake`` builds the PelePhysics library for
+each combination of models, from the same sources as the ``GNUmakefile``.

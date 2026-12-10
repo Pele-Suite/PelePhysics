@@ -1,22 +1,10 @@
+#include <cmath>
 #include <iostream>
-#include <vector>
-
-#include <AMReX_MultiFab.H>
-#include <AMReX_iMultiFab.H>
-#include <AMReX_Print.H>
-#include <AMReX_PlotFileUtil.H>
-#include <AMReX_VisMF.H>
-#include <AMReX_ParmParse.H>
-
-#ifdef AMREX_USE_GPU
-#include <AMReX_SUNMemory.H>
-#endif
-
-#include "mechanism.H"
-
-#include <PelePhysics.H>
-#include <ReactorBase.H>
 #include <random>
+
+// Only the mechanism: the CMake build compiles this file with the
+// mechanism's source alone
+#include "mechanism.H"
 
 void
 GotoNextLine(std::istream& is)
@@ -29,7 +17,7 @@ void
 perturb_sc(
   amrex::Real* sc1,
   amrex::Real* sc2,
-  amrex::Real* sc,
+  const amrex::Real* sc,
   amrex::Real perturb,
   int index)
 {
@@ -47,7 +35,7 @@ perturb_T(amrex::Real* T1, amrex::Real* T2, amrex::Real T, amrex::Real perturb)
   *T2 = T - perturb;
 }
 amrex::Real
-frobenius(amrex::Real* J, size_t size)
+frobenius(const amrex::Real* J, size_t size)
 {
   amrex::Real norm = 0;
   for (size_t i = 0; i < size; ++i) {
@@ -62,28 +50,29 @@ main()
 
   int NUM_JAC_ENTRIES = (NUM_SPECIES + 1) * (NUM_SPECIES + 1);
   amrex::Real T = 1000.0;
-  amrex::Real* sc = new amrex::Real[NUM_SPECIES];
-  amrex::Real* sc_pert1 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* sc_pert2 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* wdot_pert1 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* wdot_pert2 = new amrex::Real[NUM_SPECIES];
-  amrex::Real* J_analytical = new amrex::Real[NUM_JAC_ENTRIES];
+  auto* sc = new amrex::Real[NUM_SPECIES];
+  auto* sc_pert1 = new amrex::Real[NUM_SPECIES];
+  auto* sc_pert2 = new amrex::Real[NUM_SPECIES];
+  auto* wdot_pert1 = new amrex::Real[NUM_SPECIES];
+  auto* wdot_pert2 = new amrex::Real[NUM_SPECIES];
+  auto* J_analytical = new amrex::Real[NUM_JAC_ENTRIES];
   // Zeroed: the loop below fills only the species block, and the norms
   // cover all the entries.
-  amrex::Real* J_finite_diff = new amrex::Real[NUM_JAC_ENTRIES]();
+  auto* J_finite_diff = new amrex::Real[NUM_JAC_ENTRIES]();
   amrex::Real pertMag = 1e-4;
-  amrex::Real* error = new amrex::Real[NUM_JAC_ENTRIES]();
+  auto* error = new amrex::Real[NUM_JAC_ENTRIES]();
   int index_sc;
   int index_wdot;
   int index_J;
   const int consP = 1;
 
-  // Set sc randomly
-  // Reproducibility
-  srand(42);
+  // Set sc randomly, the same with every standard library (mt19937's
+  // output is fixed, the distributions' are not)
+  std::mt19937 gen(42);
   for (int i = 0; i < NUM_SPECIES; ++i) {
-    // dummy numbers
-    sc[i] = ((double)rand() / (RAND_MAX)) + 1e-4; //(i+1)*0.02;
+    sc[i] = static_cast<amrex::Real>(
+      static_cast<double>(gen()) / static_cast<double>(std::mt19937::max()) +
+      1e-4);
   }
 
   // Compute analytically

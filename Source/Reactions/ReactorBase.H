@@ -89,8 +89,7 @@ public:
     const pele::physics::eos::EosParm<pele::physics::PhysicsType::eos_type>*
       d_eosparm)
   {
-    auto eos = pele::physics::PhysicsType::eos(h_eosparm);
-    if (eos.identifier() == "Manifold") {
+    if (pele::physics::PhysicsType::eos_type::identifier() == "Manifold") {
       amrex::Abort(
         "Manifold EOS only supported with ReactorRK64 and ReactorNull for now");
     } else {

@@ -28,18 +28,40 @@ checkBoundsFlags(Checker& check)
   constexpr Real dx = fabDx;
   // Reflective in x, outflow in y; then periodic
   const amrex::IntVect z(0);
+  const auto mk = [](
+                    const RealVect& pos, bool periodic, bool out,
+                    const amrex::IntVect& flags) {
+    return Case{
+      .pos = pos,
+      .periodic = periodic,
+      .out = out,
+      .flags = flags,
+      .flags_got = amrex::IntVect(0)};
+  };
   amrex::Gpu::ManagedVector<Case> cases = {
-    {{AMREX_D_DECL(0.5, 0.5, 0.5)}, false, false, z},
-    {{AMREX_D_DECL(0.03, 0.5, 0.5)}, false, false, {AMREX_D_DECL(-2, 0, 0)}},
-    {{AMREX_D_DECL(0.98, 0.5, 0.5)}, false, false, {AMREX_D_DECL(2, 0, 0)}},
-    {{AMREX_D_DECL(-0.01, 0.5, 0.5)}, false, false, {AMREX_D_DECL(-1, 0, 0)}},
-    {{AMREX_D_DECL(0.5, 0.5, 0.5)}, false, false, z},
-    {{AMREX_D_DECL(1.01, 0.5, 0.5)}, false, false, {AMREX_D_DECL(1, 0, 0)}},
-    {{AMREX_D_DECL(0.5, 0.03, 0.5)}, false, false, {AMREX_D_DECL(0, -2, 0)}},
-    {{AMREX_D_DECL(0.03, 0.98, 0.5)}, false, false, {AMREX_D_DECL(-2, 2, 0)}},
-    {{AMREX_D_DECL(0.5, -0.01, 0.5)}, false, true, z},
-    {{AMREX_D_DECL(0.5, 1.01, 0.5)}, false, true, z},
-    {{AMREX_D_DECL(1.01, -0.01, 0.5)}, true, false, z}};
+    mk(RealVect{AMREX_D_DECL(0.5, 0.5, 0.5)}, false, false, z),
+    mk(
+      RealVect{AMREX_D_DECL(0.03, 0.5, 0.5)}, false, false,
+      amrex::IntVect{AMREX_D_DECL(-2, 0, 0)}),
+    mk(
+      RealVect{AMREX_D_DECL(0.98, 0.5, 0.5)}, false, false,
+      amrex::IntVect{AMREX_D_DECL(2, 0, 0)}),
+    mk(
+      RealVect{AMREX_D_DECL(-0.01, 0.5, 0.5)}, false, false,
+      amrex::IntVect{AMREX_D_DECL(-1, 0, 0)}),
+    mk(RealVect{AMREX_D_DECL(0.5, 0.5, 0.5)}, false, false, z),
+    mk(
+      RealVect{AMREX_D_DECL(1.01, 0.5, 0.5)}, false, false,
+      amrex::IntVect{AMREX_D_DECL(1, 0, 0)}),
+    mk(
+      RealVect{AMREX_D_DECL(0.5, 0.03, 0.5)}, false, false,
+      amrex::IntVect{AMREX_D_DECL(0, -2, 0)}),
+    mk(
+      RealVect{AMREX_D_DECL(0.03, 0.98, 0.5)}, false, false,
+      amrex::IntVect{AMREX_D_DECL(-2, 2, 0)}),
+    mk(RealVect{AMREX_D_DECL(0.5, -0.01, 0.5)}, false, true, z),
+    mk(RealVect{AMREX_D_DECL(0.5, 1.01, 0.5)}, false, true, z),
+    mk(RealVect{AMREX_D_DECL(1.01, -0.01, 0.5)}, true, false, z)};
   const int nc = static_cast<int>(cases.size());
   Case* cp = cases.data();
   amrex::ParallelFor(1, [=] AMREX_GPU_DEVICE(int /*n*/) noexcept {

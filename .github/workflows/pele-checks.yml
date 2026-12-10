@@ -1,0 +1,84 @@
+name: Pele-Checks
+
+# The quick checks PelePhysics, PeleC and PeleLMeX share: clang-format and
+# codespell. A code calls it with its own directories. Its builds may wait
+# for it (needs: Checks, as PelePhysics' do): then a spelling
+# mistake holds them too, unless codespell is off (e.g. on scheduled runs,
+# codespell: ${{ github.event_name != 'schedule' }}). Not skipped on
+# docs-only changes, which codespell checks; Formatting skips them:
+#
+#   Checks:
+#     needs: Detect-Changes
+#     uses: Pele-Suite/PelePhysics/.github/workflows/pele-checks.yml@<sha>
+#     with:
+#       format-dirs: Source Exec
+#       source-changes: ${{ needs['Detect-Changes'].outputs['has-source-changes'] == 'true' }}
+#
+# <sha> is the commit of the code's PelePhysics submodule, as for Pele-CI.
+on:
+  workflow_call:
+    inputs:
+      pelephysics-path:
+        description: "PelePhysics in the caller's checkout: '.' for PelePhysics itself"
+        type: string
+        default: Submodules/PelePhysics
+      format-dirs:
+        description: "The top-level directories clang-format checks, separated by spaces (e.g. Source Exec)"
+        type: string
+        required: true
+      source-changes:
+        description: "Whether the run changes source files (Detect-Changes): if not, Formatting skips"
+        type: boolean
+        default: true
+      codespell:
+        description: "Whether codespell runs"
+        type: boolean
+        default: true
+
+# Run steps with bash -eo pipefail, so a failing command stops the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  PP: ${{ inputs.pelephysics-path }}
+
+jobs:
+  Formatting:
+    if: inputs.source-changes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      # PelePhysics only (not its submodules), for check-format
+      - name: PelePhysics
+        if: inputs.pelephysics-path != '.'
+        run: git submodule update --init --depth 1 "${PP}"
+      # A fixed path to the shared actions, wherever PelePhysics is: `uses:`
+      # takes no expressions.
+      - name: Link PelePhysics
+        run: ln -sfn "${PP}" .pele-ci
+      # A code's copies, not links (clones without submodules, Windows): keep
+      # them equal
+      - name: Same .clang-format and .clang-tidy as PelePhysics
+        if: inputs.pelephysics-path != '.'
+        run: |
+          cmp .clang-format "${PP}/.clang-format"
+          cmp .clang-tidy "${PP}/.clang-tidy"
+      # The version is CEPTR's (Support/ceptr/pyproject.toml), so the
+      # generated mechanisms agree
+      - name: Check formatting
+        uses: ./.pele-ci/.github/actions/check-format
+        with:
+          dirs: ${{ inputs.format-dirs }}
+
+  Codespell:
+    if: inputs.codespell
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      # pipx is on the runner: no Python setup or install step. The caller's
+      # own codespell configuration (.codespellrc).
+      - name: Run codespell
+        run: pipx run codespell

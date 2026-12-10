@@ -185,8 +185,8 @@ main(int argc, char* argv[])
     amrex::Real const shift = std::sqrt(2.0) / 3.0;
 #endif
     amrex::EB2::BoxIF box(
-      {AMREX_D_DECL(-la, -la, -1.0)},
-      {AMREX_D_DECL(la, la, -1.0 + 4.0 * shift)}, true);
+      {AMREX_D_DECL(-la, -la, -1.0)}, {AMREX_D_DECL(la, la, -1 + 4 * shift)},
+      true);
     auto gshop = amrex::EB2::makeShop(
       amrex::EB2::translate(
         amrex::EB2::rotate(
@@ -201,9 +201,9 @@ main(int argc, char* argv[])
       amrex::EB2::IndexSpace const& eb_is = amrex::EB2::IndexSpace::top();
       amrex::EB2::Level const& eb_level = eb_is.getLevel(geom[ilev]);
       amrex::BoxList bl = eb_level.boxArray().boxList();
-      amrex::Box const& domain = geom[ilev].Domain();
+      amrex::Box const& lev_domain = geom[ilev].Domain();
       for (auto& b : bl) {
-        b &= domain;
+        b &= lev_domain;
       }
       grids[ilev].define(bl);
     }

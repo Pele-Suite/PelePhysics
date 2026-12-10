@@ -193,13 +193,13 @@ main(int argc, char* argv[])
   const int idxT =
     pele::physics::get_var_index(varname.c_str(), &tabfunc_par.host_parm());
   tabfunc.get_value(idxT, invals.data(), outval);
-  AMREX_ALWAYS_ASSERT(amrex::almostEqual(outval, 3.60));
+  AMREX_ALWAYS_ASSERT(amrex::almostEqual(outval, amrex::Real(3.60)));
   tabfunc_par.deallocate();
   amrex::Print() << "TabulatedFunction Tests passed\n";
 
   // Test Unit Conversions
   AMREX_ALWAYS_ASSERT(m2c::Length(1.0) == 100.0);
-  AMREX_ALWAYS_ASSERT(c2m::Length(1.0, 2) == 1.0e-4);
+  AMREX_ALWAYS_ASSERT(c2m::Length(1.0, 2) == amrex::Real(1.0e-4));
   AMREX_ALWAYS_ASSERT(m2c::Mass(c2m::Mass(1.0)) == 1.0);
   AMREX_ALWAYS_ASSERT(m2c::Mu(1.0) == m2c::Mass(1.0) / m2c::Length(1.0));
   amrex::Print() << "Unit Conversion Tests Passed\n";

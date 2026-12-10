@@ -356,7 +356,7 @@ public:
   amrex::Real m_totalInjMass = 0.;
   amrex::Real m_totalInjTime = 0.;
 
-  bool m_use_Fluentdpmfile;
+  bool m_use_Fluentdpmfile = false;
   bool m_rstrt_Fltdpmsim_from_nonFltDPMChckPointFile = false;
   std::string m_FluentDPMFile;
   long int m_dpm_num_of_time_instants = 0;

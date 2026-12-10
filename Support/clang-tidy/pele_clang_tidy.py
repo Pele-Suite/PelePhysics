@@ -25,13 +25,6 @@ plain clang-tidy runs find the same checks as CI.
       run-clang-tidy of the same LLVM. --checks narrows the checks, e.g.
       '-*,performance-avoid-endl'; --fix applies the fixes clang-tidy offers.
 
-  pele_clang_tidy.py gnumake --build-dir DIR [MAKE_ARGS ...]
-      From a GNUmake build directory (Testing/Exec/*), add that build's
-      compile commands (make -n -B MAKE_ARGS) to DIR/compile_commands.json,
-      for `check` or `run`, without compiling: only the headers that AMReX's
-      GNUmake generates (AMReX_Config.H, AMReX_Version.H) are made. Several
-      builds can share a DIR.
-
   pele_clang_tidy.py setup --clang-tidy EXE --name NAME
   pele_clang_tidy.py run --build-dir DIR
       CI, with AMReX's database of units that passed (Tools/C_scripts/mmclt.py):
@@ -266,7 +259,7 @@ def read_compile_commands(build_dir):
             return commands, json.load(f)
     except (OSError, ValueError) as e:
         sys.exit(f"pele_clang_tidy: cannot read {commands} (configure with build.cmake, "
-                 f"which exports it, or add a GNUmake build's with gnumake): {e}")
+                 f"which exports it): {e}")
 
 
 def cmd_check(opts):
@@ -317,89 +310,6 @@ def cmd_check(opts):
         with open(os.path.join(tmp, "compile_commands.json"), "w") as f:
             json.dump(units, f)
         return subprocess.run(argv + [f"-p={tmp}"]).returncode
-
-
-PATH_OPTION = re.compile(r"(-isystem|-iquote|-idirafter|-include|-I)(.*)")
-
-
-def absolute_paths(tokens, cwd):
-    """A compile command's include paths absolute: clang-tidy's header
-    filters (PELE_DIRS, NOT_PELE) see a header by the path it is included
-    under, and GNUmake's are relative (-I., -I../../../Source)."""
-    out = []
-    after_option = False
-    for t in tokens:
-        m = PATH_OPTION.fullmatch(t)
-        if after_option:
-            t = os.path.normpath(os.path.join(cwd, t))
-        elif m and m.group(2):
-            t = m.group(1) + os.path.normpath(os.path.join(cwd, m.group(2)))
-        after_option = bool(m) and not m.group(2)
-        out.append(t)
-    return out
-
-
-def make_variables(make, make_args, *names):
-    """The values of a GNUmake build's variables, by AMReX's print-%."""
-    out = subprocess.run([make, *make_args, *(f"print-{n}" for n in names)], check=True,
-                         capture_output=True, text=True).stdout
-    values = []
-    for n in names:
-        found = re.search(rf"^{n} is (.*)$", out, re.M)
-        if found is None:
-            sys.exit(f"pele_clang_tidy: make print-{n} printed nothing (not an AMReX GNUmake build?)")
-        values.append(found.group(1).strip())
-    return values
-
-
-def cmd_gnumake(opts):
-    make = os.environ.get("MAKE", "make")
-    args = list(opts.make_args)
-    (temp,) = make_variables(make, args, "srcTempDir")
-    # The headers that the compiles need, made afresh with -B: their rule has
-    # no prerequisites, and srcTempDir does not name every option they record
-    headers = [os.path.join(temp, h) for h in ("AMReX_Config.H", "AMReX_Version.H")]
-    subprocess.run([make, "-B", *args, *headers], check=True, stdout=subprocess.DEVNULL)
-    dry = subprocess.run([make, "-n", "-B", *args], check=True,
-                         capture_output=True, text=True).stdout
-
-    commands = os.path.join(opts.build_dir, "compile_commands.json")
-    entries = []
-    if os.path.isfile(commands):
-        _, entries = read_compile_commands(opts.build_dir)
-    seen = {(e["directory"], tuple(entry_tokens(e))) for e in entries}
-    sources = load_mmclt().SOURCE_EXTS
-    cwd = os.getcwd()
-    found = added = 0
-    for line in dry.splitlines():
-        try:
-            tokens = shlex.split(line)
-        except ValueError:
-            if " -c " in line:
-                print(f"pele_clang_tidy: skipping a command shlex cannot split: {line}",
-                      file=sys.stderr)
-            continue
-        if "-c" not in tokens:
-            continue
-        i = tokens.index("-c")
-        if i + 1 >= len(tokens) or not tokens[i + 1].endswith(sources):
-            continue
-        found += 1
-        tokens = absolute_paths(tokens, cwd)
-        source = os.path.normpath(os.path.join(cwd, tokens[i + 1]))
-        tokens[i + 1] = source
-        key = (cwd, tuple(tokens))
-        if key not in seen:
-            seen.add(key)
-            entries.append({"directory": cwd, "file": source, "arguments": tokens})
-            added += 1
-    if not found:
-        sys.exit(f"pele_clang_tidy: no compile commands in make -n -B {shlex.join(opts.make_args)}")
-    os.makedirs(opts.build_dir, exist_ok=True)
-    with open(commands, "w") as f:
-        json.dump(entries, f, indent=1)
-    print(f"pele_clang_tidy: {added} of {found} compile commands added to {commands}")
-    return 0
 
 
 def github_env(**variables):
@@ -519,7 +429,7 @@ def main():
     p.set_defaults(func=cmd_args)
     p = sub.add_parser("check", help="a local run over a configured build")
     p.add_argument("--build-dir", required=True,
-                   help="the build directory of the compile_commands.json (build.cmake or gnumake)")
+                   help="the build directory of the compile_commands.json (build.cmake)")
     p.add_argument("--checks", help="clang-tidy's -checks, after the generated .clang-tidy's")
     p.add_argument("--fix", action="store_true", help="apply clang-tidy's fixes")
     p.add_argument("--clang-tidy", default="clang-tidy",
@@ -528,12 +438,6 @@ def main():
     p.add_argument("files", nargs="*", metavar="FILE_REGEX",
                    help="check only the units whose path matches one of these")
     p.set_defaults(func=cmd_check)
-    p = sub.add_parser("gnumake", help="add a GNUmake build's compile commands")
-    p.add_argument("--build-dir", required=True,
-                   help="the directory of the compile_commands.json to add to")
-    p.add_argument("make_args", nargs=argparse.REMAINDER, metavar="MAKE_ARGS",
-                   help="the build's make arguments (COMP=llvm DIM=3 ...)")
-    p.set_defaults(func=cmd_gnumake)
     p = sub.add_parser("setup", help="CI: set up the database names")
     p.add_argument("--clang-tidy", required=True, help="clang-tidy executable")
     p.add_argument("--name", required=True,
@@ -541,7 +445,7 @@ def main():
     p.set_defaults(func=cmd_setup)
     p = sub.add_parser("run", help="CI: check the units not in the databases")
     p.add_argument("--build-dir", required=True,
-                   help="the build directory of the compile_commands.json (build.cmake or gnumake)")
+                   help="the build directory of the compile_commands.json (build.cmake)")
     p.set_defaults(func=cmd_run)
     opts = parser.parse_args()
     sys.exit(opts.func(opts))

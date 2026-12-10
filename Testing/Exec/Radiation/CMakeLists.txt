@@ -1,25 +1,31 @@
+# Radiation unit tests, built and run by PelePhysics' CMake and PeleLMeX's
+# (add_subdirectory). Each test's Checker sets its exit code.
+include(${CMAKE_CURRENT_LIST_DIR}/../../../Support/testing/PeleTesting.cmake)
+
 file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/kpDB" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/")
 
 function(add_test_rad TEST_NAME)
-  if(PELE_ENABLE_MPI)
-    set(MPI_COMMANDS "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}")
-  endif()
   add_executable(${TEST_NAME}.exe tst${TEST_NAME}.cpp)
   target_link_libraries(${TEST_NAME}.exe PRIVATE AMReX::amrex)
-  target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_SOURCE_DIR}/Submodules/PelePhysics/Source/Radiation)
+  # The area its tests are labelled with (PelePhysics' CI summary groups by it)
+  set_target_properties(${TEST_NAME}.exe PROPERTIES PELE_TEST_AREAS radiation)
+  target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../Source/Radiation)
   target_include_directories(${TEST_NAME}.exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
-  add_test(NAME ${TEST_NAME} COMMAND bash -c "set -o pipefail && ${MPI_COMMANDS} ${CMAKE_CURRENT_BINARY_DIR}/${TEST_NAME}.exe ${MPIEXEC_POSTFLAGS} ${CMAKE_CURRENT_SOURCE_DIR}/inputs/inputs.tst${TEST_NAME} 2>&1 | tee ${TEST_NAME}.log")
-  set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 7200 LABELS "regression" ATTACHED_FILES "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log")
-
-  if(("${TEST_NAME}" STREQUAL "POneMultiAF") OR ("${TEST_NAME}" STREQUAL "POneMulti")) 
-    add_test(NAME ${TEST_NAME}_LevbyLev COMMAND bash -c "set -o pipefail && ${MPI_COMMANDS} ${CMAKE_CURRENT_BINARY_DIR}/${TEST_NAME}.exe ${MPIEXEC_POSTFLAGS} ${CMAKE_CURRENT_SOURCE_DIR}/inputs/inputs.tst${TEST_NAME}LevbyLev 2>&1 | tee ${TEST_NAME}_LevbyLev.log")
-    set_tests_properties(${TEST_NAME}_LevbyLev PROPERTIES TIMEOUT 7200 LABELS "regression" ATTACHED_FILES "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}_LevbyLev.log")
-  endif()
-
   if(PELE_ENABLE_CUDA)
     setup_target_for_cuda_compilation(${TEST_NAME}.exe)
   endif()
-endfunction(add_test_rad)
+  # In PelePhysics' covering set (pele_cover in Testing/Exec/CMakeLists.txt,
+  # which PeleLMeX, also including this file, does not have): one source each
+  set_property(GLOBAL APPEND PROPERTY PELE_COVERING_SET ${TEST_NAME}.exe)
+
+  set(inputs ${CMAKE_CURRENT_SOURCE_DIR}/inputs/inputs.tst${TEST_NAME})
+  pele_add_test(NAME ${TEST_NAME} COMMAND $<TARGET_FILE:${TEST_NAME}.exe>
+                INPUT ${inputs} RANKS 2 LABELS regression radiation)
+  if(EXISTS ${inputs}LevbyLev)
+    pele_add_test(NAME ${TEST_NAME}_LevbyLev COMMAND $<TARGET_FILE:${TEST_NAME}.exe>
+                  INPUT ${inputs}LevbyLev RANKS 2 LABELS regression radiation)
+  endif()
+endfunction()
 
 if(PELE_ENABLE_EB)
   add_test_rad(POneSingleEB)
@@ -30,7 +36,7 @@ else()
   add_test_rad(POneSingle)
   add_test_rad(POneSingleAF)
   add_test_rad(POneMultiAF)
-  if(PELE_DIM GREATER 2)
-    add_test_rad(POneMulti)
-  endif()
+endif()
+if(PELE_DIM GREATER 2)
+  add_test_rad(POneMulti)
 endif()

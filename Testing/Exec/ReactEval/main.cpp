@@ -9,19 +9,14 @@
 #include <AMReX_ParmParse.H>
 #include <PltFileManager.H>
 
-#ifdef AMREX_USE_GPU
-#include <AMReX_SUNMemory.H>
-#endif
+#include <AMReX_OpenMP.H>
+#include <AMReX_Sundials.H>
 
 #include "mechanism.H"
 #include <GPU_misc.H>
 
 #include <PelePhysics.H>
 #include <ReactorBase.H>
-
-namespace {
-const std::string level_prefix{"Level_"};
-}
 
 void
 GotoNextLine(std::istream& is)
@@ -34,6 +29,11 @@ int
 main(int argc, char* argv[])
 {
   amrex::Initialize(argc, argv);
+  // AMReX built with SUNDIALS (GNU make) sets up its SUNDIALS context;
+  // without (CMake), it is set up here, as in PeleC and PeleLMeX
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Initialize(amrex::OpenMP::get_max_threads());
+#endif
   {
 
     amrex::Real strt_time = amrex::ParallelDescriptor::second();
@@ -44,7 +44,7 @@ main(int argc, char* argv[])
     std::string fuel_name;
     pp.get("fuel_name", fuel_name);
 
-    std::string chem_integrator = "";
+    std::string chem_integrator;
     pp.get("chem_integrator", chem_integrator);
 
     std::string pltfile;
@@ -59,8 +59,8 @@ main(int argc, char* argv[])
     // or read in data from a plotfile like file
     int initFromPlt = 0;
     pp.query("initFromFile", initFromPlt);
-    std::string pltfileIn = "";
-    if (initFromPlt) {
+    std::string pltfileIn;
+    if (initFromPlt != 0) {
       pp.query("initFile", pltfileIn);
     }
 
@@ -370,7 +370,6 @@ main(int argc, char* argv[])
           const amrex::Box& box = mfi.tilebox();
 
           auto const& rhoYs = mf[lev].array(mfi);
-          auto const& temp = mf[lev].array(mfi, NUM_SPECIES);
           auto const& rhoH = mfE[lev].array(mfi);
           auto const& force_Y = rY_source_ext[lev].array(mfi);
           auto const& force_E = rY_source_energy_ext[lev].array(mfi);
@@ -413,11 +412,10 @@ main(int argc, char* argv[])
     // -----------------------------------------------------------------------------
     if (
       chem_integrator == "ReactorCvode" || chem_integrator == "ReactorArkode") {
-#ifdef AMREX_USE_OMP
-#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
-#endif
+      // Once, not in an OpenMP parallel region: the reactor is shared, and
+      // MultiFab::max is an MPI reduction
       {
-        if (use_typ_vals) {
+        if (use_typ_vals != 0) {
           amrex::Vector<amrex::Real> typ_vals(NUM_SPECIES + 1, 1.0e-10);
           if (ppode.contains("typ_vals")) {
             amrex::Print()
@@ -432,29 +430,8 @@ main(int argc, char* argv[])
               << "Using typical values from the initial data for the "
                  "absolute tolerances of the ode solver.\n";
             for (int lev = 0; lev <= finest_level; ++lev) {
-              /*
-                Pretty sure TypVal should be rhoYs in CGS, but keep that around
-                just in case. amrex::MultiFab
-                massFrac(grids[lev],dmaps[lev],NUM_SPECIES,0); #ifdef
-                AMREX_USE_OMP #pragma omp parallel if
-                (amrex::Gpu::notInLaunchRegion()) #endif for (amrex::MFIter
-                mfi(mf[lev],amrex::TilingIfNotGPU()); mfi.isValid();
-                ++mfi) { const amrex::Box& box = mfi.tilebox(); auto const&
-                rhoYs = mf[lev].const_array(mfi); auto const& Ys    =
-                massFrac.array(mfi); amrex::ParallelFor(box,
-                [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
-                {
-                amrex::Real rho = 0.0;
-                for (int n = 0; n < NUM_SPECIES; n++) {
-                rho += rhoYs(i,j,k,n);
-                }
-                amrex::Real rhoinv = 1.0/rho;
-                for (int n = 0; n < NUM_SPECIES; n++) {
-                Ys(i,j,k,n) = rhoYs(i,j,k,n) * rhoinv;
-                }
-                });
-                }
-              */
+              // The typical values are taken from rhoY (CGS). If they should
+              // be mass fractions instead, divide by rho before taking the max.
               for (int i = 0; i < NUM_SPECIES; ++i) {
                 typ_vals[i] =
                   amrex::max<amrex::Real>(typ_vals[i], mf[lev].max(i));
@@ -490,7 +467,7 @@ main(int argc, char* argv[])
         omp_thread = omp_get_thread_num();
 #endif
         const amrex::Box& box = mfi.tilebox();
-        const int nc = box.numPts();
+        const auto nc = static_cast<int>(box.numPts());
         int extra_cells = 0;
 
         auto const& rhoY = mf[lev].array(mfi);
@@ -507,7 +484,6 @@ main(int argc, char* argv[])
           amrex::Real time = 0.0;
           amrex::Real dt_lev = (subcycledt) ? dt / std::pow(2, lev) : dt;
           amrex::Real dt_incr = dt_lev / ndt;
-          int tmp_fc;
           if (omp_thread == 0) {
             amrex::Print() << "  [" << lev << "]"
                            << " integrating " << nc << " cells \n";
@@ -515,7 +491,7 @@ main(int argc, char* argv[])
           /* Solve */
           BL_PROFILE_VAR_START(ReactInLoop);
           for (int ii = 0; ii < ndt; ++ii) {
-            tmp_fc = reactor->react(
+            reactor->react(
               box, rhoY, frcExt, T, rhoE, frcEExt, fc, mask, dt_incr, time
 #ifdef AMREX_USE_GPU
               ,
@@ -536,7 +512,8 @@ main(int argc, char* argv[])
 #ifdef AMREX_USE_GPU
           ode_ncells = nc;
 #endif
-          extra_cells = nc - (nc / ode_ncells) * ode_ncells;
+          // Pad to a whole number of ode_ncells batches
+          extra_cells = (ode_ncells - nc % ode_ncells) % ode_ncells;
           if (omp_thread == 0) {
             amrex::Print() << " Integrating " << nc << " cells with a "
                            << ode_ncells << " ode cell buffer ";
@@ -563,12 +540,12 @@ main(int argc, char* argv[])
             nCells * sizeof(amrex::Real));
 #endif
 
-          auto tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
-          auto tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
-          auto tmp_vect_energy = new amrex::Real[nCells];
-          auto tmp_src_vect_energy = new amrex::Real[nCells];
-          auto tmp_fc = new long int[nCells];
-          auto tmp_mask = new int[nCells];
+          auto* tmp_vect = new amrex::Real[nCells * (NUM_SPECIES + 1)];
+          auto* tmp_src_vect = new amrex::Real[nCells * NUM_SPECIES];
+          auto* tmp_vect_energy = new amrex::Real[nCells];
+          auto* tmp_src_vect_energy = new amrex::Real[nCells];
+          auto* tmp_fc = new long int[nCells];
+          auto* tmp_mask = new int[nCells];
 
           BL_PROFILE_VAR_STOP(Allocs);
 
@@ -578,15 +555,20 @@ main(int argc, char* argv[])
             box, nCells, rhoY, frcExt, T, rhoE, frcEExt, tmp_vect, tmp_src_vect,
             tmp_vect_energy, tmp_src_vect_energy);
 
+          // The padding cells: copies of the tile's first cell
+          const auto lo = amrex::lbound(box);
           for (int icell = nc; icell < nc + extra_cells; icell++) {
             for (int sp = 0; sp < NUM_SPECIES; sp++) {
-              tmp_vect[icell * (NUM_SPECIES + 1) + sp] = rhoY(0, 0, 0, sp);
-              tmp_src_vect[icell * NUM_SPECIES + sp] = frcExt(0, 0, 0, sp);
+              tmp_vect[icell * (NUM_SPECIES + 1) + sp] =
+                rhoY(lo.x, lo.y, lo.z, sp);
+              tmp_src_vect[icell * NUM_SPECIES + sp] =
+                frcExt(lo.x, lo.y, lo.z, sp);
             }
-            tmp_vect[icell * (NUM_SPECIES + 1) + NUM_SPECIES] = T(0, 0, 0);
-            tmp_vect_energy[icell] = rhoE(0, 0, 0);
-            tmp_src_vect_energy[icell] = frcEExt(0, 0, 0);
-            tmp_mask[icell] = mask(0, 0, 0);
+            tmp_vect[icell * (NUM_SPECIES + 1) + NUM_SPECIES] =
+              T(lo.x, lo.y, lo.z);
+            tmp_vect_energy[icell] = rhoE(lo.x, lo.y, lo.z);
+            tmp_src_vect_energy[icell] = frcEExt(lo.x, lo.y, lo.z);
+            tmp_mask[icell] = mask(lo.x, lo.y, lo.z);
           }
 #else
           reactor->flatten(
@@ -724,6 +706,9 @@ main(int argc, char* argv[])
     amrex::Print() << " \n >> React::main() " << run_time << "\n\n";
   }
 
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Finalize();
+#endif
   amrex::Finalize();
 
   return 0;

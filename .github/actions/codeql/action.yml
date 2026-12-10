@@ -3,7 +3,8 @@ description: >-
   Analyses the C++ that the given build commands compile with CodeQL
   (security-and-quality queries, .github/codeql/codeql-config.yml) and
   uploads the results to code scanning, leaving out the third-party code
-  (AMReX, AMReX-Hydro, SUNDIALS, ThirdParty) and any other given paths.
+  (AMReX, AMReX-Hydro, SUNDIALS, ThirdParty), the code AMReX's builds
+  generate (tmp_build_dir, AMReX_buildInfo.cpp) and any other given paths.
   Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
   submodule), whose checkout must hold this action: CodeQL reads only a
   configuration file inside the workspace. Only the compiles that run in
@@ -26,6 +27,13 @@ inputs:
       several (e.g. 2D and 3D builds) do not replace one another's.
     required: false
     default: /language:cpp
+  artifact:
+    description: >-
+      Instead of uploading the results, save them (cpp.sarif) as this
+      workflow artifact: for an analysis split over several jobs with the
+      same category, whose results one upload-sarif of all of them merges.
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -63,10 +71,20 @@ runs:
           -**/Submodules/AMReX-Hydro/**
           -**/ThirdParty/**
           -**/tmp_build_dir/**
+          -**/AMReX_buildInfo.cpp
           ${{ inputs.exclude }}
         input: sarif-results/cpp.sarif
         output: sarif-results/cpp.sarif
     - name: Upload CodeQL sarif
+      if: inputs.artifact == ''
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: sarif-results/cpp.sarif
+    - name: Save CodeQL sarif
+      if: inputs.artifact != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact }}
+        path: sarif-results/cpp.sarif
+        retention-days: 1
+        if-no-files-found: error

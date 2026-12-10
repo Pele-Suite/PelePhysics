@@ -5,6 +5,8 @@
 
 #include "SprayTest.H"
 
+#include <limits>
+
 namespace spraytest {
 
 namespace {
@@ -47,17 +49,22 @@ makeSpray(const MeshSpec& spec, const Real umax, const Env& env)
   const Real dx = L / spec.ncell;
   const Real mgs = spec.max_grid_size * dx;
   std::vector<RealVect> pos = {
-    {AMREX_D_DECL(plo[0] + mgs, plo[1] + 0.37 * L, 0.)},
-    {AMREX_D_DECL(plo[0] + mgs * (1. - 1.e-14), plo[1] + 0.41 * L, 0.)},
-    {AMREX_D_DECL(plo[0] + 2. * mgs, plo[1] + 2. * mgs, 0.)},
-    {AMREX_D_DECL(plo[0] + 3. * dx, plo[1] + 0.3 * dx, 0.)},
-    {AMREX_D_DECL(plo[0] + mgs, plo[1] + 0.05 * dx, 0.)},
-    {AMREX_D_DECL(plo[0] + 0.5 * L, plo[1] + L - 0.3 * dx, 0.)},
-    {AMREX_D_DECL(plo[0] + L - 0.1 * dx, plo[1] + 0.5 * L, 0.)},
-    {AMREX_D_DECL(plo[0] + 0.1 * dx, plo[1] + 0.6 * L, 0.)}};
+    {AMREX_D_DECL(Real(plo[0] + mgs), Real(plo[1] + 0.37 * L), 0.)},
+    {AMREX_D_DECL(
+      Real(plo[0] + mgs * (1. - 1.e-14)), Real(plo[1] + 0.41 * L), 0.)},
+    {AMREX_D_DECL(Real(plo[0] + 2. * mgs), Real(plo[1] + 2. * mgs), 0.)},
+    {AMREX_D_DECL(Real(plo[0] + 3. * dx), Real(plo[1] + 0.3 * dx), 0.)},
+    {AMREX_D_DECL(Real(plo[0] + mgs), Real(plo[1] + 0.05 * dx), 0.)},
+    {AMREX_D_DECL(Real(plo[0] + 0.5 * L), Real(plo[1] + L - 0.3 * dx), 0.)},
+    {AMREX_D_DECL(Real(plo[0] + L - 0.1 * dx), Real(plo[1] + 0.5 * L), 0.)},
+    {AMREX_D_DECL(Real(plo[0] + 0.1 * dx), Real(plo[1] + 0.6 * L), 0.)}};
   for (int n = 0; n < 32; ++n) {
-    pos.push_back({AMREX_D_DECL(
-      plo[0] + L * rnd(), plo[1] + 2. * dx + (L - 4. * dx) * rnd(), 0.)});
+    // Drawn in order, x then y: the order of evaluating arguments is
+    // unspecified
+    const Real rx = rnd();
+    const Real ry = rnd();
+    pos.emplace_back(
+      AMREX_D_DECL(plo[0] + L * rx, plo[1] + 2. * dx + (L - 4. * dx) * ry, 0.));
   }
   std::vector<PType> parts;
   for (const auto& x : pos) {
@@ -75,8 +82,8 @@ makeSpray(const MeshSpec& spec, const Real umax, const Env& env)
   }
   // A droplet small enough to evaporate completely
   parts.push_back(makeDrop(
-    {AMREX_D_DECL(plo[0] + 0.52 * L, plo[1] + 0.48 * L, 0.)}, RealVect(0.),
-    300., minDropDia(env.base), 5.));
+    {AMREX_D_DECL(Real(plo[0] + 0.52 * L), Real(plo[1] + 0.48 * L), 0.)},
+    RealVect(0.), 300., minDropDia(env.base), 5.));
   return parts;
 }
 
@@ -185,7 +192,7 @@ testDeposition(Checker& check, Env& env)
       const Real mp0 =
         p.rdata(SC::pstateNumDens) * dropMass(env.base, p, env.cBoilT);
       Real mp1 = 0.;
-      if (p1.count(kv.first) > 0) {
+      if (p1.contains(kv.first)) {
         const PType& q = p1.at(kv.first);
         mp1 = q.rdata(SC::pstateNumDens) * dropMass(env.base, q, env.cBoilT);
       }
@@ -366,7 +373,7 @@ testLayout(Checker& check, Env& env)
     amrex::MultiFab dv(
       mb.amr->boxArray(0), mb.amr->DistributionMap(0), nvar, 0);
     dv.setVal(0.);
-    mb.pc->computeDerivedVars(dv, 0, 0, &mb.state[0]);
+    mb.pc->computeDerivedVars(dv, 0, 0, mb.state.data());
     const Real rho_b = liqRho(env.base, T, env.cBoilT);
     const Real drop_mass = d.rdata(SC::pstateNumDens) * rho_b *
                            amrex::Math::pi<amrex::Real>() / 6. *
@@ -457,7 +464,9 @@ testLayout(Checker& check, Env& env)
   amrex::MultiFab::Subtract(act[0], act[1], 0, 0, nComp, 0);
   Real diff = 0., ref = 0.;
   for (int n = 0; n < nComp; ++n) {
-    diff = std::max(diff, act[0].norm0(n) / std::max(act[1].norm0(n), 1.e-300));
+    diff = std::max(
+      diff, act[0].norm0(n) /
+              std::max(act[1].norm0(n), std::numeric_limits<Real>::min()));
     ref = std::max(ref, act[1].norm0(n));
   }
   amrex::Print() << "Largest relative difference between " << nboxes

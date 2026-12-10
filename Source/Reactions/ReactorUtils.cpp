@@ -13,32 +13,26 @@ int
 check_flag(void* flagvalue, const char* funcname, int opt)
 {
   if (opt == 0 && flagvalue == nullptr) {
-    if (amrex::ParallelDescriptor::IOProcessor()) {
-      fprintf(
-        stderr, "\nSUNDIALS_ERROR: %s() failed - returned NULL pointer\n\n",
-        funcname);
-      amrex::Abort("abort");
-    }
+    fprintf(
+      stderr, "\nSUNDIALS_ERROR: %s() failed - returned NULL pointer\n\n",
+      funcname);
+    amrex::Abort("abort");
     return (1);
   }
   if (opt == 1) {
     int* errflag = static_cast<int*>(flagvalue);
     if (*errflag < 0) {
-      if (amrex::ParallelDescriptor::IOProcessor()) {
-        fprintf(
-          stderr, "\nSUNDIALS_ERROR: %s() failed with flag = %d\n\n", funcname,
-          *errflag);
-        amrex::Abort("abort");
-      }
+      fprintf(
+        stderr, "\nSUNDIALS_ERROR: %s() failed with flag = %d\n\n", funcname,
+        *errflag);
+      amrex::Abort("abort");
       return (1);
     }
   } else if (opt == 2 && flagvalue == nullptr) {
-    if (amrex::ParallelDescriptor::IOProcessor()) {
-      fprintf(
-        stderr, "\nMEMORY_ERROR: %s() failed - returned NULL pointer\n\n",
-        funcname);
-      amrex::Abort("abort");
-    }
+    fprintf(
+      stderr, "\nMEMORY_ERROR: %s() failed - returned NULL pointer\n\n",
+      funcname);
+    amrex::Abort("abort");
     return (1);
   }
 

@@ -1,0 +1,97 @@
+name: Set up dependencies
+description: >-
+  Installs what a Pele host build needs beyond the compiler, the same way in
+  PelePhysics, PeleC and PeleLMeX: MPI (AMReX's script on Linux, Homebrew on
+  macOS), Python packages, and a code's own third-party libraries, built by
+  the code's script once and cached. Run after setup-ccache: the libraries'
+  cache is saved only where the ccache is (SAVE_CCACHE, i.e. on the base
+  branch), and a PR restores the base branch's copy.
+inputs:
+  mpi:
+    description: Whether to install MPI (OpenMPI).
+    default: 'false'
+  python-packages:
+    description: Python packages to install with pip, separated by spaces.
+    default: ''
+  install:
+    description: >-
+      A command in the caller's checkout that builds the code's own
+      libraries into install-path (e.g. .github/scripts/install_hypre.sh),
+      run only when the cache misses; or '' for none.
+    default: ''
+  install-path:
+    description: Where install puts the libraries (e.g. ~/.cache/hypre-install), cached as one.
+    default: ''
+  install-key:
+    description: >-
+      The libraries' cache key: what changes them (e.g. hypre-2.32.0). The
+      runner and, with mpi, the MPI and compiler versions are appended, so a
+      new runner image builds them again.
+    default: ''
+  amrex-dir:
+    description: >-
+      AMReX's checkout, for its dependency scripts: absolute, or relative to
+      the workspace. Defaults to PelePhysics' own submodule, next to this
+      action.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: MPI
+      if: inputs.mpi == 'true'
+      shell: bash
+      env:
+        AMREX_DIR: ${{ inputs.amrex-dir }}
+        HOMEBREW_NO_AUTO_UPDATE: 1
+        HOMEBREW_NO_INSTALL_CLEANUP: 1
+      run: |
+        # Downloads that fail now and then: retry them rather than fail the
+        # job. The installs are safe to run again. An attempt counts only if
+        # MPI is on PATH: a brew install that fails while linking succeeds
+        # when run again ("already installed"). libtool-bin's retries update
+        # the package lists too, in case a mirror sync made them stale.
+        source "${GITHUB_ACTION_PATH}/../../scripts/retry.sh"
+        if [ "${RUNNER_OS}" = macOS ]; then
+          install_mpi() {
+            brew install open-mpi libtool automake &&
+              command -v mpicc > /dev/null && command -v mpirun > /dev/null
+          }
+          retry 3 "brew install MPI" install_mpi
+        else
+          amrex=${AMREX_DIR:-${GITHUB_ACTION_PATH}/../../../Submodules/amrex}
+          retry 3 "AMReX's MPI install" "${amrex}/.github/workflows/dependencies/dependencies.sh"
+          install_libtool() {
+            sudo apt-get update -q > /dev/null && sudo apt-get install -y libtool-bin
+          }
+          retry 3 "apt-get install libtool-bin" install_libtool
+        fi
+        echo "PELE_TOOLCHAIN_ID=$({ mpirun --version; mpicc --version; } 2>&1 | shasum -a 256 | cut -c1-8)" >> "${GITHUB_ENV}"
+    - name: Python Packages
+      if: inputs.python-packages != ''
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.python-packages }}
+      run: |
+        read -ra packages <<< "${PACKAGES}"
+        python3 -m pip install "${packages[@]}"
+
+    # The code's libraries: restore the base branch's build, or build them
+    - name: Restore the Libraries
+      id: libs
+      if: inputs.install != ''
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ inputs.install-path }}
+        key: ${{ inputs.install-key }}-${{ runner.os }}-${{ runner.arch }}${{ env.PELE_TOOLCHAIN_ID && format('-openmpi-{0}', env.PELE_TOOLCHAIN_ID) || '' }}
+    - name: Build the Libraries
+      if: inputs.install != '' && steps.libs.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        INSTALL: ${{ inputs.install }}
+      run: eval "${INSTALL}"
+    - name: Save the Libraries
+      if: inputs.install != '' && env.SAVE_CCACHE == 'true' && steps.libs.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ inputs.install-path }}
+        key: ${{ steps.libs.outputs.cache-primary-key }}
