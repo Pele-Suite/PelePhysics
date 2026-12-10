@@ -14,7 +14,12 @@ differences in files that git reports as modified:
 
 Everything else must be identical: all other literals, the code, the order of
 the lines, line endings, the final newline and the file mode. Deleted, added
-and untracked files are reported as well.
+and untracked files are reported as well, untracked files even when a
+.gitignore pattern matches them.
+
+Exit status: 0 when everything matches, 1 when there are differences beyond
+the tolerance, 2 when the check itself fails (an error, or bad arguments), so
+that a caller can tell a broken check from a real difference.
 """
 
 import argparse
@@ -23,6 +28,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import traceback
 from decimal import Decimal
 
 # Only the polynomial fits of transport.py depend on numpy/LAPACK rounding; the
@@ -31,6 +37,9 @@ FITTED_LINE = re.compile(
     r"\s*(?:COFETA|COFLAM|COFD|COFTD)\[\d+\] = ([-+]?\d\.\d{8}E[-+]\d{2});\s*"
 )
 VOLATILE_YAML_KEYS = ("cantera-version:", "git-commit:", "date:")
+
+# Exit statuses: argparse already exits with 2 on bad arguments
+MATCH, DIFFERENT, ERROR = 0, 1, 2
 
 
 def git(*args, cwd=None):
@@ -148,7 +157,17 @@ def changed_files(root, paths):
 
 
 def main(argv=None):
-    """Compare the regenerated files with the committed ones."""
+    """Compare the regenerated files with the committed ones; return the exit status."""
+    try:
+        return check(argv)
+    except Exception:
+        traceback.print_exc()
+        print("check-mechanisms failed: nothing was compared")
+        return ERROR
+
+
+def check(argv):
+    """Parse the arguments, compare, and return MATCH or DIFFERENT."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "paths",
@@ -174,17 +193,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     root = pathlib.Path(git("rev-parse", "--show-toplevel").decode().strip())
+    # Without --exclude-standard: the root .gitignore has broad patterns (out*,
+    # plt*, chk*) that a generated file could match
     untracked = [
         p.decode()
-        for p in git(
-            "ls-files",
-            "--others",
-            "--exclude-standard",
-            "-z",
-            "--",
-            *args.paths,
-            cwd=root,
-        ).split(b"\0")
+        for p in git("ls-files", "--others", "-z", "--", *args.paths, cwd=root).split(
+            b"\0"
+        )
         if p
     ]
     changes = changed_files(root, args.paths)
@@ -232,8 +247,8 @@ def main(argv=None):
             " result, or apply the regenerated-mechanisms patch of the CI run"
             " (see Docs/sphinx/Ceptr.rst)."
         )
-        return 1
-    return 0
+        return DIFFERENT
+    return MATCH
 
 
 if __name__ == "__main__":
