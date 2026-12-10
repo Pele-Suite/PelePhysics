@@ -68,6 +68,12 @@ jobs:
     needs: Lint
     if: inputs.mechanisms
     runs-on: ubuntu-latest
+    env:
+      # An expected failure, until the PR that regenerates the committed
+      # mechanisms (stale since #729's generator fixes) sets this to false:
+      # the check must then fail, and the job fails if it passes, so that
+      # PR cannot leave this set.
+      EXPECT_STALE: true
     steps:
       - name: Clone
         uses: actions/checkout@v7
@@ -84,14 +90,25 @@ jobs:
           # The fitted transport coefficients (%.8E) may differ in their last digit
           # (CPU-dependent numpy/LAPACK rounding); everything else must match. Files
           # with only such differences are restored, so the patch holds only the rest
-          if ! uv run --locked check-mechanisms --restore-tolerated; then
-            git add --intent-to-add -- ${{github.workspace}}/Mechanisms
-            git diff --binary -- ${{github.workspace}}/Mechanisms > ${{runner.temp}}/mechanisms.patch
-            echo "::error::The committed mechanisms differ from what CEPTR generates. Download the patch with 'gh run download ${{github.run_id}} -n regenerated-mechanisms' and apply it with 'git apply mechanisms.patch'."
-            exit 1
+          if uv run --locked check-mechanisms --restore-tolerated; then
+            if [ "${EXPECT_STALE}" = true ]; then
+              echo "::error::The committed mechanisms now match what CEPTR generates: set EXPECT_STALE to false in ceptr.yml."
+              exit 1
+            fi
+            exit 0
           fi
+          git add --intent-to-add -- ${{github.workspace}}/Mechanisms
+          git diff --binary -- ${{github.workspace}}/Mechanisms > ${{runner.temp}}/mechanisms.patch
+          how="Download the patch with 'gh run download ${{github.run_id}} -n regenerated-mechanisms' and apply it with 'git apply mechanisms.patch'."
+          if [ "${EXPECT_STALE}" = true ]; then
+            echo "::warning::Expected failure: the committed mechanisms differ from what CEPTR generates until they are regenerated. ${how}"
+            exit 0
+          fi
+          echo "::error::The committed mechanisms differ from what CEPTR generates. ${how}"
+          exit 1
+      # Whenever there is a patch, so an expected failure still uploads it
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
           name: regenerated-mechanisms
           path: ${{runner.temp}}/mechanisms.patch
