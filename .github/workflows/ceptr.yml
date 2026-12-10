@@ -72,11 +72,16 @@ jobs:
       # An expected failure, until the PR that regenerates the committed
       # mechanisms (stale since #729's generator fixes) sets this to false:
       # the check must then fail, and the job fails if it passes, so that
-      # PR cannot leave this set.
+      # PR cannot leave this set. Until then, differences only warn: the job
+      # summary lists them, for review.
       EXPECT_STALE: true
     steps:
+      # The PR's head, not GitHub's merge commit, so the patch applies to
+      # the PR branch
       - name: Clone
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: ./.github/actions/setup-uv
       - name: Install dependencies
         run: uv sync --locked
@@ -89,13 +94,27 @@ jobs:
         run: |
           # The fitted transport coefficients (%.8E) may differ in their last digit
           # (CPU-dependent numpy/LAPACK rounding); everything else must match. Files
-          # with only such differences are restored, so the patch holds only the rest
-          if uv run --locked check-mechanisms --restore-tolerated; then
+          # with only such differences are restored, so the patch holds only the rest.
+          # Exit status 1 is a difference; anything else is a failure of the check.
+          status=0
+          uv run --locked check-mechanisms --restore-tolerated > ${{runner.temp}}/check.log || status=$?
+          cat ${{runner.temp}}/check.log
+          {
+            echo '### Regenerated mechanisms'
+            echo '```'
+            head -n 200 ${{runner.temp}}/check.log
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${status}" -eq 0 ]; then
             if [ "${EXPECT_STALE}" = true ]; then
               echo "::error::The committed mechanisms now match what CEPTR generates: set EXPECT_STALE to false in ceptr.yml."
               exit 1
             fi
             exit 0
+          fi
+          if [ "${status}" -ne 1 ]; then
+            echo "::error::check-mechanisms failed (exit status ${status}): nothing was compared."
+            exit "${status}"
           fi
           git add --intent-to-add -- ${{github.workspace}}/Mechanisms
           git diff --binary -- ${{github.workspace}}/Mechanisms > ${{runner.temp}}/mechanisms.patch
