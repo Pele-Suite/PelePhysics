@@ -1,12 +1,13 @@
 name: Set up uv
 description: >-
-  Install the uv that Support/ceptr/pyproject.toml requires and restore its
-  cache. A composite action cannot save the cache when the job ends: jobs save
+  Set up Python (actions/setup-python) and install the uv that
+  Support/ceptr/pyproject.toml requires, exactly, then restore its cache. uv
+  uses that Python and never downloads one. A composite action cannot save the cache when the job ends: jobs save
   it themselves, from development only, with the save-uv-cache action, the
   cache-key output, and `if: steps.<id>.outputs.cache-hit != 'true'`.
 inputs:
   python-version:
-    description: Python for uv to use (sets UV_PYTHON); default .python-version
+    description: The Python to set up, for uv; default Support/ceptr/.python-version
     required: false
     default: ''
   key-suffix:
@@ -23,24 +24,41 @@ outputs:
 runs:
   using: composite
   steps:
+    # python-version, if given, takes precedence over the file
+    - name: Set up Python
+      id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{inputs.python-version}}
+        python-version-file: Support/ceptr/.python-version
     - name: Install uv
       shell: bash
+      env:
+        PYTHON: ${{steps.python.outputs.python-path}}
       run: |
         # The oldest uv that [tool.uv] required-version (>=X.Y.Z) allows, so
         # CI checks that it still works; pipx is on the runner images. If a
         # newer uv wrote a uv.lock this uv cannot read, `uv sync --locked`
         # fails: raise required-version in the same change.
-        required=$(python3 -c "import tomllib; print(tomllib.load(open('${{github.workspace}}/Support/ceptr/pyproject.toml', 'rb'))['tool']['uv']['required-version'])")
+        required=$("${PYTHON}" -c "import tomllib; print(tomllib.load(open('${{github.workspace}}/Support/ceptr/pyproject.toml', 'rb'))['tool']['uv']['required-version'])")
         if [[ ! "${required}" =~ ^\>=[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
           echo "::error::setup-uv expects [tool.uv] required-version = \">=X.Y.Z\", got \"${required}\""
           exit 1
         fi
-        pipx install "uv==${required#>=}"
-        uv --version
-        echo "UV_CACHE_DIR=${HOME}/.cache/uv" >> "${GITHUB_ENV}"
-        if [ -n "${{inputs.python-version}}" ]; then
-          echo "UV_PYTHON=${{inputs.python-version}}" >> "${GITHUB_ENV}"
+        # --force: replace a uv that pipx already has, of another version.
+        # pipx's directory first on PATH, so no other uv on the runner wins.
+        pipx install --force --python "${PYTHON}" "uv==${required#>=}"
+        bin=$(pipx environment --value PIPX_BIN_DIR)
+        echo "${bin}" >> "${GITHUB_PATH}"
+        version=$("${bin}/uv" --version | cut -d' ' -f2)
+        if [ "${version}" != "${required#>=}" ]; then
+          echo "::error::setup-uv installed uv ${version}, not ${required#>=}"
+          exit 1
         fi
+        echo "uv ${version}, Python $("${PYTHON}" --version)"
+        echo "UV_CACHE_DIR=${HOME}/.cache/uv" >> "${GITHUB_ENV}"
+        echo "UV_PYTHON=${PYTHON}" >> "${GITHUB_ENV}"
+        echo "UV_PYTHON_DOWNLOADS=never" >> "${GITHUB_ENV}"
     # One cache per job and Python: jobs install different extras. It holds
     # the wheels uv built from source (see save-uv-cache); a new uv.lock
     # falls back to the previous cache, so only changed ones are rebuilt.
