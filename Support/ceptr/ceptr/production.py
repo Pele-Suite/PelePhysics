@@ -1,7 +1,5 @@
 """Production functions."""
 
-from math import isclose
-
 import symengine as sme
 
 import ceptr.constants as cc
@@ -157,9 +155,7 @@ def production_rate(
         )
         cw.writer(
             fstream,
-            f"amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} *"
-            " invT;",
+            f"amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "amrex::Real refCinv = 1 / refC;")
 
@@ -182,7 +178,7 @@ def production_rate(
             reaction = mechanism.reaction(orig_idx)
 
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-            kc_conv_inv = cu.fkc_conv_inv(mechanism, species_info, reaction)
+            kc_conv_inv = cu.fkc_conv_inv(reaction)
 
             if bool(reaction.orders):
                 dim = cu.phase_space_units(reaction.orders)
@@ -204,6 +200,7 @@ def production_rate(
             is_sri = reaction.rate.sub_type == "Sri"
             is_lindemann = reaction.rate.sub_type == "Lindemann"
             aeuc = cu.activation_energy_units()
+            plog_sums = None
             if not third_body and not falloff and not plog:
                 # Case 3 !PD, !TB, !PLOG
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -220,24 +217,14 @@ def production_rate(
                 ae = (
                     reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
                 ).to(aeuc)
-            elif not third_body and not falloff and plog:
-                # Case 4 PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+            elif not falloff and plog:
+                # Case 4 PLOG, and Case 5 TB, PLOG
+                ctuc = cu.prefactor_units(
+                    cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-            elif third_body and not falloff and plog:
-                # Case 5 third body PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+                pef, beta, ae, plog_sums = cu.plog_rate(
+                    reaction.rate.rates, mechanism.P, ctuc, aeuc
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
             else:
                 # Case 1 PD, TB
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -278,43 +265,23 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            cw.writer(fstream, f"k_f = {pef.m:.15g}")
-            if (beta == 0) and (ae == 0):
-                cw.writer(fstream, "           ;")
-            else:
-                if ae == 0:
-                    cw.writer(fstream, f"           * exp(({beta:.15g}) * logT);")
-                elif beta == 0:
-                    cw.writer(
-                        fstream,
-                        "           *"
-                        f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g})"
-                        " * invT);",
-                    )
-                else:
-                    cw.writer(
-                        fstream,
-                        f"           * exp(({beta:.15g}) * logT -"
-                        f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g})"
-                        " * invT);",
-                    )
+            k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
+            cw.writer(fstream, f"k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
                 cw.writer(fstream, f"qf[{idx}] *= k_f;")
-            elif (
-                not falloff
-                and len(reaction.third_body.efficiencies) == 1
-                and isclose(reaction.third_body.default_efficiency, 0.0)
-            ):
+            elif cu.is_explicit_collider(reaction):
+                # TB of A + B + C = AB + C
                 cw.writer(fstream, f"qf[{idx}] *= k_f;")
             elif not falloff:
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
                 cw.writer(fstream, f"Corr  = {alpha};")
                 cw.writer(fstream, f"qf[{idx}] *= Corr * k_f;")
             else:
+                # Falloff, TB
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
-                cw.writer(fstream, f"Corr  = {alpha};")
+                cu.write_collider(fstream, "Corr ", "Corr", alpha, reaction)
                 cw.writer(
                     fstream,
                     "redP = Corr / k_f *"
@@ -480,9 +447,7 @@ def production_rate(
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
 
@@ -574,9 +539,7 @@ def production_rate(
             )
 
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-            kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(
-                mechanism, species_info, reaction, syms
-            )
+            kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(reaction, syms)
 
             if bool(reaction.orders):
                 dim = cu.phase_space_units(reaction.orders)
@@ -599,6 +562,7 @@ def production_rate(
             is_sri = reaction.rate.sub_type == "Sri"
             is_lindemann = reaction.rate.sub_type == "Lindemann"
             aeuc = cu.activation_energy_units()
+            plog_sums = None
             if not third_body and not falloff and not plog:
                 # Case 3 !PD, !TB
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -615,24 +579,14 @@ def production_rate(
                 ae = (
                     reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
                 ).to(aeuc)
-            elif not third_body and not falloff and plog:
-                # Case 4 PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+            elif not falloff and plog:
+                # Case 4 PLOG, and Case 5 TB, PLOG
+                ctuc = cu.prefactor_units(
+                    cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-            elif third_body and not falloff and plog:
-                # Case 5 third body PLOG
-                ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-                plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-                    reaction.rate.rates, mechanism.P
+                pef, beta, ae, plog_sums = cu.plog_rate(
+                    reaction.rate.rates, mechanism.P, ctuc, aeuc
                 )
-                pef = (plog_pef * ctuc).to_base_units()
-                beta = plog_beta
-                ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
             else:
                 # Case 1 PD, TB, !PLOG
                 ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
@@ -677,34 +631,8 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            cw.writer(fstream, f"const amrex::Real k_f = {pef.m:.15g}")
-
-            k_f_smp = pef.m
-
-            if (beta == 0) and (ae == 0):
-                cw.writer(fstream, "           ;")
-            else:
-                if ae == 0:
-                    cw.writer(fstream, f"           * exp(({beta:.15g}) * logT);")
-                    k_f_smp *= sme.exp(beta * syms.logT_smp)
-                elif beta == 0:
-                    cw.writer(
-                        fstream,
-                        "           *"
-                        f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g})"
-                        " * invT);",
-                    )
-                    coeff = (((1.0 / cc.Rc / cc.ureg.kelvin)) * ae).magnitude
-                    k_f_smp *= sme.exp(-coeff * syms.invT_smp)
-                else:
-                    cw.writer(
-                        fstream,
-                        f"           * exp(({beta:.15g}) * logT -"
-                        f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g})"
-                        " * invT);",
-                    )
-                    coeff = ((1.0 / cc.Rc / cc.ureg.kelvin)) * ae
-                    k_f_smp *= sme.exp(beta * syms.logT_smp - coeff * syms.invT_smp)
+            k_f, _, k_f_smp = cu.forward_rate_code(pef, beta, ae, plog_sums, syms)
+            cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
@@ -713,11 +641,7 @@ def production_rate(
                     f"const amrex::Real qf = k_f * ({forward_sc});",
                 )
                 qf_smp = k_f_smp * forward_sc_smp
-            elif (
-                not falloff
-                and len(reaction.third_body.efficiencies) == 1
-                and isclose(reaction.third_body.default_efficiency, 0.0)
-            ):
+            elif cu.is_explicit_collider(reaction):
                 cw.writer(
                     fstream,
                     f"const amrex::Real qf = k_f * ({forward_sc});",
@@ -738,7 +662,7 @@ def production_rate(
                 alpha, alpha_smp = enhancement_d_with_qss(
                     mechanism, species_info, reaction, syms
                 )
-                cw.writer(fstream, f"amrex::Real Corr = {alpha};")
+                cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
                 corr_smp = alpha_smp
                 cw.writer(
                     fstream,
@@ -1008,7 +932,7 @@ def production_rate(
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" -= {coefficient:f} * qdot;",
+                                f" -= {cu.format_number(coefficient)} * qdot;",
                             )
                             coefficient = syms.convert_number_to_int(coefficient)
                             syms.wdot_smp[species_info.ordered_idx_map[symbol]] -= (
@@ -1029,7 +953,7 @@ def production_rate(
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" += {coefficient:f} * qdot;",
+                                f" += {cu.format_number(coefficient)} * qdot;",
                             )
                             coefficient = syms.convert_number_to_int(coefficient)
                             syms.wdot_smp[species_info.ordered_idx_map[symbol]] += (
@@ -1103,9 +1027,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
 
@@ -1169,7 +1091,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 reverse_sc = "0.0"
 
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-            kc_conv_inv = cu.fkc_conv_inv(mechanism, species_info, reaction)
+            kc_conv_inv = cu.fkc_conv_inv(reaction)
 
             if bool(reaction.orders):
                 dim = cu.phase_space_units(reaction.orders)
@@ -1238,27 +1160,8 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            cw.writer(fstream, f"const amrex::Real k_f = {pef.m:.15g}")
-
-            if (beta == 0) and (ae == 0):
-                cw.writer(fstream, "           ;")
-            else:
-                if ae == 0:
-                    cw.writer(fstream, f"           * exp(({beta:.15g}) * logT);")
-                elif beta == 0:
-                    cw.writer(
-                        fstream,
-                        "           *"
-                        f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g})"
-                        " * invT);",
-                    )
-                else:
-                    cw.writer(
-                        fstream,
-                        f"           * exp(({beta:.15g}) * logT -"
-                        f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) *"
-                        " invT);",
-                    )
+            k_f, _, _ = cu.forward_rate_code(pef, beta, ae)
+            cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
@@ -1266,11 +1169,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                     fstream,
                     f"const amrex::Real qf = k_f * ({forward_sc});",
                 )
-            elif (
-                not falloff
-                and len(reaction.third_body.efficiencies) == 1
-                and isclose(reaction.third_body.default_efficiency, 0.0)
-            ):
+            elif cu.is_explicit_collider(reaction):
                 cw.writer(
                     fstream,
                     f"const amrex::Real qf = k_f * ({forward_sc});",
@@ -1284,7 +1183,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 )
             else:
                 alpha = enhancement_d_with_qss(mechanism, species_info, reaction)
-                cw.writer(fstream, f"amrex::Real Corr = {alpha};")
+                cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
@@ -1466,7 +1365,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" -= {coefficient:f} * qdot;",
+                                f" -= {cu.format_number(coefficient)} * qdot;",
                             )
                 for b in reaction.products:
                     if b == a[0] and reaction.products[b] == a[1]:
@@ -1480,7 +1379,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                             cw.writer(
                                 fstream,
                                 f"wdot[{species_info.ordered_idx_map[symbol]}]"
-                                f" += {coefficient:f} * qdot;",
+                                f" += {cu.format_number(coefficient)} * qdot;",
                             )
             cw.writer(fstream, "}")
             cw.writer(fstream)
@@ -1560,81 +1459,5 @@ def progress_rate_fr(fstream, mechanism, species_info, reaction_info):
 
 
 def enhancement_d_with_qss(mechanism, species_info, reaction, syms=None):
-    """Write enhancement with QSS."""
-    record_symbolic_operations = True
-    if syms is None:
-        record_symbolic_operations = False
-    third_body = reaction.third_body is not None
-    falloff = reaction.rate.type == "falloff"
-    if not third_body and not falloff:
-        raise ValueError("enhancement_d called for a reaction without a third body")
-
-    if not reaction.third_body:
-        raise NotImplementedError("FIXME EFFICIENCIES")
-        species, coefficient = third_body
-        if species == "<mixture>":
-            if record_symbolic_operations:
-                return "mixture", syms.mixture_smp
-            else:
-                return "mixture"
-        if record_symbolic_operations:
-            return (
-                f"sc[{species_info.ordered_idx_map[species]}]",
-                syms.sc_smp[species_info.ordered_idx_map[species]],
-            )
-        else:
-            return f"sc[{species_info.ordered_idx_map[species]}]"
-
-    efficiencies = reaction.third_body.efficiencies
-    alpha = ["mixture"]
-    if record_symbolic_operations:
-        alpha_smp = [syms.mixture_smp]
-    dict_species = {v: i for i, v in enumerate(species_info.all_species_list)}
-    sorted_efficiencies = sorted(efficiencies.keys(), key=lambda v: dict_species[v])
-    for symbol in sorted_efficiencies:
-        efficiency = efficiencies[symbol]
-        if symbol not in species_info.qssa_species_list:
-            factor = f"({efficiency - 1:.15g})"
-            if record_symbolic_operations:
-                factor_smp = efficiency - 1
-            if (efficiency - 1) != 0:
-                conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
-                if record_symbolic_operations:
-                    conc_smp = syms.sc_smp[species_info.ordered_idx_map[symbol]]
-                if (efficiency - 1) == 1:
-                    alpha.append(f"{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(conc_smp)
-                else:
-                    alpha.append(f"{factor}*{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(factor_smp * conc_smp)
-        else:
-            factor = f"({efficiency - 1:.15g})"
-            if record_symbolic_operations:
-                factor_smp = efficiency - 1
-            if (efficiency - 1) != 0:
-                idx = species_info.ordered_idx_map[symbol] - species_info.n_species
-                conc = f"sc_qss[{idx}]"
-                if record_symbolic_operations:
-                    conc_smp = syms.sc_qss_smp[
-                        species_info.ordered_idx_map[symbol] - species_info.n_species
-                    ]
-                if (efficiency - 1) == 1:
-                    alpha.append(f"{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(conc_smp)
-                else:
-                    alpha.append(f"{factor}*{conc}")
-                    if record_symbolic_operations:
-                        alpha_smp.append(factor_smp * conc_smp)
-
-    if record_symbolic_operations:
-        enhancement_smp = 0.0
-        for alpha_val in alpha_smp:
-            enhancement_smp += alpha_val
-
-    if not record_symbolic_operations:
-        return " + ".join(alpha).replace("+ -", "- ")
-    else:
-        return " + ".join(alpha).replace("+ -", "- "), enhancement_smp
+    """Write the collider concentration with QSS species."""
+    return cu.collider_concentration(species_info, reaction, syms, qss_species=True)

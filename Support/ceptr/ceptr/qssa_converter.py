@@ -1,8 +1,6 @@
 """QSSA functions needed for conversion."""
 
-import copy
-from collections import Counter, OrderedDict, defaultdict
-from math import isclose
+from collections import OrderedDict, defaultdict
 
 import numpy as np
 import symengine as sme
@@ -1459,9 +1457,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         # coeff1 = cc.Patm_pa
         # coeff2 = cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m
@@ -1576,9 +1572,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         )
 
         kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
-        kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(
-            mechanism, species_info, reaction, syms
-        )
+        kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(reaction, syms)
 
         alpha = 1.0
         if not third_body and not falloff:
@@ -1597,11 +1591,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
                 )
                 syms.qf_qss_smp[idx] = syms.kf_qss_smp[idx] * forward_sc_smp
 
-        elif (
-            not falloff
-            and len(reaction.third_body.efficiencies) == 1
-            and isclose(reaction.third_body.default_efficiency, 0.0)
-        ):
+        elif cu.is_explicit_collider(reaction):
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(
@@ -1637,7 +1627,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
                 syms.qf_qss_smp[idx] = corr_smp * syms.kf_qss_smp[idx] * forward_sc_smp
         else:
             alpha, alpha_smp = cu.enhancement_d(mechanism, species_info, reaction, syms)
-            cw.writer(fstream, f"amrex::Real Corr = {alpha};")
+            cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
             corr_smp = alpha_smp
             cw.writer(
                 fstream,
@@ -2041,35 +2031,10 @@ def qssa_component_functions(
                     f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
                 )
 
-        cw.writer(fstream, f"k_f[{index}] = {pef.m:.15g}")
-        syms.kf_qss_smp_tmp[index] = pef.m
-
-        if (beta == 0) and (ae == 0):
-            cw.writer(fstream, "           ;")
-        else:
-            if ae == 0:
-                cw.writer(fstream, f"           * exp(({beta:.15g}) * logT);")
-                syms.kf_qss_smp_tmp[index] *= sme.exp(beta * syms.logT_smp)
-            elif beta == 0:
-                cw.writer(
-                    fstream,
-                    "           *"
-                    f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) *"
-                    " invT);",
-                )
-                coeff = (((1.0 / cc.Rc / cc.ureg.kelvin)) * ae).magnitude
-                syms.kf_qss_smp_tmp[index] *= sme.exp(-coeff * syms.invT_smp)
-
-            else:
-                cw.writer(
-                    fstream,
-                    f"           * exp(({beta:.15g}) * logT -"
-                    f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-                )
-                coeff = (((1.0 / cc.Rc / cc.ureg.kelvin)) * ae).magnitude
-                syms.kf_qss_smp_tmp[index] *= sme.exp(
-                    beta * syms.logT_smp - coeff * syms.invT_smp
-                )
+        k_f, _, syms.kf_qss_smp_tmp[index] = cu.forward_rate_code(
+            pef, beta, ae, syms=syms
+        )
+        cw.writer(fstream, f"k_f[{index}] = {k_f};")
 
     cw.writer(fstream)
     cw.writer(fstream, "return;")
@@ -2828,23 +2793,7 @@ def gauss_pivoting(species_info, a, b=None, a_smp=None, b_smp=None, syms=None):
 
 def qssa_return_coeff(mechanism, species_info, reaction, reagents, syms):
     """QSSA coefficient."""
-    if reaction.third_body:
-        if len(reaction.third_body.efficiencies) == 1:
-            if isclose(reaction.third_body.default_efficiency, 0.0):
-                reagents = copy.deepcopy(
-                    dict(
-                        sum(
-                            (
-                                Counter(x)
-                                for x in [
-                                    reagents,
-                                    reaction.third_body.efficiencies,
-                                ]
-                            ),
-                            Counter(),
-                        )
-                    )
-                )
+    reagents = cu.with_explicit_collider(reaction, reagents)
 
     phi = []
     phi_smp = []
@@ -2865,7 +2814,7 @@ def qssa_return_coeff(mechanism, species_info, reaction, reagents, syms):
                 else:
                     conc = (
                         f"pow(sc[{species_info.ordered_idx_map[symbol]}],"
-                        f" {float(coefficient):f})"
+                        f" {cu.format_number(coefficient)})"
                     )
                 conc_smp = syms.sc_smp[species_info.ordered_idx_map[symbol]] ** float(
                     coefficient

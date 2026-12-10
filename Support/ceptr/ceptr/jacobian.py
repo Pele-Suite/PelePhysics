@@ -1,8 +1,7 @@
 """Write jacobian functions."""
 
 import copy
-from collections import Counter, OrderedDict
-from math import isclose
+from collections import OrderedDict
 
 import ceptr.constants as cc
 import ceptr.utilities as cu
@@ -109,8 +108,7 @@ def ajac(
             )
             cw.writer(
                 fstream,
-                f"amrex::Real refC = {cc.Patm_pa:g} /"
-                f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} / T;",
+                f"amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} / T;",
             )
             cw.writer(fstream, "amrex::Real refCinv = 1.0 / refC;")
 
@@ -349,9 +347,7 @@ def ajac_symbolic(
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
         )
         cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
 
@@ -572,6 +568,7 @@ def ajac_reaction_d(
     else:
         plog = False
     falloff = reaction.rate.type == "falloff"
+    plog_sums = None
     is_troe = reaction.rate.sub_type == "Troe"
     is_sri = reaction.rate.sub_type == "Sri"
     is_lindemann = reaction.rate.sub_type == "Lindemann"
@@ -596,28 +593,17 @@ def ajac_reaction_d(
         pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
         beta = reaction.rate.temperature_exponent
         ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif not third_body and not falloff and plog:
-        # Case 4 PLOG
-        cw.writer(
-            fstream,
-            cw.comment("a non-third-body and non-pressure-fall-off reaction (PLOG)"),
+    elif not falloff and plog:
+        # Case 4 PLOG, and Case 5 TB, PLOG
+        if third_body:
+            comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
+        else:
+            comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
+        cw.writer(fstream, cw.comment(comment))
+        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim)
+        pef, beta, ae, plog_sums = cu.plog_rate(
+            reaction.rate.rates, mechanism.P, ctuc, aeuc
         )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-        plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-            reaction.rate.rates, mechanism.P
-        )
-        pef = (plog_pef * ctuc).to_base_units()
-        beta = plog_beta
-        ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif third_body and not falloff and plog:
-        # Case 5 third body PLOG
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-        plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-            reaction.rate.rates, mechanism.P
-        )
-        pef = (plog_pef * ctuc).to_base_units()
-        beta = plog_beta
-        ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
     else:
         # Case 1 PD, TB
         cw.writer(
@@ -655,11 +641,7 @@ def ajac_reaction_d(
     corr_s = ""
     if not third_body and not falloff:
         pass
-    elif (
-        not falloff
-        and len(reaction.third_body.efficiencies) == 1
-        and isclose(reaction.third_body.default_efficiency, 0.0)
-    ):
+    elif cu.is_explicit_collider(reaction):
         pass
     elif not falloff:
         corr_s = "alpha *"
@@ -675,33 +657,9 @@ def ajac_reaction_d(
     sum_nuk = 0
     all_reactants = copy.deepcopy(reaction.reactants)
     all_products = copy.deepcopy(reaction.products)
-    if reaction.third_body:
-        if len(reaction.third_body.efficiencies) == 1:
-            if isclose(reaction.third_body.default_efficiency, 0.0):
-                all_reactants = dict(
-                    sum(
-                        (
-                            Counter(x)
-                            for x in [
-                                all_reactants,
-                                reaction.third_body.efficiencies,
-                            ]
-                        ),
-                        Counter(),
-                    )
-                )
-                all_products = dict(
-                    sum(
-                        (
-                            Counter(x)
-                            for x in [
-                                all_products,
-                                reaction.third_body.efficiencies,
-                            ]
-                        ),
-                        Counter(),
-                    )
-                )
+    # The explicit collider is a reactant and a product of the rate of progress
+    all_reactants = cu.with_explicit_collider(reaction, all_reactants)
+    all_products = cu.with_explicit_collider(reaction, all_products)
 
     # Build rea_dict containing reaction species
     for symbol, coefficient in all_reactants.items():
@@ -786,7 +744,7 @@ def ajac_reaction_d(
             reaction,
             syms=None,
         )
-        cw.writer(fstream, f"alpha = {enhancement_d};")
+        cu.write_collider(fstream, "alpha", "alpha", enhancement_d, reaction)
 
     # forward
     qss_ps = cu.qss_sorted_phase_space(
@@ -797,26 +755,8 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    cw.writer(fstream, f"k_f = {pef.m:.15g}")
-    if (ae.m == 0) and (beta == 0):
-        cw.writer(fstream, "           ;")
-    elif ae.m == 0:
-        cw.writer(
-            fstream,
-            f"            * exp({beta:.15g} * logT);",
-        )
-    elif beta == 0:
-        cw.writer(
-            fstream,
-            "            * exp(-"
-            f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-        )
-    else:
-        cw.writer(
-            fstream,
-            f"            * exp({beta:.15g} * logT -"
-            f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-        )
+    k_f, dlnkfdt, _ = cu.forward_rate_code(pef, beta, ae, plog_sums, beta_parens=False)
+    cw.writer(fstream, f"k_f = {k_f};")
     if remove_forward:
         cw.writer(fstream, cw.comment("Remove forward reaction"))
         cw.writer(
@@ -828,82 +768,17 @@ def ajac_reaction_d(
         )
         cw.writer(fstream, "dlnkfdT = 0.0;")
     else:
-        if (beta == 0) and (ae.m == 0):
-            cw.writer(
-                fstream,
-                "dlnkfdT = 0.0;",
-            )
-        elif ae.m == 0:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = {beta:.15g} * invT;",
-            )
-        elif beta == 0:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = {beta:.15g} * invT +"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
-            )
+        cw.writer(fstream, f"dlnkfdT = {dlnkfdt};")
 
     if falloff:
         cw.writer(fstream, cw.comment("pressure-fall-off"))
-        if low_beta == 0 and low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g};",
-            )
-        elif low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp({low_beta:.15g} * logT);",
-            )
-        elif low_beta == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g})"
-                " * invT);",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp({low_beta:.15g} * logT -"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT);",
-            )
+        k_0, dlnk0dt, _ = cu.forward_rate_code(
+            low_pef * 10**3**dim, low_beta, low_ae, beta_parens=False
+        )
+        cw.writer(fstream, f"k_0 = {k_0};")
         cw.writer(fstream, f"Pr = 1e-{int(dim * 6)} * alpha / k_f * k_0;")
         cw.writer(fstream, "fPr = Pr / (1.0+Pr);")
-        if (low_beta == 0) and (low_ae.m == 0):
-            cw.writer(
-                fstream,
-                "dlnk0dT = 0.0;",
-            )
-        elif low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"dlnk0dT = {low_beta:.15g} * invT;",
-            )
-        elif low_beta == 0:
-            cw.writer(
-                fstream,
-                "dlnk0dT ="
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT2;",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"dlnk0dT = {low_beta:.15g} * invT +"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT2;",
-            )
+        cw.writer(fstream, f"dlnk0dT = {dlnk0dt};")
         cw.writer(fstream, "dlogPrdT = log10e*(dlnk0dT - dlnkfdT);")
         cw.writer(fstream, "dlogfPrdT = dlogPrdT / (1.0+Pr);")
         #
@@ -1054,12 +929,14 @@ def ajac_reaction_d(
                 if coefficient == 1.0:
                     terms.append(f"h_RT[{k}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT[{k}]")
+                    terms.append(f"{cu.format_number(coefficient)}*h_RT[{k}]")
             else:
                 if coefficient == 1.0:
                     terms.append(f"h_RT_qss[{k - n_species}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT_qss[{k - n_species}]")
+                    terms.append(
+                        f"{cu.format_number(coefficient)}*h_RT_qss[{k - n_species}]"
+                    )
         dlnkcdt_s += "-(" + " + ".join(terms) + ")"
         terms = []
         for symbol, coefficient in sorted(
@@ -1070,17 +947,19 @@ def ajac_reaction_d(
                 if coefficient == 1.0:
                     terms.append(f"h_RT[{k}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT[{k}]")
+                    terms.append(f"{cu.format_number(coefficient)}*h_RT[{k}]")
             else:
                 if coefficient == 1.0:
                     terms.append(f"h_RT_qss[{k - n_species}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT_qss[{k - n_species}]")
+                    terms.append(
+                        f"{cu.format_number(coefficient)}*h_RT_qss[{k - n_species}]"
+                    )
         dlnkcdt_s += " + (" + " + ".join(terms) + ")"
         if sum_nuk > 0:
-            dlnkcdt_s += f" - {sum_nuk:f}"
+            dlnkcdt_s += f" - {cu.format_number(sum_nuk)}"
         elif sum_nuk < 0:
-            dlnkcdt_s += f" + {-sum_nuk:f}"
+            dlnkcdt_s += f" + {cu.format_number(-sum_nuk)}"
         dlnkcdt_s += ")"
         cw.writer(fstream, f"dlnKcdT = {dlnkcdt_s};")
 
@@ -1260,7 +1139,9 @@ def ajac_reaction_d(
             )
             if dqdc_s:
                 cw.writer(fstream, f"dqdc[{k}] = {dqdc_s};")
-            elif precond:
+            else:
+                # dqdc is shared by all reactions: an entry left unwritten
+                # would keep the previous reaction's value
                 cw.writer(fstream, f"dqdc[{k}] = 0.0;")
 
         cw.writer(fstream, f"for (int k=0; k<{n_species}; k++) {{")
@@ -1394,36 +1275,26 @@ def dqdc_d(
 
 
 def denhancement_d(mechanism, species_info, reaction, kid, cons_p):
-    """Get enhancement gradient."""
-    third_body = reaction.third_body is not None
-    falloff = reaction.rate.type == "falloff"
-    if not third_body and not falloff:
-        raise ValueError("denhancement_d called for a reaction without a third body")
+    """Write the derivative of the collider concentration by species kid.
 
-    if not reaction.third_body:
-        raise NotImplementedError("FIXME")
-        species, coefficient = third_body
-        if species == "<mixture>":
-            if cons_p:
-                return "0"
-            else:
-                return "1"
-        elif species_info.ordered_idx_map[species] == kid:
-            return "1"
-        else:
-            return "0"
-    else:
-        efficiencies = reaction.third_body.efficiencies
-        if cons_p:
-            for _, (symbol, efficiency) in enumerate(efficiencies.items()):
-                if species_info.ordered_idx_map[symbol] == kid:
-                    return f"({efficiency:.15g} - 1)"
-            return "0"
-        else:
-            for _, (symbol, efficiency) in enumerate(efficiencies.items()):
-                if species_info.ordered_idx_map[symbol] == kid:
-                    return f"{efficiency:.15g}"
-            return "1"
+    With [M] = d * mixture + sum_k (eff_k - d) * [k] (see
+    cu.collider_coefficients), the derivative is eff_kid, the efficiency of
+    species kid (d if it is not listed). For constant pressure (cons_p) the
+    derivative is taken with the mixture concentration held fixed, which
+    gives eff_kid - d.
+    """
+    if reaction.third_body is None:
+        raise ValueError("denhancement_d called for a reaction without a third body")
+    default = reaction.third_body.default_efficiency
+    efficiencies = {
+        species_info.ordered_idx_map[symbol]: efficiency
+        for symbol, efficiency in reaction.third_body.efficiencies.items()
+    }
+    efficiency = efficiencies.get(kid, default)
+    value = efficiency - default if cons_p else efficiency
+    if value == 0:
+        return "0"
+    return f"{value:.15g}" if value > 0 else f"({value:.15g})"
 
 
 def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
@@ -1448,7 +1319,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
         if symbol not in species_info.qssa_species_list:
             if symbol == r:
                 if order > 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     if (order - 1) == 1.0:
                         conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
                     else:
@@ -1467,16 +1338,16 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
                                 f"pow(std::max(sc[{idx}],"
-                                f" {cu.sc_cutoff(exponent)}),{exponent:f})"
+                                f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                             )
                     phi += [conc]
                 elif order < 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     exponent = order - 1.0
                     idx = species_info.ordered_idx_map[symbol]
                     conc = (
                         f"pow(std::max(sc[{idx}],"
-                        f" {cu.sc_cutoff(exponent)}),{exponent:f})"
+                        f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                     )
                     phi += [conc]
             else:
@@ -1495,14 +1366,14 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                     else:
                         conc = (
                             f"pow(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
-                            f" {cu.sc_cutoff(order)}), {order:f})"
+                            f" {cu.sc_cutoff(order)}), {cu.format_number(order)})"
                         )
                 phi += [conc]
         # Symbol is in qssa_species_list
         else:
             if symbol == r:
                 if order > 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     if (order - 1) == 1.0:
                         idx = (
                             species_info.ordered_idx_map[symbol]
@@ -1521,7 +1392,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                                 species_info.ordered_idx_map[symbol]
                                 - species_info.n_species
                             )
-                            conc = f"pow(sc_qss[{idx}],{exponent:f})"
+                            conc = f"pow(sc_qss[{idx}],{cu.format_number(exponent)})"
                     phi += [conc]
             else:
                 if order == 1.0:
@@ -1537,7 +1408,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                             species_info.ordered_idx_map[symbol]
                             - species_info.n_species
                         )
-                        conc = f"pow(sc_qss[{idx}], {order:f})"
+                        conc = f"pow(sc_qss[{idx}], {cu.format_number(order)})"
                 phi += [conc]
 
     if phi:
