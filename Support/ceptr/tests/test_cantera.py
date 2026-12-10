@@ -4,11 +4,10 @@ Each mechanism is converted with CEPTR into a temporary directory, compiled
 with the evaluator of Testing/Exec/CeptrCantera (AMReX headers only, nothing
 to build first) and evaluated at reproducible random states. Thermodynamics,
 rates of progress and production rates are compared with Cantera, in CGS
-units, quantity by quantity. Transport is checked three ways: the pure species
-and binary values with Cantera's CHEMKIN-compatible mixture-averaged model
-(mixture-averaged-CK, which fits the same kinetic theory as CEPTR, in the same
-form), the generated fits with the fits CEPTR computes, and Simple transport's
-mixture values with its mixture rules applied to the generated species values.
+units, quantity by quantity. Transport is also checked against CEPTR itself:
+the generated fits against those CEPTR computes and prints, and Simple
+transport's mixture values against its mixture rules applied to the generated
+species values.
 
 These tests need a C++ compiler, make and the AMReX submodule, and take a
 minute or two, so they are not run by default: run them with
@@ -236,21 +235,22 @@ SEED = 20261124
 # for the reverse rates, through exp(-g/RT) with g/RT of a few hundred (N2 + M
 # <=> 2 N + M at 320 K).
 #
-# Transport against Cantera: both fit ln(mu), ln(lambda) and ln(D) with cubics
-# in ln(T) of the same kinetic theory (Monchick-Mason collision integrals),
-# over the thermo range, and agree to 4.4e-3 (H2O near 300 K, where the cubic
-# fits are least accurate), 9.4e-4 for the mixture-averaged diffusion
-# coefficients. Two known differences have their own quantities:
-# the conductivities of atoms (_atoms), whose electronic heat capacity Cantera
-# counts as internal energy and CEPTR does not, up to 4.4e-2 near 300 K; and
-# the values beyond the collision integral tables (_beyond_tables, reduced
-# temperature above 100: helium above 1000 K), which the two codes extrapolate
-# differently, up to 2.4e-2.
+# Transport against Cantera's mixture-averaged model, whose quartic fits are
+# its most accurate: the same kinetic theory (Monchick-Mason collision
+# integrals), with CEPTR's cubic fits in ln(T) (through Chebyshev nodes):
+# up to 6.1e-3 for the viscosities, 2.3e-2 for the conductivities (CH4), 6.2e-3
+# for the binary and 5.9e-3 for the mixture-averaged diffusion coefficients.
+# Two known differences have their own quantities: the conductivities of atoms
+# (_atoms), whose electronic heat capacity Cantera counts as internal energy
+# and CEPTR does not, up to 4.4e-2 near 300 K; and the values beyond the
+# collision integral tables (_beyond_tables, reduced temperature above 100:
+# helium above 1000 K), which the two codes extrapolate differently, up to
+# 2.1e-2.
 #
 # CEPTR's own transport agrees to round-off: the generated fits with those CEPTR
-# computes and prints (_fit), to 2.2e-16, and Simple transport's mixture values
-# with its mixture rules applied to the generated species values (viscosity,
-# thermal_conductivity, rho_mix_diff_coeffs_rule), to 1.1e-14.
+# computes and prints (_printed), to 2.2e-16, and Simple transport's mixture
+# values with its mixture rules applied to the generated species values
+# (viscosity, thermal_conductivity, rho_mix_diff_coeffs_rule), to 1.1e-14.
 TOLERANCES = dict.fromkeys(
     (
         "cp_R",
@@ -273,30 +273,30 @@ TOLERANCES = dict.fromkeys(
     ),
     1e-12,
 ) | {
-    "species_viscosities_fit": 1e-14,
-    "species_conductivities_fit": 1e-14,
-    "binary_diff_coeffs_1atm_fit": 1e-14,
-    "viscosity": 1e-13,
-    "thermal_conductivity": 1e-13,
-    "rho_mix_diff_coeffs_rule": 1e-13,
     "reverse_rates_of_progress": 5e-12,
     "net_production_rates": 5e-12,
-    "species_viscosities": 5e-3,
-    "species_conductivities": 5e-3,
-    "binary_diff_coeffs_1atm": 5e-3,
-    "rho_mix_diff_coeffs": 2e-3,
+    "species_viscosities": 8e-3,
+    "species_conductivities": 3e-2,
+    "binary_diff_coeffs_1atm": 8e-3,
+    "rho_mix_diff_coeffs": 8e-3,
     "species_conductivities_atoms": 5e-2,
     "species_viscosities_beyond_tables": 3e-2,
     "species_conductivities_beyond_tables": 3e-2,
     "binary_diff_coeffs_1atm_beyond_tables": 3e-2,
+    "species_viscosities_printed": 1e-14,
+    "species_conductivities_printed": 1e-14,
+    "binary_diff_coeffs_1atm_printed": 1e-14,
+    "viscosity": 1e-13,
+    "thermal_conductivity": 1e-13,
+    "rho_mix_diff_coeffs_rule": 1e-13,
 }
 
 # The evaluator's output that a quantity is compared with, when it is not the
 # quantity's name
 RESULT = {
-    "species_viscosities_fit": "species_viscosities",
-    "species_conductivities_fit": "species_conductivities",
-    "binary_diff_coeffs_1atm_fit": "binary_diff_coeffs_1atm",
+    "species_viscosities_printed": "species_viscosities",
+    "species_conductivities_printed": "species_conductivities",
+    "binary_diff_coeffs_1atm_printed": "binary_diff_coeffs_1atm",
     "rho_mix_diff_coeffs_rule": "rho_mix_diff_coeffs",
 }
 
@@ -384,7 +384,7 @@ def cantera_values(gas, temp, pres, x):
         gross = (gas.creation_rates + gas.destruction_rates) * kmol_m3
         scale["net_production_rates"] = np.maximum(gross, RATE_FLOOR * gross.max())
 
-    # Transport, Cantera's mixture-averaged-CK model. The pure species
+    # Transport, Cantera's mixture-averaged model. The pure species
     # conductivities are those of the pure gases.
     ref["species_viscosities"] = gas.species_viscosities * 10.0  # Pa s -> g/cm/s
     ref["binary_diff_coeffs_1atm"] = (
@@ -473,9 +473,9 @@ def ceptr_values(tr, result, temp, x):
         )
 
     ref = {
-        "species_viscosities_fit": fit(tr.cofeta),
-        "species_conductivities_fit": fit(tr.coflam),
-        "binary_diff_coeffs_1atm_fit": fit(tr.cofd).ravel(),
+        "species_viscosities_printed": fit(tr.cofeta),
+        "species_conductivities_printed": fit(tr.coflam),
+        "binary_diff_coeffs_1atm_printed": fit(tr.cofd).ravel(),
     }
     # Simple transport: mass fractions moved towards their mean by the trace
     # epsilon, so that no species is absent
@@ -573,7 +573,7 @@ def evaluate(name, case, workdir):
         ]
     )
 
-    gas = ct.Solution(yaml, transport_model="mixture-averaged-CK")
+    gas = ct.Solution(yaml, transport_model="mixture-averaged")
     tr = ceptr_transport(yaml, case.plog)
     rng = np.random.default_rng([SEED, sum(name.encode())])
     states = sample_states(gas, rng, case.plog)

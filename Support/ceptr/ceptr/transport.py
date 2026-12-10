@@ -8,9 +8,29 @@ import ceptr.constants as cc
 import ceptr.thermo as cth
 import ceptr.writer as cw
 
-# Temperatures of the fits of the viscosities, conductivities and binary
-# diffusion coefficients, evenly spaced over the mechanism's thermo range
-NTFIT = 50
+# Temperatures of the transport fits (fit_temperatures)
+NTFIT = 16
+
+
+def fit_temperatures(species_info, ntfit, log):
+    """Return the temperatures of the transport fits, over the mechanism's thermo range.
+
+    The nodes of the Chebyshev polynomial of degree ntfit, in ln(T) for the fits
+    in ln(T) (log=True) and in T for those in T. A least-squares fit through
+    them is close to the minimax fit: the error spreads over the range instead of
+    piling up at its ends, as with 50 evenly spaced temperatures before. Against
+    CEPTR's kinetic theory, the largest errors of the cubic fits (grimech30,
+    LiDryer, JL4, air) go from 9.9e-3 to 6.0e-3 for the viscosities, 2.9e-2 to
+    2.1e-2 for the conductivities, 1.1e-2 to 7.1e-3 for the binary diffusion
+    coefficients, and 19% to 13% of the largest thermal diffusion ratio. The
+    errors are the same from 10 nodes to 1000 (the cubic is the limit), and
+    grow below 8: 16 leaves a margin.
+    """
+    lo, hi = species_info.low_temp, species_info.high_temp
+    u = np.cos((2.0 * np.arange(ntfit) + 1.0) * np.pi / (2.0 * ntfit))
+    if log:
+        return np.exp(0.5 * np.log(lo * hi) + 0.5 * np.log(hi / lo) * u)
+    return 0.5 * (lo + hi) + 0.5 * (hi - lo) * u
 
 
 def transport(fstream, mechanism, species_info):
@@ -420,8 +440,7 @@ def species_fits(mechanism, species_info, species_transport, ntfit=NTFIT):
     Two dicts of numpy.polyfit coefficients (highest power first), by species
     index.
     """
-    # temperature increment
-    dt = (species_info.high_temp - species_info.low_temp) / (ntfit - 1)
+    temps = fit_temperatures(species_info, ntfit, log=True)
     # viscosities coefs (4 per spec)
     cofeta = OrderedDict()
     # conductivities coefs (4 per spec)
@@ -430,8 +449,7 @@ def species_fits(mechanism, species_info, species_transport, ntfit=NTFIT):
         spvisc = []
         spcond = []
         tlog = []
-        for n in range(ntfit):
-            t = species_info.low_temp + dt * n
+        for t in temps:
             visc, cond = species_viscosity_conductivity(
                 mechanism, spec, species_transport, t
             )
@@ -553,8 +571,7 @@ def diffusion_fits(species_info, species_transport, ntfit=NTFIT):
                 spec_ordered.append(spec)
                 break
 
-    # temperature increment
-    dt = (species_info.high_temp - species_info.low_temp) / (ntfit - 1)
+    temps = fit_temperatures(species_info, ntfit, log=True)
     # diff coefs (4 per spec pair)
     cofd = []
     for i, spec1 in enumerate(spec_ordered):
@@ -565,8 +582,7 @@ def diffusion_fits(species_info, species_transport, ntfit=NTFIT):
             # enter the loop on temperature
             spdiffcoef = []
             tlog = []
-            for n in range(ntfit):
-                t = species_info.low_temp + dt * n
+            for t in temps:
                 difcoeff = binary_diffusion_coefficient(
                     spec1, spec2, species_transport, t
                 )
@@ -649,8 +665,7 @@ def thermaldiffratios(
     # conversion coefs
     debye2cgs = 1.0e-18
     a2cm = 1.0e-8
-    # temperature increment
-    dt = (species_info.high_temp - species_info.low_temp) / (ntfit - 1)
+    temps = fit_temperatures(species_info, ntfit, log=False)
     # diff ratios (4 per spec pair involving light species)
     coftd = []
     k = -1
@@ -683,8 +698,7 @@ def thermaldiffratios(
                 # enter the loop on temperature
                 spthdiffcoef = []
                 t_tab = []
-                for n in range(ntfit):
-                    t = species_info.low_temp + dt * n
+                for t in temps:
                     tslog = np.log(t) - np.log(eok)
                     # eq. (53)
                     thdifcoeff = (
