@@ -203,7 +203,24 @@ def test_main_results(tmp_path, monkeypatch, capsys):
     git(repo, "rm", "-q", "--cached", "Mechanisms/m/new file.H")
     (mech / "new file.H").unlink()
 
+    # untracked file that a .gitignore pattern matches
+    (repo / ".gitignore").write_text("out*\n")
+    (mech / "outputs.H").write_text("x\n")
+    assert main([]) == 1
+    assert "Mechanisms/m/outputs.H: new file" in capsys.readouterr().out
+    (mech / "outputs.H").unlink()
+    (repo / ".gitignore").unlink()
+
     # mode-only change
     (mech / "mechanism.cpp").chmod(0o755)
     assert main([]) == 1
     assert "mode changed from 100644 to 100755" in capsys.readouterr().out
+
+
+def test_main_error(tmp_path, monkeypatch, capsys):
+    """An error in the check exits with 2, not with the status of a difference."""
+    repo = make_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    (repo / "Mechanisms" / "m" / "mechanism.cpp").write_bytes(b"\xff\n")
+    assert main([]) == 2
+    assert "nothing was compared" in capsys.readouterr().out
