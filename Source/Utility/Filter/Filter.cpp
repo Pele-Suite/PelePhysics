@@ -422,7 +422,8 @@ Filter::apply_filter(
 
   const auto& ins = in.const_arrays();
   const auto& outs = out.arrays();
-  out.setVal(0, nstart, ncnt);
+  // The loop below adds into the valid cells and out.nGrow() ghost cells
+  out.setVal(0, nstart, ncnt, out.nGrow());
 
   amrex::Gpu::DeviceVector<amrex::Real> weights(_weights.size());
   amrex::Real* w = weights.data();
@@ -433,7 +434,7 @@ Filter::apply_filter(
 
   const amrex::IntVect ngs(out.nGrow());
   amrex::ParallelFor(
-    in, ngs, ncnt - nstart,
+    in, ngs, ncnt,
     [=] AMREX_GPU_DEVICE(int nbx, int i, int j, int k, int nc) noexcept {
       run_filter(i, j, k, nc, captured_ngrow, nstart, w, ins[nbx], outs[nbx]);
     });
@@ -484,8 +485,7 @@ Filter::apply_filter(
 
   const int captured_ngrow = _ngrow;
   amrex::ParallelFor(
-    box, ncnt - nstart,
-    [=] AMREX_GPU_DEVICE(int i, int j, int k, int nc) noexcept {
+    box, ncnt, [=] AMREX_GPU_DEVICE(int i, int j, int k, int nc) noexcept {
       run_filter(i, j, k, nc, captured_ngrow, nstart, w, q, qh);
     });
 }
