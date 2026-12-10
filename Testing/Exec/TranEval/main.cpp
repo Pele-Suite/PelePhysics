@@ -88,9 +88,10 @@ to_host(const amrex::MultiFab& mf)
   return h;
 }
 
+#ifdef USE_SIMPLE_TRANSPORT
 // Invert a dense n x n row-major matrix in place with Gauss-Jordan
 // elimination and partial pivoting
-[[maybe_unused]] void
+void
 invert_dense(const int n, std::vector<amrex::Real>& A)
 {
   AMREX_ALWAYS_ASSERT(A.size() == static_cast<std::size_t>(n) * n);
@@ -131,7 +132,6 @@ invert_dense(const int n, std::vector<amrex::Real>& A)
   A = inv;
 }
 
-#ifdef USE_SIMPLE_TRANSPORT
 // Trace-adjusted mass/mole fractions exactly as SimpleTransport computes them
 void
 trace_fractions(
@@ -928,7 +928,7 @@ main(int argc, char* argv[])
     const auto geomdata = geom.data();
 
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
     for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
          ++mfi) {
@@ -980,7 +980,7 @@ main(int argc, char* argv[])
     req.chit = do_chit;
 
 #ifdef AMREX_USE_OMP
-#pragma omp parallel if (Gpu::notInLaunchRegion())
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
     for (amrex::MFIter mfi(mass_frac, amrex::TilingIfNotGPU()); mfi.isValid();
          ++mfi) {

@@ -20,15 +20,16 @@ struct BDFParams
   const amrex::Real TCOEFFMAT[NBDFSCHEMES][NBDFSTENCIL] = {
     {1.0, -1.0, 0.0, 0.0},
     {1.0, -1.0, 0.0, 0.0},
-    {1.0, -4.0 / 3.0, 1.0 / 3.0, 0.0},
-    {1.0, -18.0 / 11.0, 9.0 / 11.0, -2.0 / 11.0}};
+    {1.0, amrex::Real(-4.0 / 3.0), amrex::Real(1.0 / 3.0), 0.0},
+    {1.0, amrex::Real(-18.0 / 11.0), amrex::Real(9.0 / 11.0),
+     amrex::Real(-2.0 / 11.0)}};
 
   // forcing multipliers
   const amrex::Real FCOEFFMAT[NBDFSCHEMES][NBDFSTENCIL] = {
     {1.0, 0.0, 0.0, 0.0},
     {0.5, 0.5, 0.0, 0.0},
-    {2.0 / 3.0, 0.0, 0.0, 0.0},
-    {6.0 / 11.0, 0.0, 0.0, 0.0}};
+    {amrex::Real(2.0 / 3.0), 0.0, 0.0, 0.0},
+    {amrex::Real(6.0 / 11.0), 0.0, 0.0, 0.0}};
 };
 
 namespace pele::physics::reactions {

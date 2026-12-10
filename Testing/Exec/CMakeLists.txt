@@ -71,14 +71,15 @@ function(_pele_run_dir out exe name)
 endfunction()
 
 # The test <name>: <exe> on <input> of its test directory, then run-time
-# options.
+# options; RANKS <n> runs it on n MPI ranks (default PELE_NP).
 function(pele_test_run name exe input)
+  cmake_parse_arguments(R "" "RANKS" "" ${ARGN})
   _pele_run_dir(run ${exe} ${name})
   get_target_property(dir ${exe} PELE_TEST_DIR)
   get_target_property(areas ${exe} PELE_TEST_AREAS)
   pele_add_test(NAME ${name} COMMAND $<TARGET_FILE:${exe}>
-                INPUT ${CMAKE_CURRENT_SOURCE_DIR}/${dir}/${input} ARGS ${ARGN}
-                WORKING_DIRECTORY ${run} LABELS unit ${areas})
+                INPUT ${CMAKE_CURRENT_SOURCE_DIR}/${dir}/${input} ARGS ${R_UNPARSED_ARGUMENTS}
+                RANKS "${R_RANKS}" WORKING_DIRECTORY ${run} LABELS unit ${areas})
 endfunction()
 
 # The IgnitionDelay test <name>: exec_ignDelay.sh with <exe> on
@@ -306,9 +307,9 @@ pele_test_exe(Spray Spray pp_spray ${CMAKE_CURRENT_SOURCE_DIR}/Spray/SprayPartic
 pele_cover(Spray)
 # Run in 2D without EB only, built in every build: its inputs are 2D, and
 # with EB SprayParticleContainer needs an EB factory (updateParticles), which
-# the test's MultiFabs do not have
+# the test's MultiFabs do not have. On one rank: the test aborts on more
 if(PELE_DIM EQUAL 2 AND NOT PELE_ENABLE_EB)
-  pele_test_run(Spray Spray inputs)
+  pele_test_run(Spray Spray inputs RANKS 1)
 endif()
 
 add_subdirectory(Radiation)
