@@ -1457,7 +1457,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
         # coeff1 = cc.Patm_pa
         # coeff2 = cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m
@@ -1632,7 +1632,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             cw.writer(
                 fstream,
                 f"const amrex::Real redP = Corr / k_f[{idx}] *"
-                f" {10 ** (-dim * 6) * low_pef.m * 10 ** 3 ** dim:.15g} ",
+                f" {10 ** (-dim * 6) * low_pef.m * 10**3**dim:.15g} ",
             )
             coeff = 10 ** (-dim * 6) * low_pef.m * 10 ** (3**dim)
             redp_smp = corr_smp / syms.kf_qss_smp[idx] * coeff
@@ -1806,7 +1806,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
                 else:
                     cw.writer(
                         fstream,
-                        f"qr[{idx}] = k_f[{idx}] * {kc_e} *" f" ({reverse_sc});",
+                        f"qr[{idx}] = k_f[{idx}] * {kc_e} * ({reverse_sc});",
                     )
                 syms.qr_qss_smp[idx] = (
                     syms.kf_qss_smp[idx] * sme.exp(-kc_exp_arg_smp) * reverse_sc_smp
@@ -1820,7 +1820,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
                 else:
                     cw.writer(
                         fstream,
-                        f"qr[{idx}] = Corr * k_f[{idx}] *" f" {kc_e} * ({reverse_sc});",
+                        f"qr[{idx}] = Corr * k_f[{idx}] * {kc_e} * ({reverse_sc});",
                     )
                 syms.qr_qss_smp[idx] = (
                     corr_smp
@@ -2105,7 +2105,7 @@ def qssa_component_functions(
                         cw.writer(
                             fstream,
                             "                   "
-                            f" {' '.join(long_line_elements[kk:kk + 7])};",
+                            f" {' '.join(long_line_elements[kk : kk + 7])};",
                         )
                     # if there are 7 elems we are ...
                     else:
@@ -2114,14 +2114,14 @@ def qssa_component_functions(
                             cw.writer(
                                 fstream,
                                 "                   "
-                                f" {' '.join(long_line_elements[kk:kk + 7])}",
+                                f" {' '.join(long_line_elements[kk : kk + 7])}",
                             )
                         # or at the end but list number was a multiple of 7
                         else:
                             cw.writer(
                                 fstream,
                                 "                   "
-                                f" {' '.join(long_line_elements[kk:kk + 7])};",
+                                f" {' '.join(long_line_elements[kk : kk + 7])};",
                             )
             # if we have less than 7 elements just write them
             else:
@@ -2215,7 +2215,7 @@ def qssa_component_functions(
                             cw.writer(
                                 fstream,
                                 "                   "
-                                f" {' '.join(long_line_elements[kk:kk + 7])};",
+                                f" {' '.join(long_line_elements[kk : kk + 7])};",
                             )
                         # if there are 7 elems we are ...
                         else:
@@ -2224,14 +2224,14 @@ def qssa_component_functions(
                                 cw.writer(
                                     fstream,
                                     "                   "
-                                    f" {' '.join(long_line_elements[kk:kk + 7])}",
+                                    f" {' '.join(long_line_elements[kk : kk + 7])}",
                                 )
                             # or at the end but list number was a multiple of 7
                             else:
                                 cw.writer(
                                     fstream,
                                     "                   "
-                                    f" {' '.join(long_line_elements[kk:kk + 7])};",
+                                    f" {' '.join(long_line_elements[kk : kk + 7])};",
                                 )
                 # if we have less than 7 elements just write them
                 else:
@@ -2263,7 +2263,7 @@ def qssa_component_functions(
                             cw.writer(
                                 fstream,
                                 "                   "
-                                f" {' '.join(long_line_elements[kk:kk + 7])};",
+                                f" {' '.join(long_line_elements[kk : kk + 7])};",
                             )
                         # if there are 7 elems we are ...
                         else:
@@ -2272,14 +2272,14 @@ def qssa_component_functions(
                                 cw.writer(
                                     fstream,
                                     "                   "
-                                    f" {' '.join(long_line_elements[kk:kk + 7])}",
+                                    f" {' '.join(long_line_elements[kk : kk + 7])}",
                                 )
                             # or at the end but list number was a multiple of 7
                             else:
                                 cw.writer(
                                     fstream,
                                     "                   "
-                                    f" {' '.join(long_line_elements[kk:kk + 7])};",
+                                    f" {' '.join(long_line_elements[kk : kk + 7])};",
                                 )
                 # if we have less than 7 elements just write them
                 else:
@@ -2432,7 +2432,7 @@ def qssa_component_functions(
                             cw.writer(
                                 fstream,
                                 "                   "
-                                f" {' '.join(long_line_elements[kk:kk + 4])};",
+                                f" {' '.join(long_line_elements[kk : kk + 4])};",
                             )
                         # if there are 4 elems we are ...
                         else:
@@ -2441,14 +2441,14 @@ def qssa_component_functions(
                                 cw.writer(
                                     fstream,
                                     "                   "
-                                    f" {' '.join(long_line_elements[kk:kk + 4])}",
+                                    f" {' '.join(long_line_elements[kk : kk + 4])}",
                                 )
                             # or at the end but list number was a multiple of 4
                             else:
                                 cw.writer(
                                     fstream,
                                     "                   "
-                                    f" {' '.join(long_line_elements[kk:kk + 4])};",
+                                    f" {' '.join(long_line_elements[kk : kk + 4])};",
                                 )
                 # if we have less than 4 elements just write them
                 else:

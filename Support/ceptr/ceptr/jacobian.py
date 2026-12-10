@@ -108,7 +108,7 @@ def ajac(
             )
             cw.writer(
                 fstream,
-                f"amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} / T;",
+                f"amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} / T;",
             )
             cw.writer(fstream, "amrex::Real refCinv = 1.0 / refC;")
 
@@ -347,7 +347,7 @@ def ajac_symbolic(
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /" f" {cc.R_si:.15g} *" " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
         cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates dodecane_lu_qss with CEPTR's symbolic Jacobian, which the
-# Jacobian test checks (Poetry as in the CEPTR job). Run from the checkout.
+# Jacobian test checks (Poetry as in the CEPTR tests, ceptr.yml). Run from the checkout.
 set -euo pipefail
 MECH=${PWD}/Mechanisms/dodecane_lu_qss
 cd Support/ceptr

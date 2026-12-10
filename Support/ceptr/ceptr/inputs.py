@@ -30,15 +30,9 @@ class Parameter:
 
     def set_value(self, value):
         """Set value of parameter."""
-        if type(value) == self.typer:
-            self.value = value
-        elif value is None:
-            self.value = value
-        else:
-            raise TypeError(
-                f"Type does not match for {self.name} ({self.typer} is not"
-                f" {type(value)})"
-            )
+        if value is not None and type(value) is not self.typer:
+            raise TypeError(f"Type does not match ({self.typer} is not {type(value)})")
+        self.value = value
 
         if (self.choices is not None) and (value not in self.choices):
             raise ValueError(
@@ -185,4 +179,10 @@ class Input:
         parsed = toml.load(fname)
         for section in parsed.keys():
             for key, value in parsed[section].items():
-                self.inputs[section][key].set_value(value)
+                param = self.inputs.get(section, {}).get(key)
+                if param is None:
+                    raise KeyError(f"{fname}: unknown parameter [{section}] {key}")
+                try:
+                    param.set_value(value)
+                except (TypeError, ValueError) as err:
+                    raise type(err)(f"{fname}: [{section}] {key}: {err}") from None

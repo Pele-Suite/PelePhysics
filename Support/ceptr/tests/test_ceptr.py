@@ -5,6 +5,7 @@ import pathlib
 import random
 import re
 import types
+from itertools import pairwise
 
 import cantera as ct
 import pytest
@@ -111,9 +112,7 @@ def test_jacobian_dqdc_complete(tmp_path):
     loop = f"for (int k=0; k<{n_species}; k++) {{"
     chunks = text.split(loop)
     # only the loops that add dqdc to the Jacobian
-    checked = [
-        c for c, body in zip(chunks[:-1], chunks[1:]) if "dqdc[k]" in body.split("}")[0]
-    ]
+    checked = [c for c, body in pairwise(chunks) if "dqdc[k]" in body.split("}")[0]]
     assert checked
     for chunk in checked:
         last = chunk.split("// reaction ")[-1]

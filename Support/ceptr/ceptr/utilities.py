@@ -1,6 +1,7 @@
 """Utility functions used across ceptr."""
 
 from collections import Counter
+from itertools import pairwise
 from math import exp, isclose, log
 
 import numpy as np
@@ -735,7 +736,7 @@ def plog_weighted_sums(rates, plog_pressure):
         return [(1.0, groups[0][1])]
     if plog_pressure >= groups[-1][0]:
         return [(1.0, groups[-1][1])]
-    for (p_low, low), (p_high, high) in zip(groups, groups[1:]):
+    for (p_low, low), (p_high, high) in pairwise(groups):
         if plog_pressure == p_low:
             return [(1.0, low)]
         if p_low < plog_pressure < p_high:

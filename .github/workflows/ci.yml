@@ -67,44 +67,12 @@ jobs:
       - name: Run the tests
         run: pipx run pytest -q Support/testing
 
+  # CEPTR's checks, as one group (ceptr.yml): ruff, then its tests on each
+  # Python version and the conversion of two mechanisms.
   CEPTR:
-    name: CEPTR (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
     needs: [Detect-Changes, Checks]
     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.10', '3.11']
-        poetry-version: ['1.4.2']
-    defaults:
-      run:
-        working-directory: ${{github.workspace}}/Support/ceptr
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{matrix.python-version}}
-      - name: Install Poetry
-        run: pipx install poetry==${{matrix.poetry-version}}
-      - name: Install Dependencies using Poetry
-        run: poetry install
-      # The style checks do not depend on the Python version: run them once.
-      - name: Formatting with black
-        if: matrix.python-version == '3.11'
-        run: poetry run black --check .
-      - name: Sort imports with isort
-        if: matrix.python-version == '3.11'
-        run: poetry run isort --check-only --diff .
-      - name: Lint with flake8
-        if: matrix.python-version == '3.11'
-        run: poetry run flake8 .
-      - name: Run tests
-        run: poetry run pytest
-      - name: Convert air mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
-      - name: Convert LiDryer mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
+    uses: ./.github/workflows/ceptr.yml
 
   # PelePhysics' tests (Testing/Exec), built with CMake (CMakeLists.txt,
   # through Support/cmake/PelePhysicsLib.cmake) and run with ctest
