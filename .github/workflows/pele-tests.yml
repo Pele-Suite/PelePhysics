@@ -233,14 +233,18 @@ jobs:
           fi
           filters=()
           for f in ${FILTER}; do filters+=(--filter "${f}"); done
-          # Not CMake's compiler checks, also built with --coverage; a header's
-          # function is on other lines in other configurations' builds. The
+          # Not CMake's compiler checks, also built with --coverage, nor
+          # AMReX's generated AMReX_buildInfo.cpp, whose path from the
+          # buildInfo target's directory gcov cannot resolve (gcovr stops on
+          # it); a header's function is on other lines in other
+          # configurations' builds. The
           # build directory is the only search path: from the root, gcovr
           # would follow .pele-ci (a link to PelePhysics, '.' in PelePhysics
           # itself) and find every data file again under it.
           mkdir -p coverage
           gcovr -r . "${BUILD_DIR}" --object-directory "${BUILD_DIR}" "${filters[@]}" -j "${NPROCS}" \
             --gcov-exclude-directories '.*/CMakeFiles/[0-9.]+/.*' \
+            --gcov-exclude-directories '.*/CMakeFiles/buildInfo[^/]*/.*' \
             --merge-mode-functions=separate \
             --json-summary coverage.json --html-details coverage/index.html --txt-summary
           # A table for each filter's sources (the code's, PelePhysics')
