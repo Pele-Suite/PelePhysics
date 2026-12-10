@@ -61,9 +61,11 @@ runs:
         fi
 
         api=repos/${GITHUB_REPOSITORY}
+        # Each job's latest attempt (a stream of objects), so that a re-run of
+        # some jobs, or of CI-Status alone, still sees the jobs it did not re-run
         if ! jobs=$(gh api --paginate \
-            "${api}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
-            --jq '.jobs[]' | jq -s .); then
+            "${api}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[]'); then
           echo "::error title=CI failed::${suspect[*]}: and the run's jobs could not be read (CI-Status needs actions: read)"
           exit 1
         fi
@@ -71,43 +73,45 @@ runs:
         bad=()
         no_runner=()
         for need in "${suspect[@]}"; do
-          # This need's jobs, and those of them that did not pass
-          # (id, name, conclusion, runner, macOS)
-          mine='[.[] | select(.name == $n or (.name | startswith($n + " / "))
-                               or (.name | startswith($n + " (")))]'
-          total=$(jq --arg n "${need}" "${mine} | length" <<< "${jobs}")
-          mapfile -t failed < <(jq -r --arg n "${need}" "${mine}[]
-            | select(.conclusion != \"success\" and .conclusion != \"skipped\")
-            | [.id, .name, (.conclusion // \"unfinished\"), (.runner_name // \"\"),
-               ([.labels[] | select(startswith(\"macos\"))] | length)] | @tsv" <<< "${jobs}")
-          if [ "${total}" -eq 0 ] || [ "${#failed[@]}" -eq 0 ]; then
-            bad+=("${need}")
-            continue
-          fi
-          for row in "${failed[@]}"; do
-            IFS=$'\t' read -r id name conclusion runner macos <<< "${row}"
-            if [ "${conclusion}" = cancelled ] && [ -z "${runner}" ] && [ "${macos}" -gt 0 ] \
-                && gh api "${api}/check-runs/${id}/annotations" --jq '.[].message' \
-                   | grep -q 'was not acquired by Runner'; then
-              no_runner+=("${name}")
-            else
-              bad+=("${need}")
+          # This need's jobs that did not pass, as "id<TAB>name" rows, if all
+          # of them may be macOS jobs GitHub never started (cancelled, no
+          # runner, macOS label); no rows if any is not, or if none failed
+          mapfile -t unstarted < <(jq -nr --arg n "${need}" '[inputs
+            | select(.name | . == $n or startswith($n + " / ") or startswith($n + " ("))
+            | select(.conclusion != "success" and .conclusion != "skipped")]
+            | select(length > 0 and all(.[]; .conclusion == "cancelled"
+                and (.runner_name // "") == "" and any(.labels[]; startswith("macos"))))
+            | .[] | [.id, .name] | @tsv' <<< "${jobs}")
+          names=()
+          for row in "${unstarted[@]}"; do
+            IFS=$'\t' read -r id name <<< "${row}"
+            # Tested in jq: grep -q in a pipe could stop gh with SIGPIPE,
+            # which pipefail would count as no match
+            if [ "$(gh api "${api}/check-runs/${id}/annotations" \
+                --jq 'any(.[]; .message | contains("was not acquired by Runner"))')" != true ]; then
+              names=()
               break
             fi
+            names+=("${name}")
           done
+          if [ "${#names[@]}" -eq 0 ]; then
+            bad+=("${need}")
+          else
+            no_runner+=("${names[@]}")
+          fi
         done
 
-        for name in "${no_runner[@]}"; do
-          echo "::warning title=No macOS runner::${name} did not run: GitHub had no macOS runner for it"
-        done
         if [ "${#no_runner[@]}" -gt 0 ]; then
+          for name in "${no_runner[@]}"; do
+            echo "::warning title=No macOS runner::${name} did not run: GitHub had no macOS runner for it"
+          done
           {
             printf '\nNot run, for want of a macOS runner (a warning, not a failure):\n\n'
             printf -- '- %s\n' "${no_runner[@]}"
           } >> "${GITHUB_STEP_SUMMARY}"
         fi
         if [ "${#bad[@]}" -gt 0 ]; then
-          list=$(printf '%s, ' "${bad[@]}")
+          printf -v list '%s, ' "${bad[@]}"
           echo "::error title=CI failed::${list%, }"
           exit 1
         fi
