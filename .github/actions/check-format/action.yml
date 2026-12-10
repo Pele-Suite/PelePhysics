@@ -6,8 +6,8 @@ description: >-
   version is the one CEPTR formats the generated mechanisms with
   (Support/ceptr/pyproject.toml), so there is one pin for all three codes.
   Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
-  submodule): run after checking out the code and setting up Python 3.13 or
-  newer (actions/setup-python).
+  submodule): run after checking out the code. Sets up PelePhysics' CI
+  Python (Support/ceptr/.python-version).
 inputs:
   dirs:
     description: The top-level directories to check, separated by spaces or new lines (e.g. "Source Exec").
@@ -15,6 +15,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version-file: ${{ github.action_path }}/../../../Support/ceptr/.python-version
     - name: Check formatting
       # -eo pipefail: a failed git ls-files fails the step
       shell: bash

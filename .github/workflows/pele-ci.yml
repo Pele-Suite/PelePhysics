@@ -111,11 +111,12 @@ jobs:
       - name: Free Disk Space
         if: inputs.free-disk-space && matrix.backend != 'hip'
         run: ${PP}/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
-      # After Free Disk Space, which deletes the runner's tool cache.
+      # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own. After
+      # Free Disk Space, which deletes the runner's tool cache.
       - name: Set Up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version-file: ${{ env.PP }}/Support/ceptr/.python-version
       # Each script also exports the toolchain's environment to the later steps.
       - name: Compiler Dependencies
         run: |
@@ -200,11 +201,6 @@ jobs:
           submodules: recursive
       - name: Link PelePhysics
         run: ln -sfn "${PP}" .pele-ci
-      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own
-      - name: Set Up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
       - name: Set Up Clang-Tidy
         uses: ./.pele-ci/.github/actions/setup-clang-tidy
         with:

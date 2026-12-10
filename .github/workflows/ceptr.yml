@@ -22,17 +22,11 @@ jobs:
       - name: Clone
         uses: actions/checkout@v7
       - uses: ./.github/actions/setup-uv
-        id: uv
       # The lint group holds only ruff, at the version in uv.lock
       - name: Formatting with ruff
         run: uv run --locked --only-group lint ruff format --diff .
       - name: Lint with ruff
         run: uv run --locked --only-group lint ruff check .
-      - name: Save the uv cache
-        if: github.ref == 'refs/heads/development' && steps.uv.outputs.cache-hit != 'true'
-        uses: ./.github/actions/save-uv-cache
-        with:
-          key: ${{steps.uv.outputs.cache-key}}
 
   Tests:
     name: Tests (Python ${{matrix.python-version}})
@@ -46,7 +40,6 @@ jobs:
       - name: Clone
         uses: actions/checkout@v7
       - uses: ./.github/actions/setup-uv
-        id: uv
         with:
           python-version: ${{matrix.python-version}}
       # The default install first: it must work without the plot extra
@@ -64,9 +57,3 @@ jobs:
         run: uv run --locked --extra plot pytest -k qssa_visualize
         env:
           CEPTR_REQUIRE_PLOT: 1
-      # Pull requests reuse the cache from development, without writing their own
-      - name: Save the uv cache
-        if: github.ref == 'refs/heads/development' && steps.uv.outputs.cache-hit != 'true'
-        uses: ./.github/actions/save-uv-cache
-        with:
-          key: ${{steps.uv.outputs.cache-key}}

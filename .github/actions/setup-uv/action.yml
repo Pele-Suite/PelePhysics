@@ -1,26 +1,15 @@
 name: Set up uv
 description: >-
-  Set up Python (actions/setup-python) and install the uv that
-  Support/ceptr/pyproject.toml requires, exactly, then restore its cache. uv
-  uses that Python and never downloads one. A composite action cannot save the cache when the job ends: jobs save
-  it themselves, from development only, with the save-uv-cache action, the
-  cache-key output, and `if: steps.<id>.outputs.cache-hit != 'true'`.
+  Set up Python (actions/setup-python) and install exactly the uv that
+  Support/ceptr/pyproject.toml requires (.github/scripts/install_uv.sh). uv
+  uses that Python and never downloads one. No uv cache: every locked package
+  has wheels, which PyPI serves about as fast as a cache restore, and
+  `uv cache prune --ci` keeps only wheels uv built itself.
 inputs:
   python-version:
     description: The Python to set up, for uv; default Support/ceptr/.python-version
     required: false
     default: ''
-  key-suffix:
-    description: Added to the cache key, for matrix jobs with the same Python
-    required: false
-    default: ''
-outputs:
-  cache-key:
-    description: Key to save the uv cache under
-    value: ${{steps.restore.outputs.cache-primary-key}}
-  cache-hit:
-    description: Whether the cache was restored from that exact key
-    value: ${{steps.restore.outputs.cache-hit}}
 runs:
   using: composite
   steps:
@@ -29,44 +18,16 @@ runs:
       id: python
       uses: actions/setup-python@v7
       with:
-        python-version: ${{inputs.python-version}}
+        python-version: ${{ inputs.python-version }}
         python-version-file: Support/ceptr/.python-version
+    # pipx's directory first on PATH, so no other uv on the runner wins
     - name: Install uv
       shell: bash
       env:
-        PYTHON: ${{steps.python.outputs.python-path}}
+        PYTHON: ${{ steps.python.outputs.python-path }}
       run: |
-        # The oldest uv that [tool.uv] required-version (>=X.Y.Z) allows, so
-        # CI checks that it still works; pipx is on the runner images. If a
-        # newer uv wrote a uv.lock this uv cannot read, `uv sync --locked`
-        # fails: raise required-version in the same change.
-        required=$("${PYTHON}" -c "import tomllib; print(tomllib.load(open('${{github.workspace}}/Support/ceptr/pyproject.toml', 'rb'))['tool']['uv']['required-version'])")
-        if [[ ! "${required}" =~ ^\>=[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "::error::setup-uv expects [tool.uv] required-version = \">=X.Y.Z\", got \"${required}\""
-          exit 1
-        fi
-        # --force: replace a uv that pipx already has, of another version.
-        # pipx's directory first on PATH, so no other uv on the runner wins.
-        pipx install --force --python "${PYTHON}" "uv==${required#>=}"
-        bin=$(pipx environment --value PIPX_BIN_DIR)
-        echo "${bin}" >> "${GITHUB_PATH}"
-        version=$("${bin}/uv" --version | cut -d' ' -f2)
-        if [ "${version}" != "${required#>=}" ]; then
-          echo "::error::setup-uv installed uv ${version}, not ${required#>=}"
-          exit 1
-        fi
-        echo "uv ${version}, Python $("${PYTHON}" --version)"
-        echo "UV_CACHE_DIR=${HOME}/.cache/uv" >> "${GITHUB_ENV}"
+        uv=$("${GITHUB_ACTION_PATH}/../../scripts/install_uv.sh" "${PYTHON}")
+        dirname "${uv}" >> "${GITHUB_PATH}"
         echo "UV_PYTHON=${PYTHON}" >> "${GITHUB_ENV}"
         echo "UV_PYTHON_DOWNLOADS=never" >> "${GITHUB_ENV}"
-    # One cache per job and Python: jobs install different extras. It holds
-    # the wheels uv built from source (see save-uv-cache); a new uv.lock
-    # falls back to the previous cache, so only changed ones are rebuilt.
-    - name: Restore the uv cache
-      id: restore
-      uses: actions/cache/restore@v6
-      with:
-        path: ~/.cache/uv
-        key: uv-${{runner.os}}-${{github.job}}${{inputs.key-suffix}}-py${{inputs.python-version || 'default'}}-${{hashFiles('Support/ceptr/uv.lock')}}
-        restore-keys: |
-          uv-${{runner.os}}-${{github.job}}${{inputs.key-suffix}}-py${{inputs.python-version || 'default'}}-
+        echo "$("${uv}" --version), $("${PYTHON}" --version)"

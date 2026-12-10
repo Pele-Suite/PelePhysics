@@ -65,11 +65,6 @@ jobs:
         run: |
           cmp .clang-format "${PP}/.clang-format"
           cmp .clang-tidy "${PP}/.clang-tidy"
-      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own
-      - name: Set Up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
       # The version is CEPTR's (Support/ceptr/pyproject.toml), so the
       # generated mechanisms agree
       - name: Check formatting
@@ -83,7 +78,8 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own
+      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own.
+      # A literal: this job has no PelePhysics checkout for its .python-version.
       - name: Set Up Python
         uses: actions/setup-python@v7
         with:

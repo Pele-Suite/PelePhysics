@@ -137,11 +137,6 @@ jobs:
       # The checks of the generated .clang-tidy (AMReX's plus
       # Support/clang-tidy/pele-checks.txt), from the PR's PelePhysics in the
       # code's submodules.
-      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own
-      - name: Set Up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
       - name: Set Up Clang-Tidy
         uses: ./pelephysics-pr/.github/actions/setup-clang-tidy
         with:

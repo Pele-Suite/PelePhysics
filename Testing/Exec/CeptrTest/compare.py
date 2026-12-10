@@ -49,12 +49,6 @@ attrs = {
 }
 
 
-def read_results(fname):
-    """Read a results file (CSV with a header row) as a dict of columns."""
-    data = np.genfromtxt(fname, delimiter=",", names=True)
-    return {name: data[name] for name in data.dtype.names}
-
-
 def main():
     """Compare results."""
     parser = argparse.ArgumentParser(description="")
@@ -66,8 +60,9 @@ def main():
     )
     args = parser.parse_args()
 
-    cdf = read_results(args.cname)
-    pdf = read_results(args.pname)
+    # CSV with a header row: columns by name
+    cdf = np.genfromtxt(args.cname, delimiter=",", names=True)
+    pdf = np.genfromtxt(args.pname, delimiter=",", names=True)
 
     fields = ["temperature", "density"]
 

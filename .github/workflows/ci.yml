@@ -51,11 +51,11 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own
+      # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own
       - name: Set Up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version-file: Support/ceptr/.python-version
       # AMReX alone, for its .clang-tidy: not SUNDIALS or AMReX's submodules.
       - name: Clone AMReX
         run: git submodule update --init --depth 1 Submodules/amrex
@@ -69,11 +69,11 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own
+      # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own
       - name: Set Up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version-file: Support/ceptr/.python-version
       - name: Run the tests
         run: pipx run --python python3 pytest -q Support/testing
 

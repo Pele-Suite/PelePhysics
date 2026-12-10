@@ -41,8 +41,8 @@ name: Pele-Tests
 #   reference     true: compare the plot files with the base branch's build
 #                 (gold files), except on the base branch itself
 #   setup         a command run in the checkout before the configure
-#   python        the Python version (default 3.13, SPEC 0's oldest, which
-#                 CEPTR needs; 3.13 or newer)
+#   python        the Python version (default PelePhysics' CI Python,
+#                 Support/ceptr/.python-version: SPEC 0's oldest)
 #   free_disk     true: run AMReX's ubuntu_free_disk_space.sh first (Linux).
 #                 It removes the runner's llvm packages, and clang with them:
 #                 not for a clang configuration
@@ -134,9 +134,11 @@ jobs:
       - name: Free Disk Space
         if: runner.os == 'Linux' && matrix.free_disk
         run: "${PP}/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh"
+      # matrix.python, if set, takes precedence over the file
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python || '3.13' }}
+          python-version: ${{ matrix.python }}
+          python-version-file: ${{ env.PP }}/Support/ceptr/.python-version
       - name: Set Up Ccache
         uses: ./.pele-ci/.github/actions/setup-ccache
         with:
