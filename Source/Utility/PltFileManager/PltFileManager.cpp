@@ -213,8 +213,6 @@ PltFileManager::fillPatchFromPlt(
     }
   }
 
-  // The PltFile levels used: those no finer than ours, each an integer
-  // refinement of the one below. Finer PltFile levels are not averaged down.
   const IntVect ourSize = a_level_geom.Domain().size();
   const IntVect lev0Size = m_geoms[0].Domain().size();
   if (!ourSize.allGE(lev0Size)) {
@@ -223,19 +221,33 @@ PltFileManager::fillPatchFromPlt(
       "When initializing dataFromPlt, our level can't be coarser than "
       "the PltFile level 0");
   }
+  // Pele refines by 2 only: the PltFile's levels must be refined by 2, and
+  // ours a power-of-2 refinement of its level 0. Then ours is an integer
+  // refinement of every PltFile level no finer than it.
+  for (int pltlev = 0; pltlev < m_nlevels - 1; ++pltlev) {
+    if (m_refRatio[pltlev] != 2) {
+      Abort(
+        "When initializing dataFromPlt, the PltFile's refinement ratios "
+        "must be 2");
+    }
+  }
+  for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+    const int r0 = ourSize[idim] / lev0Size[idim];
+    if (r0 * lev0Size[idim] != ourSize[idim] || (r0 & (r0 - 1)) != 0) {
+      Abort(
+        "When initializing dataFromPlt, our level must be a power-of-2 "
+        "refinement of the PltFile level 0");
+    }
+  }
+  // The PltFile levels used: those no finer than ours, each an integer
+  // refinement of the one below. Finer PltFile levels are not averaged down.
   int finest = 0;
   for (int pltlev = 1; pltlev < m_nlevels; ++pltlev) {
     if (m_geoms[pltlev].Domain().size().allLE(ourSize)) {
       finest = pltlev;
     }
   }
-  const IntVect finestSize = m_geoms[finest].Domain().size();
-  const IntVect rr = ourSize / finestSize;
-  if (rr * finestSize != ourSize) {
-    Abort(
-      "When initializing dataFromPlt, our level must be an integer "
-      "refinement of a PltFile level");
-  }
+  const IntVect rr = ourSize / m_geoms[finest].Domain().size();
 
   // The hierarchy: the PltFile levels 0 to finest, then ours if it is finer.
   // Where a PltFile level does not cover a region, or the cells that the
@@ -244,22 +256,16 @@ PltFileManager::fillPatchFromPlt(
   // read cells that nothing fills around its grids.
   const int level = (rr == IntVect::TheUnitVector()) ? finest : finest + 1;
   Vector<Geometry> geoms(level + 1);
-  Vector<IntVect> ratios(level);
+  // The PltFile's ratios are all 2 (checked above)
+  Vector<IntVect> ratios(level, IntVect(2));
   Vector<Vector<MultiFab*>> smf(finest + 1);
   Vector<Vector<Real>> stime(finest + 1, Vector<Real>{0.0});
   // A plot file does not record periodicity: take ours, so that the fills
   // wrap the periodic directions the boundary conditions leave to them
-  Array<int, AMREX_SPACEDIM> perio{AMREX_D_DECL(
-    a_level_geom.isPeriodic(0), a_level_geom.isPeriodic(1),
-    a_level_geom.isPeriodic(2))};
   for (int pltlev = 0; pltlev <= finest; ++pltlev) {
-    geoms[pltlev] = Geometry(
-      m_geoms[pltlev].Domain(), m_geoms[pltlev].ProbDomain(),
-      m_geoms[pltlev].Coord(), perio);
+    geoms[pltlev] = m_geoms[pltlev];
+    geoms[pltlev].setPeriodicity(a_level_geom.isPeriodic());
     smf[pltlev] = {&m_data[pltlev]};
-    if (pltlev > 0) {
-      ratios[pltlev - 1] = IntVect(m_refRatio[pltlev - 1]);
-    }
   }
   if (level > finest) {
     geoms[level] = a_level_geom;
@@ -271,16 +277,13 @@ PltFileManager::fillPatchFromPlt(
     bndry_funcs.emplace_back(geoms[lev], dummyBCRec, FillExtDirDummy{});
   }
 
-  auto fill = [&](auto* mapper) {
-    FillPatchNLevels(
-      a_mf, level, IntVect(0), 0.0, smf, stime, pltComp, dataComp, nComp, geoms,
-      bndry_funcs, 0, ratios, mapper, dummyBCRec, 0);
-  };
+  Interpolater* mapper = &pc_interp;
   if (interp_type == 1) {
-    fill(&cell_cons_interp);
-  } else {
-    fill(&pc_interp);
+    mapper = &cell_cons_interp;
   }
+  FillPatchNLevels(
+    a_mf, level, IntVect(0), 0.0, smf, stime, pltComp, dataComp, nComp, geoms,
+    bndry_funcs, 0, ratios, mapper, dummyBCRec, 0);
 }
 
 } // namespace pele::physics::pltfilemanager
