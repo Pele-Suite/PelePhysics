@@ -412,9 +412,8 @@ main(int argc, char* argv[])
     // -----------------------------------------------------------------------------
     if (
       chem_integrator == "ReactorCvode" || chem_integrator == "ReactorArkode") {
-#ifdef AMREX_USE_OMP
-#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
-#endif
+      // Once, not in an OpenMP parallel region: the reactor is shared, and
+      // MultiFab::max is an MPI reduction
       {
         if (use_typ_vals != 0) {
           amrex::Vector<amrex::Real> typ_vals(NUM_SPECIES + 1, 1.0e-10);

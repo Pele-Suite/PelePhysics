@@ -1,6 +1,7 @@
 #include "ReactorCvode.H"
 
 #include <iostream>
+#include <iomanip>
 
 namespace pele::physics::reactions {
 
@@ -54,6 +55,7 @@ ReactorCvode::init(int reactor_type, int /*ncells*/)
   amrex::ParmParse ppcv("cvode");
   ppcv.query("max_order", m_cvode_maxorder);
   ppcv.query("max_substeps", m_cvode_maxstep);
+  ppcv.query("abort_on_failure", m_abort_on_failure);
   std::string linear_solve_type;
   ppcv.query("solve_type", linear_solve_type);
   std::string precondJFNK_type;
@@ -518,7 +520,7 @@ ReactorCvode::initCvode(
   if (utils::check_flag(&flag, "CVodeSetMaxErrTestFails", 1) != 0) {
     return (1);
   }
-  flag = CVodeSetMaxNumSteps(a_cvode_mem, 10000); // Max substeps
+  flag = CVodeSetMaxNumSteps(a_cvode_mem, m_cvode_maxstep); // Max substeps
   if (utils::check_flag(&flag, "CVodeSetMaxNumSteps", 1) != 0) {
     return (1);
   }
@@ -1326,10 +1328,23 @@ ReactorCvode::react(
 
   // Actual CVODE solve
   BL_PROFILE_VAR("Pele::ReactorCvode::react():CVode", AroundCVODE);
+  // CVODE does not set the returned time on every error path
+  CvodeActual_time_final = time_start;
   int flag =
     CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
-  if (utils::check_flag(&flag, "CVode", 1)) {
-    return (1);
+  // The whole batch is integrated as one system: a failure flags every cell
+  const bool batch_failed = cvode::is_failure(flag);
+  if (batch_failed) {
+    if (m_abort_on_failure) {
+      utils::check_flag(&flag, "CVode", 1); // aborts
+      return (1);
+    }
+    amrex::AllPrint() << "ReactorCvode: CVODE failed with flag " << flag
+                      << " on rank " << amrex::ParallelDescriptor::MyProc()
+                      << " for a batch of " << ncells
+                      << " cells; continuing with the state reached at t = "
+                      << CvodeActual_time_final
+                      << " (cvode.abort_on_failure = 0)\n";
   }
   BL_PROFILE_VAR_STOP(AroundCVODE);
 
@@ -1346,12 +1361,21 @@ ReactorCvode::react(
   // Get workload estimate
   long int nfe;
   flag = CVodeGetNumRhsEvals(cvode_mem, &nfe);
+  // A failed integration is marked with a negative function count,
+  // -(nfe + 1), so that the caller can detect it
+  if (batch_failed) {
+    nfe = -nfe - 1;
+  }
 
   amrex::Gpu::DeviceVector<long int> v_nfe(ncells, nfe);
   long int* d_nfe = v_nfe.data();
+  // After a failure, only apply the energy source over the interval actually
+  // integrated, consistent with the species (as on the CPU path)
+  const amrex::Real dt_unflatten =
+    batch_failed ? CvodeActual_time_final - time_start : dt_react;
   unflatten(
     box, ncells, rY_in, T_in, rEner_in, rEner_src_in, FC_in, yvec_d,
-    udata->rhoe_init, d_nfe, dt_react);
+    udata->rhoe_init, d_nfe, dt_unflatten);
 
   if (udata->verbose > 1) {
     print_final_stats(cvode_mem, LS != nullptr);
@@ -1383,6 +1407,7 @@ ReactorCvode::react(
 
   const auto captured_reactor_type = m_reactor_type;
   const auto captured_clean_init_massfrac = m_clean_init_massfrac;
+  const auto* const self = this;
   ParallelFor(
     box, [=, &CvodeActual_time_final] AMREX_GPU_DEVICE(
            int i, int j, int k) noexcept {
@@ -1395,14 +1420,29 @@ ReactorCvode::react(
           rEner_src_in, yvec_d, udata->rYsrc_ext, udata->rhoe_init,
           udata->rhoesrc_ext);
 
+        // Initial temperature from the EOS, for diagnostics on failure
+        const amrex::Real T_init = yvec_d[NUM_SPECIES];
+
         // ReInit CVODE is faster
         CVodeReInit(cvode_mem, time_start, y);
 
+        // CVODE does not set the returned time on every error path
+        CvodeActual_time_final = time_start;
+
         BL_PROFILE_VAR("Pele::ReactorCvode::react():CVode", AroundCVODE);
-        CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
+        const int flag =
+          CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
         BL_PROFILE_VAR_STOP(AroundCVODE);
 
-        amrex::Real actual_dt = CvodeActual_time_final - time_start;
+        const bool failed = cvode::is_failure(flag);
+        if (failed) {
+          self->report_cell_failure(
+            cvode_mem, flag, amrex::IntVect(AMREX_D_DECL(i, j, k)), time_start,
+            time_final, T_init, yvec_d, rY_in, rYsrc_in, T_in, rEner_in,
+            rEner_src_in);
+        }
+
+        const amrex::Real actual_dt = CvodeActual_time_final - time_start;
 
         // Get estimate of how hard the integration process was
         long int nfe = 0;
@@ -1416,7 +1456,16 @@ ReactorCvode::react(
         utils::box_unflatten<Ordering>(
           icell, i, j, k, ncells, captured_reactor_type,
           captured_clean_init_massfrac, rY_in, T_in, rEner_in, rEner_src_in,
-          FC_in, yvec_d, udata->rhoe_init, nfe_tot, dt_react);
+          FC_in, yvec_d, udata->rhoe_init, nfe_tot,
+          // After a failure, only apply the energy source over the interval
+          // actually integrated, consistent with the species
+          failed ? actual_dt : dt_react);
+        // A failed integration (cvode.abort_on_failure = 0) is marked with a
+        // negative function count, -(nfe + 1), so that the caller can detect
+        // it
+        if (failed) {
+          FC_in(i, j, k, 0) = -static_cast<amrex::Real>(nfe_tot) - 1.0;
+        }
 
         // cppcheck-suppress knownConditionTrueFalse
         if ((udata->verbose > 3) && (omp_thread == 0)) {
@@ -1552,7 +1601,7 @@ ReactorCvode::react(
   BL_PROFILE_VAR("Pele::ReactorCvode::react():CVode", AroundCVODE);
   int flag =
     CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
-  if (utils::check_flag(&flag, "CVode", 1))
+  if (cvode::is_failure(flag) && utils::check_flag(&flag, "CVode", 1))
     return (1);
   BL_PROFILE_VAR_STOP(AroundCVODE);
 
@@ -1618,7 +1667,7 @@ ReactorCvode::react(
   // ONE STEP MODE FOR DEBUGGING
   // flag = CVode(cvode_mem, time_final, y, &CvodeActual_time_final,
   // CV_ONE_STEP);
-  if (utils::check_flag(&flag, "CVode", 1) != 0) {
+  if (cvode::is_failure(flag) && utils::check_flag(&flag, "CVode", 1) != 0) {
     return (1);
   }
   BL_PROFILE_VAR_STOP(AroundCVODE);
@@ -1816,6 +1865,87 @@ ReactorCvode::freeUserData(CVODEUserData* data_wk)
 void
 ReactorCvode::close()
 {
+}
+
+void
+ReactorCvode::report_cell_failure(
+  void* cvode_mem,
+  int flag,
+  const amrex::IntVect& iv,
+  amrex::Real time_start,
+  amrex::Real time_final,
+  amrex::Real T_init,
+  const amrex::Real* y_fail,
+  amrex::Array4<const amrex::Real> const& rY_in,
+  amrex::Array4<const amrex::Real> const& rYsrc_in,
+  amrex::Array4<const amrex::Real> const& T_in,
+  amrex::Array4<const amrex::Real> const& rEner_in,
+  amrex::Array4<const amrex::Real> const& rEner_src_in) const
+{
+  long int nst = 0, nfe = 0, nsetups = 0, netf = 0;
+  int qlast = 0, qcur = 0;
+  sunrealtype h0 = 0.0, hlast = 0.0, hcur = 0.0, tcur = 0.0;
+  CVodeGetIntegratorStats(
+    cvode_mem, &nst, &nfe, &nsetups, &netf, &qlast, &qcur, &h0, &hlast, &hcur,
+    &tcur);
+  char* flag_name = CVodeGetReturnFlagName(flag);
+
+  {
+    // Printed when it goes out of scope, so before any abort below
+    amrex::AllPrint os;
+    os.SetPrecision(10);
+    os << "ReactorCvode: CVODE failed with flag " << flag << " (" << flag_name
+       << ") on rank " << amrex::ParallelDescriptor::MyProc();
+#ifdef AMREX_USE_OMP
+    os << ", thread " << omp_get_thread_num();
+#endif
+    os << ", cell " << iv << "\n";
+    os << "  integrated from t = " << time_start << " to t = " << tcur
+       << " of t_final = " << time_final << " (dt = " << time_final - time_start
+       << ")\n";
+    os << "  nsteps = " << nst << ", nerrtestfails = " << netf
+       << ", order = " << qcur << ", last h = " << hlast
+       << ", current h = " << hcur << "\n";
+
+    if (!m_abort_on_failure) {
+      os << "  continuing with the state reached at t = " << tcur
+         << " (cvode.abort_on_failure = 0)\n";
+    } else {
+      amrex::Vector<std::string> kname;
+      pele::physics::eos::speciesNames<pele::physics::PhysicsType::eos_type>(
+        kname, m_h_eosparm);
+
+      amrex::Real rho = 0.0;
+      auto eos = pele::physics::PhysicsType::eos();
+      eos.RY2R(rY_in.cellData(iv[0], iv[1], AMREX_D_PICK(0, 0, iv[2])), rho);
+      const amrex::Real rho_inv = 1.0 / rho;
+
+      os << "  reactor_type = " << m_reactor_type
+         << ", clean_init_massfrac = " << m_clean_init_massfrac << "\n";
+      os << "  input:  rho = " << rho << ", T_in = " << T_in(iv)
+         << ", T(rho,e/h,Y) = " << T_init << "\n";
+      os << "          rhoE/rhoH = " << rEner_in(iv)
+         << ", rhoE/rhoH src = " << rEner_src_in(iv) << "\n";
+      os << "  failed state T = " << y_fail[NUM_SPECIES] << "\n";
+      os << "  " << std::left << std::setw(16) << "species" << std::right
+         << std::setw(18) << "rhoY_in" << std::setw(18) << "Y_in"
+         << std::setw(18) << "rhoY_src" << std::setw(18) << "rhoY_failed"
+         << "\n";
+      for (int n = 0; n < NUM_SPECIES; ++n) {
+        os << "  " << std::left << std::setw(16) << kname[n] << std::right
+           << std::setw(18) << rY_in(iv, n) << std::setw(18)
+           << rY_in(iv, n) * rho_inv << std::setw(18) << rYsrc_in(iv, n)
+           << std::setw(18) << y_fail[n] << "\n";
+      }
+    }
+  }
+  free(flag_name); // NOLINT(cppcoreguidelines-no-malloc)
+
+  if (m_abort_on_failure) {
+    amrex::Abort(
+      "ReactorCvode: CVODE integration failed (set cvode.abort_on_failure = 0 "
+      "to continue with the partially integrated state)");
+  }
 }
 
 void
