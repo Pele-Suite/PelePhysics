@@ -240,6 +240,12 @@ jobs:
     needs: [Detect-Changes, Checks, Clang-Tidy-Config, Testing-Support, CEPTR, Tests, GNUmake, Pele-CI]
     if: always()
     runs-on: ubuntu-latest
+    # The run's jobs and their annotations, to tell a macOS job that never
+    # found a runner from a failure
+    permissions:
+      actions: read
+      checks: read
+      contents: read
     steps:
       - name: Clone the Actions
         uses: actions/checkout@v7

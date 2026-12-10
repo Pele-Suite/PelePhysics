@@ -2,14 +2,18 @@ name: CI status
 description: >-
   The one check a pull request needs, the same way in PelePhysics, PeleC and
   PeleLMeX: a table of the jobs' results in the job summary, and a failure
-  if any job failed or was cancelled (a skipped job, e.g. a build on a
-  docs-only change, passes). Use it in a job that needs every other job and
-  runs always():
+  if any job did not succeed (a skipped job, e.g. a build on a docs-only
+  change, passes). Use it in a job that needs every other job and runs
+  always(), with permission to read the run's jobs and their annotations:
 
     CI-Status:
       needs: [Detect-Changes, Checks, Tests, ...]
       if: always()
       runs-on: ubuntu-latest
+      permissions:
+        actions: read
+        checks: read
+        contents: read
       steps:
         - uses: Pele-Suite/PelePhysics/.github/actions/ci-status@<sha>
           with:
@@ -17,10 +21,24 @@ description: >-
 
   (not written as an expression here: the runner evaluates expressions in
   an action's description too, where there is no needs context).
+
+  A macOS job that GitHub never started for want of a runner ("The job was
+  not acquired by Runner of type hosted even after multiple attempts") is a
+  warning, not a failure: the organization's macOS runners are few, and
+  the job tested nothing. GitHub then reports the needed job (a matrix, or
+  a called workflow) as "abandoned" or "cancelled", so for any result but
+  success or skipped the action reads the run's jobs to tell that case
+  from a real failure. It finds a needed job's jobs by name: the job's id,
+  "<id> (...)" for a matrix and "<id> / ..." for a called workflow, so a
+  needed job's name must start with its id. A result that no job explains
+  fails.
 inputs:
   needs:
     description: The jobs' results, toJSON(needs).
     required: true
+  token:
+    description: A token that can read the run's jobs and their annotations.
+    default: ${{ github.token }}
 runs:
   using: composite
   steps:
@@ -28,13 +46,72 @@ runs:
       shell: bash
       env:
         NEEDS: ${{ inputs.needs }}
+        GH_TOKEN: ${{ inputs.token }}
       run: |
         {
           printf '### CI status\n\n| Job | Result |\n| --- | --- |\n'
           jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<< "${NEEDS}"
         } >> "${GITHUB_STEP_SUMMARY}"
-        bad=$(jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")' <<< "${NEEDS}")
-        if [ -n "${bad}" ]; then
-          echo "::error title=CI failed::${bad}"
+        # success and skipped pass; anything else (failure, cancelled,
+        # abandoned, ...) is checked against the run's jobs
+        mapfile -t suspect < <(jq -r 'to_entries[]
+          | select(.value.result != "success" and .value.result != "skipped") | .key' <<< "${NEEDS}")
+        if [ "${#suspect[@]}" -eq 0 ]; then
+          exit 0
+        fi
+
+        api=repos/${GITHUB_REPOSITORY}
+        # Each job's latest attempt (a stream of objects), so that a re-run of
+        # some jobs, or of CI-Status alone, still sees the jobs it did not re-run
+        if ! jobs=$(gh api --paginate \
+            "${api}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[]'); then
+          echo "::error title=CI failed::${suspect[*]}: and the run's jobs could not be read (CI-Status needs actions: read)"
+          exit 1
+        fi
+
+        bad=()
+        no_runner=()
+        for need in "${suspect[@]}"; do
+          # This need's jobs that did not pass, as "id<TAB>name" rows, if all
+          # of them may be macOS jobs GitHub never started (cancelled, no
+          # runner, macOS label); no rows if any is not, or if none failed
+          mapfile -t unstarted < <(jq -nr --arg n "${need}" '[inputs
+            | select(.name | . == $n or startswith($n + " / ") or startswith($n + " ("))
+            | select(.conclusion != "success" and .conclusion != "skipped")]
+            | select(length > 0 and all(.[]; .conclusion == "cancelled"
+                and (.runner_name // "") == "" and any(.labels[]; startswith("macos"))))
+            | .[] | [.id, .name] | @tsv' <<< "${jobs}")
+          names=()
+          for row in "${unstarted[@]}"; do
+            IFS=$'\t' read -r id name <<< "${row}"
+            # Tested in jq: grep -q in a pipe could stop gh with SIGPIPE,
+            # which pipefail would count as no match
+            if [ "$(gh api "${api}/check-runs/${id}/annotations" \
+                --jq 'any(.[]; .message | contains("was not acquired by Runner"))')" != true ]; then
+              names=()
+              break
+            fi
+            names+=("${name}")
+          done
+          if [ "${#names[@]}" -eq 0 ]; then
+            bad+=("${need}")
+          else
+            no_runner+=("${names[@]}")
+          fi
+        done
+
+        if [ "${#no_runner[@]}" -gt 0 ]; then
+          for name in "${no_runner[@]}"; do
+            echo "::warning title=No macOS runner::${name} did not run: GitHub had no macOS runner for it"
+          done
+          {
+            printf '\nNot run, for want of a macOS runner (a warning, not a failure):\n\n'
+            printf -- '- %s\n' "${no_runner[@]}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+        fi
+        if [ "${#bad[@]}" -gt 0 ]; then
+          printf -v list '%s, ' "${bad[@]}"
+          echo "::error title=CI failed::${list%, }"
           exit 1
         fi
