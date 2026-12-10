@@ -2304,20 +2304,15 @@ def ckchrgmass(fstream, species_info):
     cw.writer(fstream, "}")
 
 
+def thermo_range(mechanism, species_list):
+    """Return the temperature range over which every species' thermo is valid."""
+    thermos = [mechanism.species(symbol).thermo for symbol in species_list]
+    return max(t.min_temp for t in thermos), min(t.max_temp for t in thermos)
+
+
 def temp_given_ey(fstream, mechanism, species_list):
     """Write temperature given internal energy."""
-    tmin_ar, tmax_ar = zip(
-        *[
-            (
-                mechanism.species(symbol).thermo.min_temp,
-                mechanism.species(symbol).thermo.max_temp,
-            )
-            for symbol in species_list
-        ],
-        strict=True,
-    )
-    tmax = min(tmax_ar)
-    tmin = max(tmin_ar)
+    tmin, tmax = thermo_range(mechanism, species_list)
 
     cw.writer(fstream)
     cw.writer(
@@ -2387,18 +2382,7 @@ def temp_given_ey(fstream, mechanism, species_list):
 
 def temp_given_hy(fstream, mechanism, species_list):
     """Write temperature given enthalpy."""
-    tmin_ar, tmax_ar = zip(
-        *[
-            (
-                mechanism.species(symbol).thermo.min_temp,
-                mechanism.species(symbol).thermo.max_temp,
-            )
-            for symbol in species_list
-        ],
-        strict=True,
-    )
-    tmax = min(tmax_ar)
-    tmin = max(tmin_ar)
+    tmin, tmax = thermo_range(mechanism, species_list)
 
     cw.writer(
         fstream,
