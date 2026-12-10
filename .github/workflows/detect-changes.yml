@@ -70,7 +70,7 @@ jobs:
             # Mechanisms check. One pattern: with 'every', a file must match
             # all of a filter's patterns.
             echo 'mechanisms:'
-            echo "  - '{Support/ceptr/**,Mechanisms/**,.clang-format,.github/actions/**,.github/workflows/ci.yml,.github/workflows/ceptr.yml,.github/workflows/detect-changes.yml}'"
+            echo "  - '{Support/ceptr/**,Mechanisms/**,.clang-format,.github/actions/**,.github/scripts/**,.github/workflows/ci.yml,.github/workflows/ceptr.yml,.github/workflows/detect-changes.yml}'"
             echo 'FILTERS_EOF'
           } >> "${GITHUB_OUTPUT}"
       # Only pushes and PRs are filtered. Manual runs always build: without a
