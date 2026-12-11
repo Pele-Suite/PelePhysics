@@ -8,6 +8,16 @@ import ceptr.utilities as cu
 import ceptr.writer as cw
 
 
+def write_internal_energy_from_enthalpy(fstream, n_species):
+    """Write e_RT from h_RT: e/RT = h/RT - 1 for an ideal gas.
+
+    This saves evaluating the thermodynamic polynomials a second time.
+    """
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "e_RT[k] = h_RT[k] - 1.0;")
+    cw.writer(fstream, "}")
+
+
 def ajac(
     fstream,
     mechanism,
@@ -259,7 +269,7 @@ def ajac(
 
             cw.writer(fstream, "cv_R(c_R, T);")
             cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-            cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
+            write_internal_energy_from_enthalpy(fstream, n_species)
             cw.writer(fstream, "eh_RT = &e_RT[0];")
 
             cw.writer(fstream, "}")
@@ -515,7 +525,11 @@ def ajac_symbolic(
 
     cw.writer(fstream, "cv_R(c_R, T);")
     cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-    cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
+    if n_reactions > 0:
+        # h_RT is computed only then
+        write_internal_energy_from_enthalpy(fstream, n_species)
+    else:
+        cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
     cw.writer(fstream, "eh_RT = &e_RT[0];")
 
     cw.writer(fstream, "}")
