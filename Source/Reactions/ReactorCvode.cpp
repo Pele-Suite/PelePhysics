@@ -54,6 +54,9 @@ ReactorCvode::init(int reactor_type, int /*ncells*/)
   // Query CVODE options
   amrex::ParmParse ppcv("cvode");
   ppcv.query("max_order", m_cvode_maxorder);
+  if (m_cvode_maxorder < 1 || m_cvode_maxorder > 5) {
+    amrex::Abort("cvode.max_order must be between 1 and 5 (BDF)");
+  }
   ppcv.query("max_substeps", m_cvode_maxstep);
   ppcv.query("abort_on_failure", m_abort_on_failure);
   std::string linear_solve_type;
@@ -91,6 +94,9 @@ ReactorCvode::initCvode(
   const int ncells)
 {
   int flag = CVodeSetUserData(a_cvode_mem, static_cast<void*>(a_udata));
+  if (utils::check_flag(&flag, "CVodeSetUserData", 1) != 0) {
+    return (1);
+  }
 
   // Set the maximum order before CVodeInit: CVodeInit allocates the
   // qmax + 1 history vectors (zn), and a later CVodeSetMaxOrd lowers the
