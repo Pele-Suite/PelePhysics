@@ -343,11 +343,8 @@ TurbInflow::init(amrex::Geometry const& /*geom*/)
     t.ncomp = AMREX_SPACEDIM;
     read_header(t, name);
 
-    const amrex::Box sbx(
-      amrex::IntVect(AMREX_D_DECL(0, 0, 0)),
-      amrex::IntVect(AMREX_D_DECL(
-        t.geom.npboxcells[0] + 2, t.geom.npboxcells[1] + 2, t.nplane - 1)));
-    t.sdata = make_plane_chunk(sbx, t.ncomp);
+    // The plane chunk is allocated by its first read (read_turb_planes):
+    // ranks that never fill this inflow face never hold one
 
     place_file(t, name, turb_center, has_turb_center);
 
@@ -773,6 +770,14 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
   std::ifstream ifs(turb_data.c_str());
   if (!ifs.is_open()) {
     amrex::Abort("Unable to open input file " + turb_data);
+  }
+  if (!a_tp.sdata) {
+    const amrex::Box sbx(
+      amrex::IntVect(AMREX_D_DECL(0, 0, 0)),
+      amrex::IntVect(AMREX_D_DECL(
+        a_tp.geom.npboxcells[0] + 2, a_tp.geom.npboxcells[1] + 2,
+        a_tp.nplane - 1)));
+    a_tp.sdata = make_plane_chunk(sbx, a_tp.ncomp);
   }
 #ifdef AMREX_USE_GPU
   amrex::FArrayBox host(
