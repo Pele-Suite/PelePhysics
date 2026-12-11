@@ -78,7 +78,12 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      # pipx is on the runner: no Python setup or install step. The caller's
-      # own codespell configuration (.codespellrc).
+      # Python 3.13 or newer in every CI job (SPEC 0), not the runner's own.
+      # A literal: this job has no PelePhysics checkout for its .python-version.
+      - name: Set Up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      # The caller's own codespell configuration (.codespellrc)
       - name: Run codespell
-        run: pipx run codespell
+        run: pipx run --python python3 codespell
