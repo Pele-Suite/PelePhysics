@@ -52,13 +52,13 @@ setNVectorGPU(int nvsize, int atomic_reductions, amrex::gpuStream_t stream)
   }
   // The vector keeps clones of the execution policies
   SUNCudaThreadDirectExecPolicy stream_exec_policy(256, stream);
-  SUNCudaBlockReduceAtomicExecPolicy reduce_atomic_policy(256, 0, stream);
-  SUNCudaBlockReduceExecPolicy reduce_policy(256, 0, stream);
-  N_VSetKernelExecPolicy_Cuda(
-    y, &stream_exec_policy,
-    (atomic_reductions != 0)
-      ? static_cast<SUNCudaExecPolicy*>(&reduce_atomic_policy)
-      : static_cast<SUNCudaExecPolicy*>(&reduce_policy));
+  if (atomic_reductions != 0) {
+    SUNCudaBlockReduceAtomicExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Cuda(y, &stream_exec_policy, &reduce_policy);
+  } else {
+    SUNCudaBlockReduceExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Cuda(y, &stream_exec_policy, &reduce_policy);
+  }
 #elif defined(AMREX_USE_HIP)
   N_Vector y = N_VNewWithMemHelp_Hip(
     nvsize, false, *amrex::sundials::The_SUNMemory_Helper(),
@@ -68,13 +68,13 @@ setNVectorGPU(int nvsize, int atomic_reductions, amrex::gpuStream_t stream)
   }
   // The vector keeps clones of the execution policies
   SUNHipThreadDirectExecPolicy stream_exec_policy(256, stream);
-  SUNHipBlockReduceAtomicExecPolicy reduce_atomic_policy(256, 0, stream);
-  SUNHipBlockReduceExecPolicy reduce_policy(256, 0, stream);
-  N_VSetKernelExecPolicy_Hip(
-    y, &stream_exec_policy,
-    (atomic_reductions != 0)
-      ? static_cast<SUNHipExecPolicy*>(&reduce_atomic_policy)
-      : static_cast<SUNHipExecPolicy*>(&reduce_policy));
+  if (atomic_reductions != 0) {
+    SUNHipBlockReduceAtomicExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Hip(y, &stream_exec_policy, &reduce_policy);
+  } else {
+    SUNHipBlockReduceExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Hip(y, &stream_exec_policy, &reduce_policy);
+  }
 #elif defined(AMREX_USE_SYCL)
   N_Vector y = N_VNewWithMemHelp_Sycl(
     nvsize, false, *amrex::sundials::The_SUNMemory_Helper(),
@@ -96,7 +96,7 @@ syncReactStreams(amrex::gpuStream_t a_stream)
 {
   amrex::Gpu::streamSynchronize();
   if (a_stream != amrex::Gpu::gpuStream()) {
-    amrex::Gpu::Device::synchronize();
+    amrex::Gpu::streamSynchronize(a_stream);
   }
 }
 #endif

@@ -145,8 +145,8 @@ PltFileManager::readPlotFileMetaData()
 void
 PltFileManager::readPlotFileData()
 {
-  // Load the actual data
-  // TODO: only load a subset of the pltfile variables
+  // Load every variable of every level, kept until the manager is destroyed
+  // (fillPatchFromPlt otherwise reads only what each fill uses)
   for (int lev = 0; lev < m_nlevels; ++lev) {
     m_data[lev].define(m_grids[lev], m_dmaps[lev], m_nvars, 0);
     VisMF::Read(
@@ -166,11 +166,12 @@ PltFileManager::readPlotFileComponents(
   for (MFIter mfi(a_mf); mfi.isValid(); ++mfi) {
     const Box& bx = mfi.validbox();
     // Component by component: reading a whole box reads every variable of
-    // the plot file, which is slower even when several are wanted
+    // the plot file, which is slower even when several are wanted (as in
+    // amrex::PlotFileData::get)
     for (int n = 0; n < a_ncomp; ++n) {
       std::unique_ptr<FArrayBox> fab(vismf.readFAB(mfi.index(), a_comp + n));
       a_mf[mfi].copy<RunOn::Device>(*fab, bx, 0, bx, n, 1);
-      Gpu::streamSynchronize(); // fab is freed at the end of this iteration
+      auto eli = fab->elixir(); // fab's data lives until the copy is done
     }
   }
 }

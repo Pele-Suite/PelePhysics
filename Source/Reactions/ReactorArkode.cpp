@@ -256,10 +256,7 @@ ReactorArkode::react(
     box, ncells, rY_in, T_in, rEner_in, rEner_src_in, FC_in, yvec_d,
     user_data->rhoe_init, d_nfe, dt_react);
 
-  // The kernels above still read the solver and user data (and the async
-  // copy, if any, is still running): wait for them before freeing that memory
-  // (the arena frees at once, and the next box, on another stream, can be
-  // given it)
+  // Wait for the kernels above before freeing what they read
 #ifdef AMREX_USE_GPU
   utils::syncReactStreams(stream);
 #endif
@@ -368,10 +365,7 @@ ReactorArkode::react(
     print_final_stats(arkode_mem);
   }
 
-  // The kernels above still read the solver and user data (and the async
-  // copy, if any, is still running): wait for them before freeing that memory
-  // (the arena frees at once, and the next box, on another stream, can be
-  // given it)
+  // Wait for the kernels above before freeing what they read
 #ifdef AMREX_USE_GPU
   utils::syncReactStreams(stream);
 #endif

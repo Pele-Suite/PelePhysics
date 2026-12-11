@@ -298,9 +298,7 @@ ReactorCvode::initCvode(
     return (1);
   }
 
-  // Set the maximum order before CVodeInit: CVodeInit allocates the
-  // qmax + 1 history vectors (zn), and a later CVodeSetMaxOrd lowers the
-  // order without freeing the vectors above it
+  // Before CVodeInit (see the GPU initCvode above)
   flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
   if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
     return (1);
@@ -1395,10 +1393,7 @@ ReactorCvode::react(
     print_final_stats(cvode_mem, LS != nullptr);
   }
 
-  // The kernels above still read the solver and user data (and the async
-  // copy, if any, is still running): wait for them before freeing that memory
-  // (the arena frees at once, and the next box, on another stream, can be
-  // given it)
+  // Wait for the kernels above before freeing what they read
   utils::syncReactStreams(stream);
 
 #else
@@ -1650,10 +1645,7 @@ ReactorCvode::react(
     print_final_stats(cvode_mem, LS != nullptr);
   }
 
-  // The kernels above still read the solver and user data (and the async
-  // copy, if any, is still running): wait for them before freeing that memory
-  // (the arena frees at once, and the next box, on another stream, can be
-  // given it)
+  // Wait for the kernels above before freeing what they read
   utils::syncReactStreams(stream);
 
   //----------------------------------------------------------

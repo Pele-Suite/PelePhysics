@@ -49,7 +49,6 @@ private:
   amrex::Vector<amrex::MultiFab> robin_b_;
   amrex::Vector<amrex::MultiFab> robin_f_;
 
-
 #ifdef AMREX_USE_EB
   std::unique_ptr<POneMultiEB> rte_;
 #else
@@ -276,24 +275,27 @@ public:
     // them): a = -1/beta, b = -2/3, f = 0 on the domain-face ghost cells,
     // the only ones it reads
     for (int ilev = 0; ilev < nlev; ++ilev) {
-      auto const& ba = grids_[ilev];
-      auto const& dm = dmap_[ilev];
-      amrex::IntVect const ng{1};
-      auto const& fact = bcoef_[ilev].Factory();
-      robin_a_[ilev].define(ba, dm, 1, ng, amrex::MFInfo(), fact);
-      robin_b_[ilev].define(ba, dm, 1, ng, amrex::MFInfo(), fact);
-      robin_f_[ilev].define(ba, dm, 1, ng, amrex::MFInfo(), fact);
-      robin_b_[ilev].setVal(-2.0 / 3.0, 0, 1, ng);
-      robin_f_[ilev].setVal(0.0, 0, 1, ng);
+      // Same layout as beta, which they are built from
+      auto const& beta_mf = bcoef_[ilev];
+      amrex::IntVect const ng = beta_mf.nGrowVect();
+      for (auto* mf : {&robin_a_[ilev], &robin_b_[ilev], &robin_f_[ilev]}) {
+        mf->define(
+          beta_mf.boxArray(), beta_mf.DistributionMap(), 1, ng, amrex::MFInfo(),
+          beta_mf.Factory());
+      }
       auto const dlo = amrex::lbound(geom_[ilev].Domain());
       auto const dhi = amrex::ubound(geom_[ilev].Domain());
-      auto const& beta = bcoef_[ilev].const_arrays();
+      auto const& beta = beta_mf.const_arrays();
       auto const& ra = robin_a_[ilev].arrays();
+      auto const& rb = robin_b_[ilev].arrays();
+      auto const& rf = robin_f_[ilev].arrays();
       amrex::ParallelFor(
         robin_a_[ilev], ng,
         [=] AMREX_GPU_DEVICE(int box_no, int i, int j, int k) noexcept {
           ra[box_no](i, j, k) =
             onRobinFace(i, j, k, dlo, dhi) ? -1.0 / beta[box_no](i, j, k) : 0.0;
+          rb[box_no](i, j, k) = -2.0 / 3.0;
+          rf[box_no](i, j, k) = 0.0;
         });
     }
     rte_->solve();
