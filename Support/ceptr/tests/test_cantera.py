@@ -28,6 +28,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import threading
 
 import cantera as ct
 import numpy as np
@@ -420,9 +421,14 @@ class CeptrTransport:
     atoms: np.ndarray
 
 
+# redirect_stdout replaces sys.stdout for every thread, so the mechanisms
+# evaluated in parallel take turns at it
+STDOUT_LOCK = threading.Lock()
+
+
 def ceptr_transport(yaml, plog):
     """Return CEPTR's transport data of a mechanism, as the converter computes it."""
-    with contextlib.redirect_stdout(io.StringIO()):
+    with STDOUT_LOCK, contextlib.redirect_stdout(io.StringIO()):
         conv = cconv.Converter(
             ct.Solution(yaml), None, "homogeneous", plog_pressure=plog
         )
@@ -680,6 +686,8 @@ def measured(tmp_path_factory):
         pytest.fail("The AMReX submodule is needed: git submodule update --init")
     workdir = tmp_path_factory.mktemp("cantera")
     jobs = int(os.environ.get("CEPTR_TEST_JOBS", max(1, (os.cpu_count() or 1) // 2)))
+    if jobs < 1:
+        pytest.fail(f"CEPTR_TEST_JOBS must be at least 1, not {jobs}")
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = {
             name: pool.submit(evaluate, name, case, workdir)

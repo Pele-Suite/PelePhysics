@@ -19,8 +19,12 @@ PELE_PHYSICS_HOME = $(abspath $(EVALUATOR_DIR)/../../..)
 AMREX_HOME        = $(PELE_PHYSICS_HOME)/Submodules/amrex
 PYTHON           ?= python3
 
-# No fast-math: the comparison is to round-off
-CXXFLAGS = -O2
+# No fast-math: the comparison is to round-off. No contraction into fused
+# multiply-adds either, which compilers make by default for CPUs that have
+# them: the printed transport fits are compared with the same arithmetic in
+# Python, and their cubics in ln T cancel, so a fused multiply-add moves them
+# by up to 2e-14
+CXXFLAGS = -O2 -ffp-contract=off
 # mechanism.cpp only provides the species names, the reaction map and CKKFKR
 # here, but its sparsity routines instantiate the analytical Jacobian, which
 # takes minutes to optimize
