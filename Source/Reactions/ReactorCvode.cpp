@@ -1395,6 +1395,12 @@ ReactorCvode::react(
     print_final_stats(cvode_mem, LS != nullptr);
   }
 
+  // The kernels above still read the solver and user data (and the async
+  // copy, if any, is still running): wait for them before freeing that memory
+  // (the arena frees at once, and the next box, on another stream, can be
+  // given it)
+  amrex::Gpu::streamSynchronize();
+
 #else
   //----------------------------------------------------------
   // CPU Region
@@ -1643,6 +1649,12 @@ ReactorCvode::react(
   if (udata->verbose > 1) {
     print_final_stats(cvode_mem, LS != nullptr);
   }
+
+  // The kernels above still read the solver and user data (and the async
+  // copy, if any, is still running): wait for them before freeing that memory
+  // (the arena frees at once, and the next box, on another stream, can be
+  // given it)
+  amrex::Gpu::streamSynchronize();
 
   //----------------------------------------------------------
   // CPU Region
