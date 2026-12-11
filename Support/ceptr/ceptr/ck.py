@@ -176,40 +176,64 @@ def ckcpbl(fstream, mechanism, species_info):
     cw.writer(fstream, "}")
 
 
-def ckcpbs(fstream, mechanism, species_info):
-    """Write ckpbs."""
-    cw.writer(fstream)
-    cw.writer(fstream, cw.comment("Returns the mean specific heat at CP (Eq. 34)"))
+def write_mass_mean_minus(fstream, mechanism, species_info, fname, name, out, scale):
+    """Write fname_minus<Shift>: the mass-weighted mean of the species name minus Shift.
+
+    The NASA polynomials are expanded with the mass fractions and inverse
+    molecular weights; the constant terms are (c - Shift), so that fname and
+    its counterpart for cv or e (fname_minus<1>) share one expansion.
+    """
+    cw.writer(fstream, "template <int Shift>")
     cw.writer(
         fstream,
-        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void CKCPBS"
-        + cc.sym
-        + "(const amrex::Real T, const amrex::Real y[], amrex::Real& cpbs)",
+        f"AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void {fname}_minus"
+        f"(const amrex::Real T, const amrex::Real y[], amrex::Real& {out})",
     )
     cw.writer(fstream, "{")
-
-    cw.writer(fstream, "amrex::Real result = 0.0; ")
-
-    cw.writer(fstream)
-
+    cw.writer(fstream, "amrex::Real result = 0.0;")
     models = cth.analyze_thermodynamics(mechanism, species_info.nonqssa_species_list)
-    cw.writer(fstream, cw.comment("compute Cp/R at the given temperature"))
     cth.generate_thermo_routine(
-        fstream,
-        species_info,
-        "cp_R",
-        models,
-        0,
-        None,
-        True,
+        fstream, species_info, name, models, 0, None, True, shift=True
     )
+    cw.writer(fstream)
+    cw.writer(fstream, f"{out} = result * {scale};")
+    cw.writer(fstream, "}")
+
+
+def write_mass_mean(fstream, name, base, shift, out, comment):
+    """Write name as base_minus<shift> (see write_mass_mean_minus)."""
+    cw.writer(fstream)
+    cw.writer(fstream, cw.comment(comment))
+    cw.writer(
+        fstream,
+        f"AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void {name}"
+        + cc.sym
+        + f"(const amrex::Real T, const amrex::Real y[], amrex::Real& {out})",
+    )
+    cw.writer(fstream, "{")
+    cw.writer(fstream, f"{base}_minus<{shift}>(T, y, {out});")
+    cw.writer(fstream, "}")
+
+
+def ckcpbs(fstream, mechanism, species_info):
+    """Write ckcpbs, and the expansion it shares with ckcvbs."""
+    r = (cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m
     cw.writer(fstream)
     cw.writer(
         fstream,
-        "cpbs = result *"
-        f" {(cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m:1.14e};",
+        cw.comment("the mean specific heat at CP, minus Shift times R/W (Eq. 34)"),
     )
-    cw.writer(fstream, "}")
+    write_mass_mean_minus(
+        fstream, mechanism, species_info, "CKCPBS", "cp_R", "cpbs", f"{r:1.14e}"
+    )
+    write_mass_mean(
+        fstream,
+        "CKCPBS",
+        "CKCPBS",
+        0,
+        "cpbs",
+        "Returns the mean specific heat at CP (Eq. 34)",
+    )
 
 
 def ckcvbl(fstream, mechanism, species_info):
@@ -254,38 +278,15 @@ def ckcvbl(fstream, mechanism, species_info):
 
 
 def ckcvbs(fstream, mechanism, species_info):
-    """Write ckcvbs."""
-    cw.writer(fstream)
-    cw.writer(fstream, cw.comment("Returns the mean specific heat at CV (Eq. 36)"))
-    cw.writer(
+    """Write ckcvbs: for an ideal gas, cv/R = cp/R - 1."""
+    write_mass_mean(
         fstream,
-        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void CKCVBS"
-        + cc.sym
-        + "(const amrex::Real T, const amrex::Real y[],  amrex::Real& cvbs)",
+        "CKCVBS",
+        "CKCPBS",
+        1,
+        "cvbs",
+        "Returns the mean specific heat at CV (Eq. 36)",
     )
-    cw.writer(fstream, "{")
-
-    cw.writer(fstream, "amrex::Real result = 0.0; ")
-
-    models = cth.analyze_thermodynamics(mechanism, species_info.nonqssa_species_list)
-    cw.writer(fstream, cw.comment("compute Cv/R at the given temperature"))
-    cth.generate_thermo_routine(
-        fstream,
-        species_info,
-        "cv_R",
-        models,
-        0,
-        None,
-        True,
-    )
-
-    cw.writer(fstream)
-    cw.writer(
-        fstream,
-        "cvbs = result *"
-        f" {(cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m:1.14e};",
-    )
-    cw.writer(fstream, "}")
 
 
 def ckhbml(fstream, mechanism, species_info):
@@ -335,41 +336,30 @@ def ckhbml(fstream, mechanism, species_info):
 
 
 def ckhbms(fstream, mechanism, species_info):
-    """Write ckhbms."""
+    """Write ckhbms, and the expansion it shares with ckubms."""
+    r = (cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m
     cw.writer(fstream)
-    cw.writer(fstream, cw.comment("Returns mean enthalpy of mixture in mass units"))
     cw.writer(
         fstream,
-        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void CKHBMS"
-        + cc.sym
-        + "(const amrex::Real T, const amrex::Real y[],  amrex::Real& hbms)",
+        cw.comment("mean enthalpy of mixture in mass units, minus Shift times RT/W"),
     )
-    cw.writer(fstream, "{")
-
-    cw.writer(fstream, "amrex::Real result = 0.0;")
-
-    models = cth.analyze_thermodynamics(mechanism, species_info.nonqssa_species_list)
-    cth.generate_thermo_routine(
+    write_mass_mean_minus(
         fstream,
+        mechanism,
         species_info,
+        "CKHBMS",
         "speciesEnthalpy",
-        models,
-        0,
-        None,
-        True,
+        "hbms",
+        f"({r:1.14e} * T)",
     )
-    cw.writer(fstream)
-
-    cw.writer(
+    write_mass_mean(
         fstream,
-        "const amrex::Real RT ="
-        f" {(cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m:1.14e}*T; "
-        + cw.comment("R*T"),
+        "CKHBMS",
+        "CKHBMS",
+        0,
+        "hbms",
+        "Returns mean enthalpy of mixture in mass units",
     )
-
-    cw.writer(fstream)
-    cw.writer(fstream, "hbms = result * RT;")
-    cw.writer(fstream, "}")
 
 
 def ckubml(fstream, mechanism, species_info):
@@ -413,41 +403,15 @@ def ckubml(fstream, mechanism, species_info):
 
 
 def ckubms(fstream, mechanism, species_info):
-    """Write ckubms."""
-    cw.writer(fstream)
-    cw.writer(fstream, cw.comment("get mean internal energy in mass units"))
-    cw.writer(
+    """Write ckubms: for an ideal gas, e/(RT) = h/(RT) - 1."""
+    write_mass_mean(
         fstream,
-        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void CKUBMS"
-        + cc.sym
-        + "(const amrex::Real T, const amrex::Real y[], amrex::Real& ubms)",
+        "CKUBMS",
+        "CKHBMS",
+        1,
+        "ubms",
+        "get mean internal energy in mass units",
     )
-    cw.writer(fstream, "{")
-
-    cw.writer(fstream, "amrex::Real result = 0.0;")
-
-    models = cth.analyze_thermodynamics(mechanism, species_info.nonqssa_species_list)
-    cth.generate_thermo_routine(
-        fstream,
-        species_info,
-        "speciesInternalEnergy",
-        models,
-        0,
-        None,
-        True,
-    )
-    cw.writer(fstream)
-
-    cw.writer(
-        fstream,
-        "const amrex::Real RT ="
-        f" {(cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m:1.14e}*T; "
-        + cw.comment("R*T"),
-    )
-
-    cw.writer(fstream)
-    cw.writer(fstream, "ubms = result * RT;")
-    cw.writer(fstream, "}")
 
 
 def cksbml(fstream, mechanism, species_info):

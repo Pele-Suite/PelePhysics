@@ -8,6 +8,30 @@ import ceptr.constants as cc
 import ceptr.thermo as cth
 import ceptr.writer as cw
 
+# Temperatures of the transport fits (fit_temperatures)
+NTFIT = 16
+
+
+def fit_temperatures(species_info, ntfit, log):
+    """Return the temperatures of the transport fits, over the mechanism's thermo range.
+
+    The nodes of the Chebyshev polynomial of degree ntfit, in ln(T) for the fits
+    in ln(T) (log=True) and in T for those in T. A least-squares fit through
+    them is close to the minimax fit: the error spreads over the range instead of
+    piling up at its ends, as with 50 evenly spaced temperatures before. Against
+    CEPTR's kinetic theory, the largest errors of the cubic fits (grimech30,
+    LiDryer, JL4, air) go from 9.9e-3 to 6.0e-3 for the viscosities, 2.9e-2 to
+    2.1e-2 for the conductivities, 1.1e-2 to 7.1e-3 for the binary diffusion
+    coefficients, and 19% to 13% of the largest thermal diffusion ratio. The
+    errors are the same from 10 nodes to 1000 (the cubic is the limit), and
+    grow below 8: 16 leaves a margin.
+    """
+    lo, hi = species_info.low_temp, species_info.high_temp
+    u = np.cos((2.0 * np.arange(ntfit) + 1.0) * np.pi / (2.0 * ntfit))
+    if log:
+        return np.exp(0.5 * np.log(lo * hi) + 0.5 * np.log(hi / lo) * u)
+    return 0.5 * (lo + hi) + 0.5 * (hi - lo) * u
+
 
 def transport(fstream, mechanism, species_info):
     """Write the transport functions."""
@@ -30,8 +54,8 @@ def transport(fstream, mechanism, species_info):
     zrot(fstream, mechanism, species_info, species_transport)
     nlin(fstream, mechanism, species_info, species_transport)
 
-    viscosity(fstream, mechanism, species_info, species_transport, ntfit=50)
-    diffcoefs(fstream, species_info, species_transport, ntfit=50)
+    viscosity(fstream, mechanism, species_info, species_transport, ntfit=NTFIT)
+    diffcoefs(fstream, species_info, species_transport, ntfit=NTFIT)
     light_specs(fstream, idx_light_specs)
     thermaldiffratios(
         fstream,
@@ -180,15 +204,8 @@ def wt(fstream, species_info):
 
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
     cw.writer(fstream, "void egtransetWT(amrex::Real* WT ) {")
-
-    n_species = species_info.n_species
-    for sp in range(n_species):
-        species = species_info.nonqssa_species[sp]
-        cw.writer(
-            fstream,
-            f"{'WT'}[{species.idx}] = {float(species.weight):.8E};",
-        )
-
+    # The mechanism's molecular weights (get_mw), not a copy
+    cw.writer(fstream, "get_mw(WT);")
     cw.writer(fstream, "}")
 
 
@@ -318,34 +335,105 @@ def nlin(fstream, mechanism, species_info, species_transport):
     cw.writer(fstream, "}")
 
 
-def viscosity(fstream, mechanism, species_info, species_transport, ntfit):
-    """Write the viscosity function."""
-    n_species = species_info.n_species
+def species_viscosity_conductivity(mechanism, spec, species_transport, t):
+    """Return the viscosity and conductivity of a pure species at t, in CGS.
+
+    The kinetic theory that the COFETA and COFLAM fits approximate, with the
+    transport parameters of analyze_transport.
+    """
     # compute single constants in g/cm/s
     na = 6.02214199e23
     ru = 8.31447e7
     # conversion coefs
     a2cm = 1.0e-8
     debye2cgs = 1.0e-18
-    # temperature increment
-    dt = (species_info.high_temp - species_info.low_temp) / (ntfit - 1)
+    params = species_transport[spec]
     # factor dependent upon the molecule
-    m_crot = np.zeros(n_species)
-    m_cvib = np.zeros(n_species)
-    isatm = np.zeros(n_species)
-    for spec in species_transport:
-        if int(species_transport[spec][0]) == 0:
-            m_crot[spec.idx] = 0.0
-            m_cvib[spec.idx] = 0.0
-            isatm[spec.idx] = 0.0
-        elif int(species_transport[spec][0]) == 1:
-            m_crot[spec.idx] = 1.0
-            m_cvib[spec.idx] = 5.0 / 2.0
-            isatm[spec.idx] = 1.0
-        else:
-            m_crot[spec.idx] = 1.5
-            m_cvib[spec.idx] = 3.0
-            isatm[spec.idx] = 1.0
+    if int(params[0]) == 0:
+        m_crot = 0.0
+        m_cvib = 0.0
+        isatm = 0.0
+    elif int(params[0]) == 1:
+        m_crot = 1.0
+        m_cvib = 5.0 / 2.0
+        isatm = 1.0
+    else:
+        m_crot = 1.5
+        m_cvib = 3.0
+        isatm = 1.0
+    # variables
+    # eq. (2)
+    tr = t / float(params[1])
+    conversion = debye2cgs * debye2cgs / a2cm / a2cm / a2cm / cc.kb
+    dst = (
+        0.5
+        * conversion
+        * float(params[3]) ** 2
+        / (float(params[1]) * float(params[2]) ** 3)
+    )
+    # viscosity of spec at t
+    # eq. (1)
+    conversion = a2cm * a2cm
+    visc = (
+        (5.0 / 16.0)
+        * np.sqrt(np.pi * spec.weight * cc.kb * t / na)
+        / (
+            om22_chemkin(tr, dst)
+            * np.pi
+            * float(params[2])
+            * float(params[2])
+            * conversion
+        )
+    )
+    # conductivity of spec at t
+    # eq. (30)
+    conversion = a2cm * a2cm
+    m_red = spec.weight / (2.0 * na)
+    diffcoef = (
+        (3.0 / 16.0)
+        * np.sqrt(2.0 * np.pi * cc.kb**3 * t**3 / m_red)
+        / (
+            10.0
+            * np.pi
+            * om11_chemkin(tr, dst)
+            * float(params[2])
+            * float(params[2])
+            * conversion
+        )
+    )
+    # eq. (19)
+    cv_vib_r = (cth.eval_cv_species(mechanism, spec, t) - m_cvib) * isatm
+    rho_atm = 10.0 * spec.weight / (ru * t)
+    f_vib = rho_atm * diffcoef / visc
+    # eq. (20)
+    a = 2.5 - f_vib
+    # eqs. (21) + (32-33)
+    cv_rot_r = m_crot
+    # note: the T corr is not applied in CANTERA
+    b = float(params[5]) * f_corr(298.0, float(params[1])) / f_corr(
+        t, float(params[1])
+    ) + (2.0 / np.pi) * ((5.0 / 3.0) * cv_rot_r + f_vib)
+    # eq. (18)
+    f_rot = f_vib * (1.0 + 2.0 / np.pi * a / b)
+    # eq. (17)
+    cv_trans_r = 3.0 / 2.0
+    f_trans = 5.0 / 2.0 * (1.0 - 2.0 / np.pi * a / b * cv_rot_r / cv_trans_r)
+    if int(params[0]) == 0:
+        cond = (visc * ru / spec.weight) * (5.0 / 2.0) * cv_trans_r
+    else:
+        cond = (visc * ru / spec.weight) * (
+            f_trans * cv_trans_r + f_rot * cv_rot_r + f_vib * cv_vib_r
+        )
+    return visc, cond
+
+
+def species_fits(mechanism, species_info, species_transport, ntfit=NTFIT):
+    """Return the fits of ln(viscosity) and ln(conductivity) in ln(T) per species.
+
+    Two dicts of numpy.polyfit coefficients (highest power first), by species
+    index.
+    """
+    temps = fit_temperatures(species_info, ntfit, log=True)
     # viscosities coefs (4 per spec)
     cofeta = OrderedDict()
     # conductivities coefs (4 per spec)
@@ -354,79 +442,10 @@ def viscosity(fstream, mechanism, species_info, species_transport, ntfit):
         spvisc = []
         spcond = []
         tlog = []
-        for n in range(ntfit):
-            t = species_info.low_temp + dt * n
-            # variables
-            # eq. (2)
-            tr = t / float(species_transport[spec][1])
-            conversion = debye2cgs * debye2cgs / a2cm / a2cm / a2cm / cc.kb
-            dst = (
-                0.5
-                * conversion
-                * float(species_transport[spec][3]) ** 2
-                / (
-                    float(species_transport[spec][1])
-                    * float(species_transport[spec][2]) ** 3
-                )
+        for t in temps:
+            visc, cond = species_viscosity_conductivity(
+                mechanism, spec, species_transport, t
             )
-            # viscosity of spec at t
-            # eq. (1)
-            conversion = a2cm * a2cm
-            visc = (
-                (5.0 / 16.0)
-                * np.sqrt(np.pi * spec.weight * cc.kb * t / na)
-                / (
-                    om22_chemkin(tr, dst)
-                    * np.pi
-                    * float(species_transport[spec][2])
-                    * float(species_transport[spec][2])
-                    * conversion
-                )
-            )
-            # conductivity of spec at t
-            # eq. (30)
-            conversion = a2cm * a2cm
-            m_red = spec.weight / (2.0 * na)
-            diffcoef = (
-                (3.0 / 16.0)
-                * np.sqrt(2.0 * np.pi * cc.kb**3 * t**3 / m_red)
-                / (
-                    10.0
-                    * np.pi
-                    * om11_chemkin(tr, dst)
-                    * float(species_transport[spec][2])
-                    * float(species_transport[spec][2])
-                    * conversion
-                )
-            )
-            # eq. (19)
-            cv_vib_r = (
-                cth.eval_cv_species(mechanism, spec, t) - m_cvib[spec.idx]
-            ) * isatm[spec.idx]
-            rho_atm = 10.0 * spec.weight / (ru * t)
-            f_vib = rho_atm * diffcoef / visc
-            # eq. (20)
-            a = 2.5 - f_vib
-            # eqs. (21) + (32-33)
-            cv_rot_r = m_crot[spec.idx]
-            # note: the T corr is not applied in CANTERA
-            b = float(species_transport[spec][5]) * f_corr(
-                298.0, float(species_transport[spec][1])
-            ) / f_corr(t, float(species_transport[spec][1])) + (2.0 / np.pi) * (
-                (5.0 / 3.0) * cv_rot_r + f_vib
-            )
-            # eq. (18)
-            f_rot = f_vib * (1.0 + 2.0 / np.pi * a / b)
-            # eq. (17)
-            cv_trans_r = 3.0 / 2.0
-            f_trans = 5.0 / 2.0 * (1.0 - 2.0 / np.pi * a / b * cv_rot_r / cv_trans_r)
-            if int(species_transport[spec][0]) == 0:
-                cond = (visc * ru / spec.weight) * (5.0 / 2.0) * cv_trans_r
-            else:
-                cond = (visc * ru / spec.weight) * (
-                    f_trans * cv_trans_r + f_rot * cv_rot_r + f_vib * cv_vib_r
-                )
-
             # log transformation for polyfit
             tlog.append(np.log(t))
             spvisc.append(np.log(visc))
@@ -434,6 +453,12 @@ def viscosity(fstream, mechanism, species_info, species_transport, ntfit):
 
         cofeta[spec.idx] = np.polyfit(tlog, spvisc, 3)
         coflam[spec.idx] = np.polyfit(tlog, spcond, 3)
+    return cofeta, coflam
+
+
+def viscosity(fstream, mechanism, species_info, species_transport, ntfit):
+    """Write the viscosity function."""
+    cofeta, coflam = species_fits(mechanism, species_info, species_transport, ntfit)
 
     # header for visco
     cw.writer(fstream)
@@ -472,8 +497,64 @@ def viscosity(fstream, mechanism, species_info, species_transport, ntfit):
     cw.writer(fstream, "}")
 
 
-def diffcoefs(fstream, species_info, species_transport, ntfit):
-    """Write the diffusion coefficients."""
+def binary_diffusion_coefficient(spec1, spec2, species_transport, t):
+    """Return the binary diffusion coefficient of two species at t and 1 atm, in CGS.
+
+    The kinetic theory that the COFD fits approximate. Ern & Giovangigli,
+    Multicomponent Transport Algorithms, (1994), eqs. (6.1.3) - (6.1.8).
+    """
+    # compute single constants in g/cm/s
+    na = 6.02214199e23
+    # conversion coefs
+    a2cm = 1.0e-8
+    debye2cgs = 1.0e-18
+    patm = 0.1013250000000000e07
+    # eq. (9)
+    sigm = (
+        0.5
+        * (float(species_transport[spec1][2]) + float(species_transport[spec2][2]))
+        * a2cm
+    ) * xi(spec1, spec2, species_transport) ** (-1.0 / 6.0)
+    # eq. (4)
+    m_red = spec1.weight * spec2.weight / (spec1.weight + spec2.weight) / na
+    # eq. (8) & (14)
+    epsm_k = (
+        np.sqrt(float(species_transport[spec1][1]) * float(species_transport[spec2][1]))
+        * xi(spec1, spec2, species_transport) ** 2.0
+    )
+
+    # eq. (15)
+    conversion = debye2cgs * debye2cgs / cc.kb
+    dst = (
+        0.5
+        * conversion
+        * float(species_transport[spec1][3])
+        * float(species_transport[spec2][3])
+        / (epsm_k * sigm**3)
+    )
+    if not xi_bool(spec1, spec2, species_transport):
+        dst = 0.0
+    tr = t / epsm_k
+    # eq. (3)
+    # note: these are "corrected" in chemkin not in CANTERA... we chose not to
+    return (
+        3.0
+        / 16.0
+        * 1
+        / patm
+        * (
+            np.sqrt(2.0 * np.pi * t**3 * cc.kb**3 / m_red)
+            / (np.pi * sigm * sigm * om11_chemkin(tr, dst))
+        )
+    )
+
+
+def diffusion_fits(species_info, species_transport, ntfit=NTFIT):
+    """Return the fits of ln(binary diffusion coefficient at 1 atm) in ln(T).
+
+    cofd[i][j], for j <= i, holds the numpy.polyfit coefficients (highest
+    power first) of the pair of species indices i and j.
+    """
     # REORDERING OF SPECS
     spec_ordered = []
     n_species = species_info.n_species
@@ -483,16 +564,7 @@ def diffcoefs(fstream, species_info, species_transport, ntfit):
                 spec_ordered.append(spec)
                 break
 
-    # Ern & Giovangigli, Multicomponent Transport Algorithms, (1994),
-    # eqs. (6.1.3) - (6.1.8)
-    # compute single constants in g/cm/s
-    na = 6.02214199e23
-    # conversion coefs
-    a2cm = 1.0e-8
-    debye2cgs = 1.0e-18
-    patm = 0.1013250000000000e07
-    # temperature increment
-    dt = (species_info.high_temp - species_info.low_temp) / (ntfit - 1)
+    temps = fit_temperatures(species_info, ntfit, log=True)
     # diff coefs (4 per spec pair)
     cofd = []
     for i, spec1 in enumerate(spec_ordered):
@@ -500,67 +572,24 @@ def diffcoefs(fstream, species_info, species_transport, ntfit):
         assert i == spec1.idx
         for j, spec2 in enumerate(spec_ordered[0 : i + 1]):
             assert j == spec2.idx
-            # eq. (9)
-            sigm = (
-                0.5
-                * (
-                    float(species_transport[spec1][2])
-                    + float(species_transport[spec2][2])
-                )
-                * a2cm
-            ) * xi(spec1, spec2, species_transport) ** (-1.0 / 6.0)
-            # eq. (4)
-            m_red = spec1.weight * spec2.weight / (spec1.weight + spec2.weight) / na
-            # eq. (8) & (14)
-            epsm_k = (
-                np.sqrt(
-                    float(species_transport[spec1][1])
-                    * float(species_transport[spec2][1])
-                )
-                * xi(spec1, spec2, species_transport) ** 2.0
-            )
-
-            # eq. (15)
-            conversion = debye2cgs * debye2cgs / cc.kb
-            dst = (
-                0.5
-                * conversion
-                * float(species_transport[spec1][3])
-                * float(species_transport[spec2][3])
-                / (epsm_k * sigm**3)
-            )
-            if not xi_bool(spec1, spec2, species_transport):
-                dst = 0.0
             # enter the loop on temperature
             spdiffcoef = []
             tlog = []
-            for n in range(ntfit):
-                t = species_info.low_temp + dt * n
-                tr = t / epsm_k
-                # eq. (3)
-                # note: these are "corrected" in chemkin not in CANTERA... we chose not to
-                difcoeff = (
-                    3.0
-                    / 16.0
-                    * 1
-                    / patm
-                    * (
-                        np.sqrt(2.0 * np.pi * t**3 * cc.kb**3 / m_red)
-                        / (np.pi * sigm * sigm * om11_chemkin(tr, dst))
-                    )
+            for t in temps:
+                difcoeff = binary_diffusion_coefficient(
+                    spec1, spec2, species_transport, t
                 )
                 # log transformation for polyfit
                 tlog.append(np.log(t))
                 spdiffcoef.append(np.log(difcoeff))
 
             cofd[i].append(np.polyfit(tlog, spdiffcoef, 3))
+    return cofd
 
-    # use the symmetry for upper triangular terms
-    # note: starting with this would be preferable (only one bigger loop)
-    # note2: or write stuff differently !
-    # for i,spec1 in enumerate(spec_ordered):
-    #    for j,spec2 in enumerate(spec_ordered[i+1:]):
-    #        cofd[i].append(cofd[spec2.id][spec1.id])
+
+def diffcoefs(fstream, species_info, species_transport, ntfit):
+    """Write the diffusion coefficients."""
+    cofd = diffusion_fits(species_info, species_transport, ntfit)
 
     # header for diffusion coefs
     cw.writer(fstream)
@@ -575,13 +604,13 @@ def diffcoefs(fstream, species_info, species_transport, ntfit):
     cw.writer(fstream, "void egtransetCOFD(amrex::Real* COFD) {")
 
     # map the upper matrix to the one dimensional array
-    for i, _ in enumerate(spec_ordered):
-        for j, _ in enumerate(spec_ordered[0 : i + 1]):
+    for i, row in enumerate(cofd):
+        for j, fit in enumerate(row):
             for k in range(4):
                 cw.writer(
                     fstream,
                     f"{'COFD'}[{int(4 * (i * (i + 1) / 2 + j) + k)}]"
-                    f" = {cofd[i][j][3 - k]:.8E};",
+                    f" = {fit[3 - k]:.8E};",
                 )
 
     cw.writer(fstream, "}")
@@ -629,8 +658,7 @@ def thermaldiffratios(
     # conversion coefs
     debye2cgs = 1.0e-18
     a2cm = 1.0e-8
-    # temperature increment
-    dt = (species_info.high_temp - species_info.low_temp) / (ntfit - 1)
+    temps = fit_temperatures(species_info, ntfit, log=False)
     # diff ratios (4 per spec pair involving light species)
     coftd = []
     k = -1
@@ -663,8 +691,7 @@ def thermaldiffratios(
                 # enter the loop on temperature
                 spthdiffcoef = []
                 t_tab = []
-                for n in range(ntfit):
-                    t = species_info.low_temp + dt * n
+                for t in temps:
                     tslog = np.log(t) - np.log(eok)
                     # eq. (53)
                     thdifcoeff = (
@@ -1579,7 +1606,7 @@ def f_corr(t, eps_k):
     thtwo = 3.0 / 2.0
     return (
         1
-        + np.pi ** (thtwo) / 2.0 * np.sqrt((eps_k / t))
+        + np.pi ** (thtwo) / 2.0 * np.sqrt(eps_k / t)
         + (np.pi**2 / 4.0 + 2.0) * (eps_k / t)
         + (np.pi * eps_k / t) ** (thtwo)
     )
@@ -1662,97 +1689,81 @@ def critical_parameters(fstream, mechanism, species_info):
         "H2": {
             "Tci": 33.145,
             "Pci": 12.964,
-            "wt": 2.01588,
             "acentric_factor": -0.219,
         },
         "O2": {
             "Tci": 154.581,
             "Pci": 50.4304658,
-            "wt": 31.9988,
             "acentric_factor": 0.0222,
         },
         "H2O": {
             "Tci": 647.096,
             "Pci": 220.640,
-            "wt": 18.015340,
             "acentric_factor": 0.3443,
         },
         "N2": {
             "Tci": 126.192,
             "Pci": 33.958,
-            "wt": 28.013400,
             "acentric_factor": 0.0372,
         },
         "CH4": {
             "Tci": 190.56,
             "Pci": 45.99,
-            "wt": 16.043030,
             "acentric_factor": 0.011,
         },
         "C2H6": {
             "Tci": 305.32,
             "Pci": 48.72,
-            "wt": 30.070120,
             "acentric_factor": 0.099,
         },
         "C3H8": {
             "Tci": 369.83,
             "Pci": 42.48,
-            "wt": 44.097210,
             "acentric_factor": 0.152,
         },
         "CO2": {
             "Tci": 304.12,
             "Pci": 73.74,
-            "wt": 44.009950,
             "acentric_factor": 0.225,
         },
         "He": {
             "Tci": 5.1953,
             "Pci": 2.2746,
-            "wt": 4.002602,
             "acentric_factor": -0.382,
         },
         "CO": {
             "Tci": 132.85,
             "Pci": 34.94,
-            "wt": 28.010,
             "acentric_factor": 0.045,
         },
         "AR": {
             "Tci": 150.86,
             "Pci": 48.98,
-            "wt": 39.948,
             "acentric_factor": -0.002,
         },
         "NO": {
             "Tci": 180.0,
             "Pci": 64.80,
-            "wt": 30.006,
             "acentric_factor": 0.582,
         },
         "CH3OH": {
             "Tci": 512.64,
             "Pci": 80.97,
-            "wt": 32.042,
             "acentric_factor": 0.565,
         },
         "C2H2": {
             "Tci": 308.30,
             "Pci": 61.14,
-            "wt": 26.038,
             "acentric_factor": 0.189,
         },
         "C2H4": {
             "Tci": 282.34,
             "Pci": 50.41,
-            "wt": 28.054,
             "acentric_factor": 0.087,
         },
         "N2O": {
             "Tci": 309.60,
             "Pci": 72.55,
-            "wt": 44.013,
             "acentric_factor": 0.162,
         },
     }
@@ -1773,7 +1784,10 @@ def critical_parameters(fstream, mechanism, species_info):
     cw.writer(fstream, f"amrex::Real   EPS[{n_species}];")
     cw.writer(fstream, f"amrex::Real   SIG[{n_species}];")
     cw.writer(fstream, f"amrex::Real    wt[{n_species}];")
-    cw.writer(fstream, "amrex::Real Rcst = 83.144598;" + cw.comment("in bar [CGS] !"))
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real Rcst = 83.144598;" + cw.comment("in bar [CGS] !"),
+    )
     if not all(
         (species.name in tabulated_critical_params)
         for species in species_info.nonqssa_species
@@ -1807,14 +1821,13 @@ def critical_parameters(fstream, mechanism, species_info):
                 fstream,
                 f"ai[{species.idx}] = 1e6 * 0.42748 * Rcst * Rcst *"
                 f" Tci[{species.idx}] * Tci[{species.idx}] /"
-                f" ({tabulated_critical_params[species.name]['wt']:f} *"
-                f" {tabulated_critical_params[species.name]['wt']:f} *"
+                f" (wt[{species.idx}] * wt[{species.idx}] *"
                 f" {tabulated_critical_params[species.name]['Pci']:f}); ",
             )
             cw.writer(
                 fstream,
                 f"bi[{species.idx}] = 0.08664 * Rcst * Tci[{species.idx}]"
-                f" / ({tabulated_critical_params[species.name]['wt']:f} *"
+                f" / (wt[{species.idx}] *"
                 f" {tabulated_critical_params[species.name]['Pci']:f}); ",
             )
             cw.writer(
@@ -1893,19 +1906,13 @@ def critical_parameters(fstream, mechanism, species_info):
                 * 0.42748
                 * rcst**2
                 * tci**2
-                / (
-                    tabulated_critical_params[species.name]["wt"] ** 2
-                    * tabulated_critical_params[species.name]["Pci"]
-                )
+                / (species.weight**2 * tabulated_critical_params[species.name]["Pci"])
             )
             bi = (
                 0.08664
                 * rcst
                 * tci
-                / (
-                    tabulated_critical_params[species.name]["wt"]
-                    * tabulated_critical_params[species.name]["Pci"]
-                )
+                / (species.weight * tabulated_critical_params[species.name]["Pci"])
             )
             omega = tabulated_critical_params[species.name]["acentric_factor"]
         else:

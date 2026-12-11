@@ -675,7 +675,7 @@ def update_group_needs(mechanism, species_info, reaction_info):
             print("... for group member: " + spec)
             # look at any additional needs that are not already
             # accounted for with the group
-            for need in list(
+            for need in sorted(
                 set(species_info.qssa_info.needs_running[spec])
                 - set(species_info.qssa_info.group[group_key])
             ):
@@ -718,7 +718,7 @@ def update_group_needs(mechanism, species_info, reaction_info):
                     update_needs_count += 1
             # look at any additional species (outside of the group)
             # that depend on the current group member
-            for needed in list(
+            for needed in sorted(
                 set(species_info.qssa_info.is_needed_running[spec])
                 - set(species_info.qssa_info.group[group_key])
             ):
@@ -981,12 +981,7 @@ def sort_qssa_solution_elements(mechanism, species_info, reaction_info, syms):
             direction = species_info.qssa_info.srnet[i][r]
 
             # Check if reaction contains other QSSA species
-            coupled = [
-                species
-                for species in list(
-                    set(species_info.sr_si[species_info.qssa_info.sr_rj == r])
-                )
-            ]
+            coupled = sorted(set(species_info.sr_si[species_info.qssa_info.sr_rj == r]))
             coupled_qssa = [species_info.qssa_species_list[j] for j in coupled]
 
             for species in coupled_qssa:
@@ -1437,7 +1432,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_qss_coeff"
-        + "(amrex::Real * k_f, amrex::Real * qf, amrex::Real * qr, const"
+        + "(const amrex::Real * k_f, amrex::Real * qf, amrex::Real * qr, const"
         " amrex::Real * sc,"
         + "const amrex::Real T, amrex::Real * g_RT, amrex::Real * g_RT_qss)",
     )
@@ -1462,11 +1457,11 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         # coeff1 = cc.Patm_pa
         # coeff2 = cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m
         # syms.refC_smp = coeff1 / coeff2 * syms.invT_smp
-        cw.writer(fstream, "const amrex::Real refCinv = 1. / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1. / refC;")
         # syms.refCinv_smp = 1.0 / syms.refC_smp
 
     cw.writer(fstream, cw.comment("compute the mixture concentration"))
-    cw.writer(fstream, "amrex::Real mixture = 0.0;")
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
     cw.writer(fstream, f"for (int i = 0; i < {species_info.n_species}; ++i)")
     cw.writer(fstream, "{")
     cw.writer(fstream, "mixture += sc[i];")
@@ -1480,71 +1475,19 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         reaction = mechanism.reaction(orig_idx)
         remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
         idx = i
-        if bool(reaction.orders):
-            dim = cu.phase_space_units(reaction.orders)
-        else:
-            dim = cu.phase_space_units(reaction.reactants)
-        third_body = reaction.third_body is not None
-        falloff = reaction.rate.type == "falloff"
-        is_troe = reaction.rate.sub_type == "Troe"
-        is_sri = reaction.rate.sub_type == "Sri"
-        is_lindemann = reaction.rate.sub_type == "Lindemann"
-        aeuc = cu.activation_energy_units()
-        if not third_body and not falloff:
-            # Case 3 !PD, !TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            # pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-            beta = reaction.rate.temperature_exponent
-            # ae = (
-            # reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            # ).to(aeuc)
-            beta = syms.convert_number_to_int(beta)
-        elif not falloff:
-            # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-            # pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-            beta = reaction.rate.temperature_exponent
-            # ae = (
-            # reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            # ).to(aeuc)
-            beta = syms.convert_number_to_int(beta)
-        else:
-            # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            # pef = (
-            # reaction.rate.high_rate.pre_exponential_factor * ctuc
-            # ).to_base_units()
-            beta = reaction.rate.high_rate.temperature_exponent
-            # ae = (
-            # reaction.rate.high_rate.activation_energy
-            # * cc.ureg.joule
-            # / cc.ureg.kmol
-            # ).to(aeuc)
-
-            low_pef = (
-                reaction.rate.low_rate.pre_exponential_factor * ctuc
-            ).to_base_units()
-            low_beta = reaction.rate.low_rate.temperature_exponent
-            low_ae = (
-                reaction.rate.low_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            ).to(aeuc)
-            if is_troe:
-                troe = reaction.rate.falloff_coeffs
-                ntroe = len(troe)
-            elif is_sri:
-                pass
-                # sri = reaction.rate.falloff_coeffs
-                # nsri = len(sri)
-            elif is_lindemann:
-                pass
-            else:
-                raise ValueError(
-                    f"Unrecognized reaction rate type {reaction.rate.type},"
-                    f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
-                )
-
-            beta = syms.convert_number_to_int(beta)
+        rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+        dim = rp.dim
+        third_body = rp.third_body
+        falloff = rp.falloff
+        is_troe = rp.is_troe
+        beta = rp.beta
+        low_pef, low_beta, low_ae = rp.low_pef, rp.low_beta, rp.low_ae
+        beta = syms.convert_number_to_int(beta)
+        if falloff:
             low_beta = syms.convert_number_to_int(low_beta)
+        if is_troe:
+            troe = rp.falloff_coeffs
+            ntroe = len(troe)
 
         cw.writer(fstream, "{")
         cw.writer(
@@ -1629,97 +1572,38 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             alpha, alpha_smp = cu.enhancement_d(mechanism, species_info, reaction, syms)
             cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
             corr_smp = alpha_smp
-            cw.writer(
-                fstream,
-                f"const amrex::Real redP = Corr / k_f[{idx}] *"
-                f" {10 ** (-dim * 6) * low_pef.m * 10**3**dim:.15g} ",
-            )
+            redp = cu.reduced_pressure_code("Corr", f"k_f[{idx}]", rp)
+            cw.writer(fstream, f"const amrex::Real redP = {redp};")
             coeff = 10 ** (-dim * 6) * low_pef.m * 10 ** (3**dim)
             redp_smp = corr_smp / syms.kf_qss_smp[idx] * coeff
-            cw.writer(
-                fstream,
-                f"           * exp({low_beta:.15g}  * logT -"
-                f" {(1.0 / cc.Rc / cc.ureg.kelvin).m * low_ae.m:.15g} *"
-                " invT);",
-            )
             coeff = (1.0 / cc.Rc / cc.ureg.kelvin).m * low_ae.m
             redp_smp *= sme.exp(low_beta * syms.logT_smp - coeff * syms.invT_smp)
             if is_troe:
                 cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
+                cw.writer(fstream, "const amrex::Real lnPred = log(redP);")
+                cu.write_troe(fstream, troe)
+                cw.writer(fstream, "Corr = F * F_troe;")
                 f_smp = redp_smp / (1.0 + redp_smp)
-                cw.writer(fstream, "const amrex::Real logPred = log10(redP);")
                 log_pred_smp = sme.log(redp_smp, 10)
-                cw.writer(fstream, "const amrex::Real logFcent = log10(")
                 int_smp = 0
-                if abs(troe[1]) > 1.0e-100:
-                    if 1.0 - troe[0] != 0:
-                        cw.writer(
-                            fstream,
-                            f"    {1.0 - troe[0]:.15g} * exp(-T * {1 / troe[1]:.15g})",
-                        )
-                        first_factor = syms.convert_number_to_int(1.0 - troe[0])
-                        second_factor = syms.convert_number_to_int(-1 / troe[1])
-                        int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
-                else:
-                    cw.writer(fstream, "     0.0 ")
-                    int_smp += 0.0
-                if abs(troe[2]) > 1.0e-100:
-                    if troe[0] != 0:
-                        cw.writer(
-                            fstream,
-                            f"    + {troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})",
-                        )
-                        first_factor = syms.convert_number_to_int(troe[0])
-                        second_factor = syms.convert_number_to_int(-1 / troe[2])
-                        int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
-                else:
-                    cw.writer(fstream, "     0.0 ")
-                    int_smp += 0.0
+                if abs(troe[1]) > 1.0e-100 and 1.0 - troe[0] != 0:
+                    first_factor = syms.convert_number_to_int(1.0 - troe[0])
+                    second_factor = syms.convert_number_to_int(-1 / troe[1])
+                    int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
+                if abs(troe[2]) > 1.0e-100 and troe[0] != 0:
+                    first_factor = syms.convert_number_to_int(troe[0])
+                    second_factor = syms.convert_number_to_int(-1 / troe[2])
+                    int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
                 if ntroe == 4:
-                    if troe[3] < 0:
-                        cw.writer(
-                            fstream,
-                            f"    + exp({-troe[3]:.15g} * invT));",
-                        )
-                        first_factor = syms.convert_number_to_int(-troe[3])
-                        int_smp += sme.exp(first_factor * syms.invT_smp)
-                    else:
-                        cw.writer(
-                            fstream,
-                            f"    + exp(-{troe[3]:.15g} * invT));",
-                        )
-                        first_factor = syms.convert_number_to_int(-troe[3])
-                        int_smp += sme.exp(first_factor * syms.invT_smp)
-                else:
-                    cw.writer(fstream, "    + 0.0);")
-                    int_smp += 0.0
+                    first_factor = syms.convert_number_to_int(-troe[3])
+                    int_smp += sme.exp(first_factor * syms.invT_smp)
                 log_fcent_smp = sme.log(int_smp, 10)
-
-                cw.writer(
-                    fstream,
-                    "const amrex::Real troe_c = -0.4 - 0.67 * logFcent;",
-                )
                 troe_c_smp = -0.4 - 0.67 * log_fcent_smp
-                cw.writer(
-                    fstream,
-                    "const amrex::Real troe_n = 0.75 - 1.27 * logFcent;",
-                )
                 troe_n_smp = 0.75 - 1.27 * log_fcent_smp
-                cw.writer(
-                    fstream,
-                    "const amrex::Real troe = (troe_c + logPred)"
-                    + " / (troe_n - 0.14 * (troe_c + logPred));",
-                )
                 troe_smp = (troe_c_smp + log_pred_smp) / (
                     troe_n_smp - 0.14 * (troe_c_smp + log_pred_smp)
                 )
-                cw.writer(
-                    fstream,
-                    "const amrex::Real F_troe = exp(M_LN10 * logFcent /"
-                    " (1.0 + troe * troe));",
-                )
                 f_troe_smp = 10 ** (log_fcent_smp / (1.0 + troe_smp * troe_smp))
-                cw.writer(fstream, "Corr = F * F_troe;")
                 corr_smp = f_smp * f_troe_smp
                 if remove_forward:
                     cw.writer(fstream, cw.comment("Remove forward reaction"))
@@ -1831,8 +1715,6 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
 
         cw.writer(fstream, "}")
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     return
@@ -1958,8 +1840,8 @@ def qssa_component_functions(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_k_f_qss"
-        + "(const amrex::Real T, const amrex::Real invT, const amrex::Real logT,"
-        " amrex::Real * k_f)",
+        + "([[maybe_unused]] const amrex::Real T, const amrex::Real invT,"
+        " const amrex::Real logT, amrex::Real * k_f)",
     )
     cw.writer(fstream, "{")
     for index, qssa_reac in enumerate(reaction_info.qssa_reactions):
@@ -1969,75 +1851,14 @@ def qssa_component_functions(
             cw.comment(f"reaction {qssa_reac}: {reaction.equation}"),
         )
 
-        if bool(reaction.orders):
-            dim = cu.phase_space_units(reaction.orders)
-        else:
-            dim = cu.phase_space_units(reaction.reactants)
-        third_body = reaction.third_body is not None
-        falloff = reaction.rate.type == "falloff"
-        is_troe = reaction.rate.sub_type == "Troe"
-        is_sri = reaction.rate.sub_type == "Sri"
-        is_lindemann = reaction.rate.sub_type == "Lindemann"
-        aeuc = cu.activation_energy_units()
-        if not third_body and not falloff:
-            # Case 3 !PD, !TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-            beta = reaction.rate.temperature_exponent
-            ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(
-                aeuc
-            )
-        elif not falloff:
-            # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-            pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-            beta = reaction.rate.temperature_exponent
-            ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(
-                aeuc
-            )
-        else:
-            # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            pef = (
-                reaction.rate.high_rate.pre_exponential_factor * ctuc
-            ).to_base_units()
-            beta = reaction.rate.high_rate.temperature_exponent
-            ae = (
-                reaction.rate.high_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            ).to(aeuc)
-
-            # low_pef = (
-            # reaction.rate.low_rate.pre_exponential_factor * ctuc
-            # ).to_base_units()
-            # low_beta = reaction.rate.low_rate.temperature_exponent
-            # low_ae = (
-            # reaction.rate.low_rate.activation_energy
-            # * cc.ureg.joule
-            # / cc.ureg.kmol
-            # ).to(aeuc)
-            if is_troe:
-                pass
-                # troe = reaction.rate.falloff_coeffs
-                # ntroe = len(troe)
-            elif is_sri:
-                pass
-                # sri = reaction.rate.falloff_coeffs
-                # nsri = len(sri)
-            elif is_lindemann:
-                pass
-            else:
-                raise ValueError(
-                    f"Unrecognized reaction rate type {reaction.rate.type},"
-                    f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
-                )
+        rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+        pef, beta, ae = rp.pef, rp.beta, rp.ae
 
         k_f, _, syms.kf_qss_smp_tmp[index] = cu.forward_rate_code(
             pef, beta, ae, syms=syms
         )
         cw.writer(fstream, f"k_f[{index}] = {k_f};")
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     # qssa concentrations
@@ -2045,7 +1866,8 @@ def qssa_component_functions(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_sc_qss"
-        + "(amrex::Real * sc_qss, amrex::Real * qf_co, amrex::Real * qr_co)",
+        + "(amrex::Real * sc_qss, const amrex::Real * qf_co,"
+        " const amrex::Real * qr_co)",
     )
     cw.writer(fstream, "{")
 
@@ -2462,8 +2284,6 @@ def qssa_component_functions(
                     )
                 cw.writer(fstream)
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     return
