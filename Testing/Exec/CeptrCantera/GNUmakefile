@@ -37,7 +37,8 @@ DEFINES  = $(AMREX_DEFINES) -DUSE_FUEGO_EOS -DUSE_SIMPLE_TRANSPORT
 INCLUDES = -I$(MECH_DIR) -I$(PP_SRC) -I$(PP_SRC)/Eos -I$(PP_SRC)/Transport \
            -I$(PP_SRC)/Utility/BlackBoxFunction -I$(PP_SRC)/Utility/Utilities \
            -I$(AMREX_HOME)/Src/Base -I$(AMREX_HOME)/Src/Base/Parser
-COMPILE  = $(CXX) -std=c++20 $(DEFINES) $(INCLUDES)
+# -MMD -MP: the objects also depend on the headers they include
+COMPILE  = $(CXX) -std=c++20 -MMD -MP $(DEFINES) $(INCLUDES)
 
 .PHONY: all clean
 all: $(MECH_DIR)/evaluate.ex
@@ -56,5 +57,7 @@ $(MECH_DIR)/mechanism.o: $(MECH_DIR)/mechanism.cpp $(MECH_DIR)/mechanism.H $(MEC
 $(MECH_DIR)/evaluate.ex: $(MECH_DIR)/main.o $(MECH_DIR)/mechanism.o
 	$(CXX) -o $@ $^
 
+-include $(MECH_DIR)/main.d $(MECH_DIR)/mechanism.d
+
 clean:
-	$(RM) $(addprefix $(MECH_DIR)/,evaluate.ex main.o mechanism.o AMReX_Config.H)
+	$(RM) $(addprefix $(MECH_DIR)/,evaluate.ex main.o mechanism.o main.d mechanism.d AMReX_Config.H)
