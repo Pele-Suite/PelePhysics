@@ -90,5 +90,14 @@ setNVectorGPU(int nvsize, int atomic_reductions, amrex::gpuStream_t stream)
 #endif
   return y;
 }
+
+void
+syncReactStreams(amrex::gpuStream_t a_stream)
+{
+  amrex::Gpu::streamSynchronize();
+  if (a_stream != amrex::Gpu::gpuStream()) {
+    amrex::Gpu::Device::synchronize();
+  }
+}
 #endif
 } // namespace pele::physics::reactions::utils

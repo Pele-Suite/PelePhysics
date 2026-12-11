@@ -165,6 +165,8 @@ PltFileManager::readPlotFileComponents(
   VisMF vismf(MultiFabFileFullPrefix(a_lev, m_pltFile, level_prefix, "Cell"));
   for (MFIter mfi(a_mf); mfi.isValid(); ++mfi) {
     const Box& bx = mfi.validbox();
+    // Component by component: reading a whole box reads every variable of
+    // the plot file, which is slower even when several are wanted
     for (int n = 0; n < a_ncomp; ++n) {
       std::unique_ptr<FArrayBox> fab(vismf.readFAB(mfi.index(), a_comp + n));
       a_mf[mfi].copy<RunOn::Device>(*fab, bx, 0, bx, n, 1);
@@ -272,8 +274,6 @@ PltFileManager::fillPatchFromPlt(
   Vector<IntVect> ratios(level, IntVect(2));
   Vector<Vector<MultiFab*>> smf(finest + 1);
   Vector<Vector<Real>> stime(finest + 1, Vector<Real>{0.0});
-  // A plot file does not record periodicity: take ours, so that the fills
-  // wrap the periodic directions the boundary conditions leave to them
   // The PltFile data: all of it if readPlotFileData loaded it, otherwise
   // only the components asked for, of the levels used, read for this call
   // and freed after it (a plot file often holds many more variables, and
@@ -287,6 +287,8 @@ PltFileManager::fillPatchFromPlt(
     }
     srcComp = 0;
   }
+  // A plot file does not record periodicity: take ours, so that the fills
+  // wrap the periodic directions the boundary conditions leave to them
   for (int pltlev = 0; pltlev <= finest; ++pltlev) {
     geoms[pltlev] = m_geoms[pltlev];
     geoms[pltlev].setPeriodicity(a_level_geom.isPeriodic());

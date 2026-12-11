@@ -260,7 +260,9 @@ ReactorArkode::react(
   // copy, if any, is still running): wait for them before freeing that memory
   // (the arena frees at once, and the next box, on another stream, can be
   // given it)
-  amrex::Gpu::streamSynchronize();
+#ifdef AMREX_USE_GPU
+  utils::syncReactStreams(stream);
+#endif
   N_VDestroy(y);
   ARKodeFree(&arkode_mem);
 
@@ -370,7 +372,9 @@ ReactorArkode::react(
   // copy, if any, is still running): wait for them before freeing that memory
   // (the arena frees at once, and the next box, on another stream, can be
   // given it)
-  amrex::Gpu::streamSynchronize();
+#ifdef AMREX_USE_GPU
+  utils::syncReactStreams(stream);
+#endif
   N_VDestroy(y);
   ARKodeFree(&arkode_mem);
 

@@ -1399,7 +1399,7 @@ ReactorCvode::react(
   // copy, if any, is still running): wait for them before freeing that memory
   // (the arena frees at once, and the next box, on another stream, can be
   // given it)
-  amrex::Gpu::streamSynchronize();
+  utils::syncReactStreams(stream);
 
 #else
   //----------------------------------------------------------
@@ -1654,7 +1654,7 @@ ReactorCvode::react(
   // copy, if any, is still running): wait for them before freeing that memory
   // (the arena frees at once, and the next box, on another stream, can be
   // given it)
-  amrex::Gpu::streamSynchronize();
+  utils::syncReactStreams(stream);
 
   //----------------------------------------------------------
   // CPU Region

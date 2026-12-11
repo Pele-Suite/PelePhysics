@@ -111,6 +111,10 @@ public:
       amrex::The_Device_Arena()->free(m_d_parm);
     }
 #endif
+    // Deallocated: a second call frees nothing, and initialize() allocates
+    // again
+    m_d_parm = nullptr;
+    m_device_allocated = false;
   }
 
   BaseParmType& host_parm() override { return m_h_parm; }

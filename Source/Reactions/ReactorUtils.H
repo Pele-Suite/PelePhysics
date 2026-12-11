@@ -423,6 +423,11 @@ fKernelSpec(
 #ifdef AMREX_USE_GPU
 N_Vector
 setNVectorGPU(int nvsize, int atomic_reduction, amrex::gpuStream_t stream);
+
+// Wait for the GPU work of a react() call before its memory is freed: the
+// current stream (flatten/unflatten run there) and, if the caller gave the
+// solver another one, the device
+void syncReactStreams(amrex::gpuStream_t a_stream);
 #endif
 } // namespace pele::physics::reactions::utils
 #endif
