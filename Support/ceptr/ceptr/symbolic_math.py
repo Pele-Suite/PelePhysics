@@ -458,10 +458,10 @@ class SymbolicMath:
             zip(common_expr_lhs, common_expr_rhs, strict=True)
         ):
             number = as_float(rhs)
-            is_single_symbol = number is None and (
+            # A number, or a single symbol (possibly with one operation)
+            if number is not None or (
                 sme.count_ops(rhs) <= 1 and len(rhs.free_symbols) <= 1
-            )
-            if number is not None or is_single_symbol:
+            ):
                 rhs = rhs if number is None else number
                 replacements.append(i)
                 substitute(common_expr_rhs, common_users, lhs, rhs, start=i)
@@ -503,11 +503,9 @@ class SymbolicMath:
         ):
             op_count = sme.count_ops(rhs)
             # count how many times the expression is used later
-            ind_rhs = sorted(j for j in common_users[lhs] if j >= i)
-            ind_final_expr = sorted(final_users[lhs])
-            rec_count = sum(common_counts[j][lhs] for j in ind_rhs) + sum(
-                final_counts[j][lhs] for j in ind_final_expr
-            )
+            rec_count = sum(
+                common_counts[j][lhs] for j in common_users[lhs] if j >= i
+            ) + sum(final_counts[j][lhs] for j in final_users[lhs])
 
             total_op = (rec_count - 1) * op_count
             number = as_float(rhs)
@@ -593,8 +591,7 @@ class SymbolicMath:
         ):
             number = as_float(rhs)
             if sme.count_ops(rhs) < count_lim or number is not None:
-                # A float has no symbols to bring in
-                new_symbols = rhs.free_symbols if number is None else ()
+                new_symbols = rhs.free_symbols  # none for a number
                 rhs = rhs if number is None else number
                 replacements.append(i)
                 for j in substitute(common_expr_rhs, common_users, lhs, rhs, start=i):
@@ -659,29 +656,16 @@ class SymbolicMath:
     def write_cse(self, cw, fstream, common_expr_lhs, common_expr_rhs, replacement):
         """Write the common subexpressions, reusing the recycled variables."""
         recycled = set(replacement.values())
-        for cse_idx in range(len(common_expr_lhs)):
-            if common_expr_lhs[cse_idx] in replacement:
-                left_cse = self.convert_to_cpp(replacement[common_expr_lhs[cse_idx]])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                if not left_cse == right_cse:
-                    cw.writer(
-                        fstream,
-                        f"{left_cse} = {right_cse};",
-                    )
-            elif common_expr_lhs[cse_idx] in recycled:
-                left_cse = self.convert_to_cpp(common_expr_lhs[cse_idx])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                cw.writer(
-                    fstream,
-                    f"amrex::Real {left_cse} = {right_cse};",
-                )
+        for lhs, rhs in zip(common_expr_lhs, common_expr_rhs, strict=True):
+            right_cse = self.convert_to_cpp(rhs)
+            if lhs in replacement:
+                left_cse = self.convert_to_cpp(replacement[lhs])
+                if left_cse != right_cse:
+                    cw.writer(fstream, f"{left_cse} = {right_cse};")
             else:
-                left_cse = self.convert_to_cpp(common_expr_lhs[cse_idx])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real {left_cse} = {right_cse};",
-                )
+                # A recycled variable is assigned again later
+                decl = "amrex::Real" if lhs in recycled else "const amrex::Real"
+                cw.writer(fstream, f"{decl} {self.convert_to_cpp(lhs)} = {right_cse};")
 
     def write_array_to_cpp(self, list_smp, array_str, cw, fstream, index_list=None):
         """Convert sympy array to C code compatible string."""

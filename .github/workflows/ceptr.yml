@@ -85,37 +85,46 @@ jobs:
       - uses: ./.github/actions/setup-uv
       - name: Install dependencies
         run: uv sync --locked
+      # convert -l and the QSS stages write different directories: run them
+      # at once (convert -lq ends on one long symbolic Jacobian)
       - name: Regenerate the mechanisms
         run: |
-          uv run convert -l ${{github.workspace}}/Mechanisms/list_mech
-          uv run qssa -lq ${{github.workspace}}/Mechanisms/list_qss_mech
-          uv run convert -lq ${{github.workspace}}/Mechanisms/list_qss_mech
+          status=0
+          uv run convert -l ${{github.workspace}}/Mechanisms/list_mech > ${{runner.temp}}/convert.log 2>&1 &
+          convert=$!
+          { uv run qssa -lq ${{github.workspace}}/Mechanisms/list_qss_mech &&
+            uv run convert -lq ${{github.workspace}}/Mechanisms/list_qss_mech; } || status=$?
+          wait "${convert}" || status=$?
+          cat ${{runner.temp}}/convert.log
+          exit "${status}"
       - name: Compare with the committed mechanisms
         run: |
           # The fitted transport coefficients (%.8E) may differ in their last digit
           # (CPU-dependent numpy/LAPACK rounding); everything else must match. Files
           # with only such differences are restored, so the patch holds only the rest.
           # Exit status 1 is a difference; anything else is a failure of the check.
+          log=${{runner.temp}}/check.log
           status=0
-          uv run --locked check-mechanisms --restore-tolerated > ${{runner.temp}}/check.log || status=$?
-          cat ${{runner.temp}}/check.log
+          # pipefail: the status is check-mechanisms's
+          uv run --locked check-mechanisms --restore-tolerated | tee "${log}" || status=$?
           {
             echo '### Regenerated mechanisms'
             echo '```'
-            head -n 200 ${{runner.temp}}/check.log
+            head -n 200 "${log}"
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
-          if [ "${status}" -eq 0 ]; then
-            if [ "${EXPECT_STALE}" = true ]; then
-              echo "::error::The committed mechanisms now match what CEPTR generates: set EXPECT_STALE to false in ceptr.yml."
-              exit 1
-            fi
-            exit 0
-          fi
-          if [ "${status}" -ne 1 ]; then
-            echo "::error::check-mechanisms failed (exit status ${status}): nothing was compared."
-            exit "${status}"
-          fi
+          case "${status}" in
+            0)
+              if [ "${EXPECT_STALE}" = true ]; then
+                echo "::error::The committed mechanisms now match what CEPTR generates: set EXPECT_STALE to false in ceptr.yml."
+                exit 1
+              fi
+              exit 0 ;;
+            1) ;;
+            *)
+              echo "::error::check-mechanisms failed (exit status ${status}): nothing was compared."
+              exit "${status}" ;;
+          esac
           git add --intent-to-add -- ${{github.workspace}}/Mechanisms
           git diff --binary -- ${{github.workspace}}/Mechanisms > ${{runner.temp}}/mechanisms.patch
           how="Download the patch with 'gh run download ${{github.run_id}} -n regenerated-mechanisms' and apply it with 'git apply mechanisms.patch'."

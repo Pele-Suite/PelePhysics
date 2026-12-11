@@ -23,7 +23,6 @@ that a caller can tell a broken check from a real difference.
 """
 
 import argparse
-import difflib
 import pathlib
 import re
 import subprocess
@@ -62,8 +61,9 @@ def last_digit_units(a, b):
 
 def fitted_values_match(a, b, max_units):
     """Compare two fitted-coefficient literals within max_units; zero only matches zero."""
-    if Decimal(a) == 0 or Decimal(b) == 0:
-        return Decimal(a) == Decimal(b)
+    value_a, value_b = Decimal(a), Decimal(b)
+    if value_a == 0 or value_b == 0:
+        return value_a == value_b
     return last_digit_units(a, b) <= max_units
 
 
@@ -95,24 +95,17 @@ def show(line):
 
 
 def first_real_difference(old, new, max_units):
-    """Return (old index, new index) of the first change that is not tolerated.
+    """Return the index of the first line pair that differs beyond tolerance.
 
-    Blocks that only replace lines one for one with tolerated differences are
-    skipped, so a line-count mismatch is reported where it really starts.
+    The lines before it match one for one (within tolerance), so a line-count
+    mismatch is reported where it really starts: at the end of the shorter
+    file if that is all there is. A linear walk: a diff of the 100k-line
+    headers would take minutes.
     """
-    matcher = difflib.SequenceMatcher(
-        None, [x[1] for x in old], [x[1] for x in new], autojunk=False
-    )
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag == "equal":
-            continue
-        if tag == "replace" and i2 - i1 == j2 - j1:
-            for k in range(i2 - i1):
-                if not lines_match(old[i1 + k][1], new[j1 + k][1], max_units):
-                    return i1 + k, j1 + k
-            continue
-        return i1, j1
-    return None
+    for i, ((_, a), (_, b)) in enumerate(zip(old, new, strict=False)):
+        if not lines_match(a, b, max_units):
+            return i
+    return min(len(old), len(new))
 
 
 def compare(path, committed, regenerated, max_units=2):
@@ -126,10 +119,9 @@ def compare(path, committed, regenerated, max_units=2):
         old = [x for x in old if not x[1].startswith(VOLATILE_YAML_KEYS)]
         new = [x for x in new if not x[1].startswith(VOLATILE_YAML_KEYS)]
     if len(old) != len(new):
-        found = first_real_difference(old, new, max_units)
-        i, j = found if found else (0, 0)
+        i = first_real_difference(old, new, max_units)
         committed_lines = "".join(f"  - {show(x[1])}\n" for x in old[i : i + 3])
-        regenerated_lines = "".join(f"  + {show(x[1])}\n" for x in new[j : j + 3])
+        regenerated_lines = "".join(f"  + {show(x[1])}\n" for x in new[i : i + 3])
         where = old[i][0] if i < len(old) else (old[-1][0] + 1 if old else 1)
         return [
             f"{path}: {len(old)} lines committed, {len(new)} regenerated;"
@@ -195,13 +187,8 @@ def check(argv):
     root = pathlib.Path(git("rev-parse", "--show-toplevel").decode().strip())
     # Without --exclude-standard: the root .gitignore has broad patterns (out*,
     # plt*, chk*) that a generated file could match
-    untracked = [
-        p.decode()
-        for p in git("ls-files", "--others", "-z", "--", *args.paths, cwd=root).split(
-            b"\0"
-        )
-        if p
-    ]
+    listing = git("ls-files", "--others", "-z", "--", *args.paths, cwd=root)
+    untracked = [p.decode() for p in listing.split(b"\0") if p]
     changes = changed_files(root, args.paths)
 
     failed = bool(untracked)
@@ -209,13 +196,11 @@ def check(argv):
     for path in untracked:
         print(f"{path}: new file, not committed")
     for status, old_mode, new_mode, path in changes:
-        if status == "D":
+        if status in ("D", "A"):
             failed = True
-            print(f"{path}: deleted")
-            continue
-        if status == "A":
-            failed = True
-            print(f"{path}: new file, not committed")
+            print(
+                f"{path}: {'deleted' if status == 'D' else 'new file, not committed'}"
+            )
             continue
         problems = []
         if old_mode != new_mode:

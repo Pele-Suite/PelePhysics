@@ -1,5 +1,6 @@
 """Tests for cepter."""
 
+import concurrent.futures
 import math
 import os
 import pathlib
@@ -641,9 +642,9 @@ def test_qssa_visualize(tmp_path):
     import ceptr.qssa as cq
 
     matplotlib.use("Agg")
-    mech_path = mechanism_path("CH4_lean_qss")
-    for name in ("skeletal.yaml", "non_qssa_list.yaml"):
-        (tmp_path / name).write_bytes((mech_path / name).read_bytes())
+    copy_mechanism_inputs(
+        "CH4_lean_qss", ("skeletal.yaml", "non_qssa_list.yaml"), tmp_path
+    )
     cq.process_qss(
         str(tmp_path / "skeletal.yaml"),
         str(tmp_path / "non_qssa_list.yaml"),
@@ -657,41 +658,40 @@ def test_qssa_visualize(tmp_path):
 
 QSS_INPUTS = ("skeletal.yaml", "non_qssa_list.yaml", "qssa_input.toml")
 
-CONVERT_SCRIPT = """
-import sys, cantera as ct, ceptr.converter as converter
-conv = converter.Converter(ct.Solution(sys.argv[1] + "/mechanism.yaml"), None, "homogeneous")
-conv.writer()
-conv.formatter()
-"""
-
-QSS_SCRIPT = """
-import sys, cantera as ct, ceptr.converter as converter, ceptr.qssa as cq
-d = sys.argv[1]
-cq.process_qss(d + "/skeletal.yaml", d + "/non_qssa_list.yaml", visualize=False, method=2)
-conv = converter.Converter(
-    ct.Solution(d + "/qssa.yaml"), None, "homogeneous", jacobian=True,
-    qss_format_input=d + "/qssa_input.toml", qss_symbolic_jacobian=True,
-)
-conv.writer()
-conv.formatter()
-"""
+# The command lines of the CI regeneration (convert -l; qssa -lq, convert -lq)
+# for one mechanism directory {d}
+CONVERT_COMMANDS = (["-m", "ceptr", "-f", "{d}/mechanism.yaml"],)
+QSS_COMMANDS = (
+    ["-m", "ceptr.qssa", "-f", "{d}/skeletal.yaml", "-n", "{d}/non_qssa_list.yaml"],
+    [
+        "-m", "ceptr", "-f", "{d}/qssa.yaml",
+        "--qss_format_input", "{d}/qssa_input.toml", "--qss_symbolic_jacobian",
+    ],
+)  # fmt: skip
 
 
-def run_with_hash_seed(script, mech_name, inputs, out_dir, seed):
-    """Run a generation script on a copy of a mechanism in a fresh interpreter."""
-    out_dir.mkdir()
-    for name in inputs:
-        (out_dir / name).write_bytes((mechanism_path(mech_name) / name).read_bytes())
-    result = subprocess.run(
-        [sys.executable, "-c", script, str(out_dir)],
-        env=dict(os.environ, PYTHONHASHSEED=str(seed)),
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        pytest.fail(
-            f"generating {mech_name} with PYTHONHASHSEED={seed} failed:\n{result.stderr}"
+def copy_mechanism_inputs(mech_name, names, dest):
+    """Copy input files of a committed mechanism, leaving the committed files untouched."""
+    dest.mkdir(exist_ok=True)
+    for name in names:
+        (dest / name).write_bytes((mechanism_path(mech_name) / name).read_bytes())
+
+
+def run_with_hash_seed(commands, mech_name, inputs, out_dir, seed):
+    """Generate a copy of a mechanism with the CEPTR command lines; return the outputs."""
+    copy_mechanism_inputs(mech_name, inputs, out_dir)
+    for command in commands:
+        result = subprocess.run(
+            [sys.executable, *(arg.format(d=out_dir) for arg in command)],
+            env=dict(os.environ, PYTHONHASHSEED=str(seed)),
+            capture_output=True,
+            text=True,
         )
+        if result.returncode != 0:
+            pytest.fail(
+                f"generating {mech_name} with PYTHONHASHSEED={seed} failed:\n"
+                f"{result.stderr}"
+            )
     outputs = ["mechanism.H", "mechanism.cpp"] + (
         ["qssa.yaml"] if "skeletal.yaml" in inputs else []
     )
@@ -709,27 +709,32 @@ def test_hash_seed_independence(tmp_path):
     iterations are now sorted as well.
     """
     cases = [
-        (CONVERT_SCRIPT, "posf10325", ("mechanism.yaml",), (0, 1, 2, 3)),
-        (QSS_SCRIPT, "CH4_lean_qss", QSS_INPUTS, (0, 1, 2)),
+        (CONVERT_COMMANDS, "posf10325", ("mechanism.yaml",), (0, 1, 2, 3)),
+        (QSS_COMMANDS, "CH4_lean_qss", QSS_INPUTS, (0, 1, 2)),
     ]
-    for script, name, inputs, seeds in cases:
-        outputs = {
-            seed: run_with_hash_seed(
-                script, name, inputs, tmp_path / f"{name}-{seed}", seed
+    # Independent interpreters: run them all at once
+    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
+        futures = {
+            (name, seed): pool.submit(
+                run_with_hash_seed,
+                commands,
+                name,
+                inputs,
+                tmp_path / f"{name}-{seed}",
+                seed,
             )
+            for commands, name, inputs, seeds in cases
             for seed in seeds
         }
+        outputs = {key: future.result() for key, future in futures.items()}
+    for _, name, _, seeds in cases:
+        first = outputs[name, seeds[0]]
         for seed in seeds[1:]:
-            for fname, text in outputs[seed].items():
-                if fname == "qssa.yaml":
-                    # Cantera writes the current date into the header
-                    assert (
-                        compare_mechanism(fname, outputs[seeds[0]][fname], text) == []
-                    ), f"{name}/{fname} with PYTHONHASHSEED={seed} differs"
-                else:
-                    assert text == outputs[seeds[0]][fname], (
-                        f"{name}/{fname} with PYTHONHASHSEED={seed} differs"
-                    )
+            for fname, text in outputs[name, seed].items():
+                # Cantera writes the current date into the qssa.yaml header
+                assert (
+                    compare_mechanism(fname, first[fname], text, max_units=0) == []
+                ), f"{name}/{fname} with PYTHONHASHSEED={seed} differs"
 
 
 def test_ch4_lean_qss(tmp_path):
@@ -738,40 +743,18 @@ def test_ch4_lean_qss(tmp_path):
     Runs the same two stages as ``qssa -lq`` and ``convert -lq`` on a copy of
     the mechanism inputs, so the committed files are left untouched.
     """
-    import yaml
-
-    import ceptr.qssa as cq
-
     mech_path = mechanism_path("CH4_lean_qss")
-    for name in QSS_INPUTS:
-        (tmp_path / name).write_bytes((mech_path / name).read_bytes())
-    cq.process_qss(
-        str(tmp_path / "skeletal.yaml"),
-        str(tmp_path / "non_qssa_list.yaml"),
-        visualize=False,
-        method=2,
+    outputs = run_with_hash_seed(
+        QSS_COMMANDS, "CH4_lean_qss", QSS_INPUTS, tmp_path / "out", 0
     )
     # The reduction gives the committed qssa.yaml (apart from Cantera's header)
     assert (
         compare_mechanism(
-            "qssa.yaml",
-            (mech_path / "qssa.yaml").read_text(),
-            (tmp_path / "qssa.yaml").read_text(),
+            "qssa.yaml", (mech_path / "qssa.yaml").read_text(), outputs["qssa.yaml"]
         )
         == []
     )
-
-    conv = converter.Converter(
-        ct.Solution(tmp_path / "qssa.yaml"),
-        None,
-        "homogeneous",
-        jacobian=True,
-        qss_format_input=tmp_path / "qssa_input.toml",
-        qss_symbolic_jacobian=True,
-    )
-    conv.writer()
-    conv.formatter()
-    header = (tmp_path / "mechanism.H").read_text()
+    header = outputs["mechanism.H"]
 
     # Only the non-QSS species are transported, in the order of the list
     non_qss = yaml.safe_load((mech_path / "non_qssa_list.yaml").read_text())["species"]
@@ -790,4 +773,4 @@ def test_ch4_lean_qss(tmp_path):
     used = {int(i) for i in re.findall(r"(?<!Real )sc_qss\[(\d+)\]", header)}
     assert used == set(range(len(qss)))
     assert "aJacobian" in header
-    assert (tmp_path / "mechanism.cpp").exists()
+    assert outputs["mechanism.cpp"]
