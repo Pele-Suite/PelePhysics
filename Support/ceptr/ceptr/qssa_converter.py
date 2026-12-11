@@ -675,7 +675,7 @@ def update_group_needs(mechanism, species_info, reaction_info):
             print("... for group member: " + spec)
             # look at any additional needs that are not already
             # accounted for with the group
-            for need in list(
+            for need in sorted(
                 set(species_info.qssa_info.needs_running[spec])
                 - set(species_info.qssa_info.group[group_key])
             ):
@@ -718,7 +718,7 @@ def update_group_needs(mechanism, species_info, reaction_info):
                     update_needs_count += 1
             # look at any additional species (outside of the group)
             # that depend on the current group member
-            for needed in list(
+            for needed in sorted(
                 set(species_info.qssa_info.is_needed_running[spec])
                 - set(species_info.qssa_info.group[group_key])
             ):
@@ -981,12 +981,7 @@ def sort_qssa_solution_elements(mechanism, species_info, reaction_info, syms):
             direction = species_info.qssa_info.srnet[i][r]
 
             # Check if reaction contains other QSSA species
-            coupled = [
-                species
-                for species in list(
-                    set(species_info.sr_si[species_info.qssa_info.sr_rj == r])
-                )
-            ]
+            coupled = sorted(set(species_info.sr_si[species_info.qssa_info.sr_rj == r]))
             coupled_qssa = [species_info.qssa_species_list[j] for j in coupled]
 
             for species in coupled_qssa:
@@ -1437,7 +1432,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_qss_coeff"
-        + "(amrex::Real * k_f, amrex::Real * qf, amrex::Real * qr, const"
+        + "(const amrex::Real * k_f, amrex::Real * qf, amrex::Real * qr, const"
         " amrex::Real * sc,"
         + "const amrex::Real T, amrex::Real * g_RT, amrex::Real * g_RT_qss)",
     )
@@ -1462,11 +1457,11 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         # coeff1 = cc.Patm_pa
         # coeff2 = cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m
         # syms.refC_smp = coeff1 / coeff2 * syms.invT_smp
-        cw.writer(fstream, "const amrex::Real refCinv = 1. / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1. / refC;")
         # syms.refCinv_smp = 1.0 / syms.refC_smp
 
     cw.writer(fstream, cw.comment("compute the mixture concentration"))
-    cw.writer(fstream, "amrex::Real mixture = 0.0;")
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
     cw.writer(fstream, f"for (int i = 0; i < {species_info.n_species}; ++i)")
     cw.writer(fstream, "{")
     cw.writer(fstream, "mixture += sc[i];")
@@ -1831,8 +1826,6 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
 
         cw.writer(fstream, "}")
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     return
@@ -1958,7 +1951,7 @@ def qssa_component_functions(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_k_f_qss"
-        + "(const amrex::Real T, const amrex::Real invT, const amrex::Real logT,"
+        + "(const amrex::Real /*T*/, const amrex::Real invT, const amrex::Real logT,"
         " amrex::Real * k_f)",
     )
     cw.writer(fstream, "{")
@@ -2036,8 +2029,6 @@ def qssa_component_functions(
         )
         cw.writer(fstream, f"k_f[{index}] = {k_f};")
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     # qssa concentrations
@@ -2045,7 +2036,8 @@ def qssa_component_functions(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_sc_qss"
-        + "(amrex::Real * sc_qss, amrex::Real * qf_co, amrex::Real * qr_co)",
+        + "(amrex::Real * sc_qss, const amrex::Real * qf_co,"
+        " const amrex::Real * qr_co)",
     )
     cw.writer(fstream, "{")
 
@@ -2462,8 +2454,6 @@ def qssa_component_functions(
                     )
                 cw.writer(fstream)
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     return

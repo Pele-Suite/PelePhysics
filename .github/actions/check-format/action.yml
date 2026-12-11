@@ -6,7 +6,8 @@ description: >-
   version is the one CEPTR formats the generated mechanisms with
   (Support/ceptr/pyproject.toml), so there is one pin for all three codes.
   Shared by PelePhysics, PeleC and PeleLMeX (through their PelePhysics
-  submodule): run after checking out the code.
+  submodule): run after checking out the code. Sets up PelePhysics' CI
+  Python (Support/ceptr/.python-version).
 inputs:
   dirs:
     description: The top-level directories to check, separated by spaces or new lines (e.g. "Source Exec").
@@ -14,6 +15,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version-file: ${{ github.action_path }}/../../../Support/ceptr/.python-version
     - name: Check formatting
       # -eo pipefail: a failed git ls-files fails the step
       shell: bash
@@ -21,14 +27,16 @@ runs:
         DIRS: ${{ inputs.dirs }}
       run: |
         pp="${GITHUB_ACTION_PATH}/../../.."
-        version=$(sed -n 's/^clang-format = "==\(.*\)"$/\1/p' "${pp}/Support/ceptr/pyproject.toml")
-        if [ -z "${version}" ]; then
-          echo "check-format: no clang-format pin (clang-format = \"==X\") in Support/ceptr/pyproject.toml"
+        # The clang-format==X entry of CEPTR's [project] dependencies
+        # (empty if there is none, so the message below says why)
+        version=$(python3 -c 'import sys, tomllib; print(*[d.split("==", 1)[1].strip() for d in tomllib.load(open(sys.argv[1], "rb")).get("project", {}).get("dependencies", []) if d.replace(" ", "").startswith("clang-format==")])' "${pp}/Support/ceptr/pyproject.toml")
+        if [ -z "${version}" ] || [[ "${version}" == *" "* ]]; then
+          echo "check-format: no single clang-format pin (\"clang-format==X\") in the dependencies of Support/ceptr/pyproject.toml"
           exit 1
         fi
         # --force: replace a clang-format that pipx already has, of
         # another version
-        pipx install --force "clang-format==${version}"
+        pipx install --force --python python3 "clang-format==${version}"
         # The tracked C++ files under the directories (pathspecs, not a
         # regex, so a directory name is taken as it is)
         read -ra dirs <<< "$(tr -s '[:space:]' ' ' <<< "${DIRS}")"
