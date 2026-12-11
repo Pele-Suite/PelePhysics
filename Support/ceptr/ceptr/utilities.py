@@ -640,6 +640,40 @@ def shared_enhancements(mechanism, reaction_info, enhancement):
     return {expr: f"tb{i}" for i, expr in enumerate(shared)}
 
 
+def troe_fcent(troe):
+    """Return the C++ expression of Fcent for Troe coefficients (a, T3, T1[, T2])."""
+    terms = []
+    if abs(troe[1]) > 1.0e-100 and 1.0 - troe[0] != 0:
+        terms.append(f"{1.0 - troe[0]:.15g} * exp(-T * {1 / troe[1]:.15g})")
+    if abs(troe[2]) > 1.0e-100 and troe[0] != 0:
+        terms.append(f"{troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})")
+    if len(troe) == 4:
+        terms.append(f"exp({-troe[3]:.15g} * invT)")
+    return " + ".join(terms) if terms else "0.0"
+
+
+def write_troe(fstream, troe):
+    """Declare F_troe, the Troe broadening factor, from lnPred = ln(redP).
+
+    The blending is written in natural logarithms: with c = -0.4 - 0.67
+    log10(Fcent) and n = 0.75 - 1.27 log10(Fcent), multiplying c, n and
+    log10(Pr) by ln(10) leaves troe = (c + log10(Pr)) / (n - 0.14 (c +
+    log10(Pr))) unchanged and turns 10^(log10(Fcent) / (1 + troe^2)) into
+    exp(ln(Fcent) / (1 + troe^2)).
+    """
+    cw.writer(fstream, f"const amrex::Real lnFcent = log({troe_fcent(troe)});")
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe_cp = {-0.4 * cc.LN10!r} - 0.67 * lnFcent + lnPred;",
+    )
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe = troe_cp / ({0.75 * cc.LN10!r} - 1.27 * lnFcent"
+        " - 0.14 * troe_cp);",
+    )
+    cw.writer(fstream, "const amrex::Real F_troe = exp(lnFcent / (1.0 + troe * troe));")
+
+
 def uses_log_reduced_pressure(reaction):
     """Return whether the falloff of a reaction is written from ln(Pr).
 
