@@ -50,15 +50,15 @@ setNVectorGPU(int nvsize, int atomic_reductions, amrex::gpuStream_t stream)
   if (check_flag((void*)y, "N_VNewWithMemHelp_Cuda", 0)) {
     amrex::Abort("Unable to create NVector Cuda");
   }
-  SUNCudaExecPolicy* stream_exec_policy =
-    new SUNCudaThreadDirectExecPolicy(256, stream);
-  SUNCudaExecPolicy* reduce_exec_policy;
-  if (atomic_reductions) {
-    reduce_exec_policy = new SUNCudaBlockReduceAtomicExecPolicy(256, 0, stream);
+  // The vector keeps clones of the execution policies
+  SUNCudaThreadDirectExecPolicy stream_exec_policy(256, stream);
+  if (atomic_reductions != 0) {
+    SUNCudaBlockReduceAtomicExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Cuda(y, &stream_exec_policy, &reduce_policy);
   } else {
-    reduce_exec_policy = new SUNCudaBlockReduceExecPolicy(256, 0, stream);
+    SUNCudaBlockReduceExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Cuda(y, &stream_exec_policy, &reduce_policy);
   }
-  N_VSetKernelExecPolicy_Cuda(y, stream_exec_policy, reduce_exec_policy);
 #elif defined(AMREX_USE_HIP)
   N_Vector y = N_VNewWithMemHelp_Hip(
     nvsize, false, *amrex::sundials::The_SUNMemory_Helper(),
@@ -66,15 +66,15 @@ setNVectorGPU(int nvsize, int atomic_reductions, amrex::gpuStream_t stream)
   if (check_flag((void*)y, "N_VNewWithMemHelp_Hip", 0)) {
     amrex::Abort("Unable to create NVector Hip");
   }
-  SUNHipExecPolicy* stream_exec_policy =
-    new SUNHipThreadDirectExecPolicy(256, stream);
-  SUNHipExecPolicy* reduce_exec_policy;
-  if (atomic_reductions) {
-    reduce_exec_policy = new SUNHipBlockReduceAtomicExecPolicy(256, 0, stream);
+  // The vector keeps clones of the execution policies
+  SUNHipThreadDirectExecPolicy stream_exec_policy(256, stream);
+  if (atomic_reductions != 0) {
+    SUNHipBlockReduceAtomicExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Hip(y, &stream_exec_policy, &reduce_policy);
   } else {
-    reduce_exec_policy = new SUNHipBlockReduceExecPolicy(256, 0, stream);
+    SUNHipBlockReduceExecPolicy reduce_policy(256, 0, stream);
+    N_VSetKernelExecPolicy_Hip(y, &stream_exec_policy, &reduce_policy);
   }
-  N_VSetKernelExecPolicy_Hip(y, stream_exec_policy, reduce_exec_policy);
 #elif defined(AMREX_USE_SYCL)
   N_Vector y = N_VNewWithMemHelp_Sycl(
     nvsize, false, *amrex::sundials::The_SUNMemory_Helper(),
@@ -83,16 +83,21 @@ setNVectorGPU(int nvsize, int atomic_reductions, amrex::gpuStream_t stream)
   if (check_flag((void*)y, "N_VNewWithMemHelp_Sycl", 0)) {
     amrex::Abort("Unable to create NVector Sycl");
   }
-  SUNSyclExecPolicy* stream_exec_policy =
-    new SUNSyclThreadDirectExecPolicy(256);
-  SUNSyclExecPolicy* reduce_exec_policy =
-    new SUNSyclBlockReduceExecPolicy(256, 0);
-  N_VSetKernelExecPolicy_Sycl(y, stream_exec_policy, reduce_exec_policy);
+  // The vector keeps clones of the execution policies
+  SUNSyclThreadDirectExecPolicy stream_exec_policy(256);
+  SUNSyclBlockReduceExecPolicy reduce_exec_policy(256, 0);
+  N_VSetKernelExecPolicy_Sycl(y, &stream_exec_policy, &reduce_exec_policy);
 #endif
   return y;
+}
 
-  delete stream_exec_policy;
-  delete reduce_exec_policy;
+void
+syncReactStreams(amrex::gpuStream_t a_stream)
+{
+  amrex::Gpu::streamSynchronize();
+  if (a_stream != amrex::Gpu::gpuStream()) {
+    amrex::Gpu::streamSynchronize(a_stream);
+  }
 }
 #endif
 } // namespace pele::physics::reactions::utils

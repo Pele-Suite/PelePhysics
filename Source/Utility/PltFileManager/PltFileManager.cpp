@@ -3,6 +3,7 @@
 #include <PltFileManagerBCFill.H>
 #include <AMReX_PlotFileUtil.H>
 #include <AMReX_FillPatchUtil.H>
+#include <memory>
 #include <utility>
 
 using namespace amrex;
@@ -144,8 +145,8 @@ PltFileManager::readPlotFileMetaData()
 void
 PltFileManager::readPlotFileData()
 {
-  // Load the actual data
-  // TODO: only load a subset of the pltfile variables
+  // Load every variable of every level, kept until the manager is destroyed
+  // (fillPatchFromPlt otherwise reads only what each fill uses)
   for (int lev = 0; lev < m_nlevels; ++lev) {
     m_data[lev].define(m_grids[lev], m_dmaps[lev], m_nvars, 0);
     VisMF::Read(
@@ -154,6 +155,25 @@ PltFileManager::readPlotFileData()
   }
 
   m_dataLoaded = true;
+}
+
+void
+PltFileManager::readPlotFileComponents(
+  int a_lev, int a_comp, int a_ncomp, MultiFab& a_mf)
+{
+  a_mf.define(m_grids[a_lev], m_dmaps[a_lev], a_ncomp, 0);
+  VisMF vismf(MultiFabFileFullPrefix(a_lev, m_pltFile, level_prefix, "Cell"));
+  for (MFIter mfi(a_mf); mfi.isValid(); ++mfi) {
+    const Box& bx = mfi.validbox();
+    // Component by component: reading a whole box reads every variable of
+    // the plot file, which is slower even when several are wanted (as in
+    // amrex::PlotFileData::get)
+    for (int n = 0; n < a_ncomp; ++n) {
+      std::unique_ptr<FArrayBox> fab(vismf.readFAB(mfi.index(), a_comp + n));
+      a_mf[mfi].copy<RunOn::Device>(*fab, bx, 0, bx, n, 1);
+      auto eli = fab->elixir(); // fab's data lives until the copy is done
+    }
+  }
 }
 
 void
@@ -186,11 +206,6 @@ PltFileManager::fillPatchFromPlt(
   MultiFab& a_mf,
   int interp_type)
 {
-  // If we haven't yet, read the plot data on all levels
-  if (!m_dataLoaded) {
-    readPlotFileData();
-  }
-
   if (a_lev == 0) {
     // Ensure that the provided level 0 geometry is contained in the one
     // we've read from the pltfile
@@ -260,12 +275,25 @@ PltFileManager::fillPatchFromPlt(
   Vector<IntVect> ratios(level, IntVect(2));
   Vector<Vector<MultiFab*>> smf(finest + 1);
   Vector<Vector<Real>> stime(finest + 1, Vector<Real>{0.0});
+  // The PltFile data: all of it if readPlotFileData loaded it, otherwise
+  // only the components asked for, of the levels used, read for this call
+  // and freed after it (a plot file often holds many more variables, and
+  // levels, than are asked for)
+  Vector<MultiFab> compData;
+  int srcComp = pltComp;
+  if (!m_dataLoaded) {
+    compData.resize(finest + 1);
+    for (int pltlev = 0; pltlev <= finest; ++pltlev) {
+      readPlotFileComponents(pltlev, pltComp, nComp, compData[pltlev]);
+    }
+    srcComp = 0;
+  }
   // A plot file does not record periodicity: take ours, so that the fills
   // wrap the periodic directions the boundary conditions leave to them
   for (int pltlev = 0; pltlev <= finest; ++pltlev) {
     geoms[pltlev] = m_geoms[pltlev];
     geoms[pltlev].setPeriodicity(a_level_geom.isPeriodic());
-    smf[pltlev] = {&m_data[pltlev]};
+    smf[pltlev] = {m_dataLoaded ? &m_data[pltlev] : &compData[pltlev]};
   }
   if (level > finest) {
     geoms[level] = a_level_geom;
@@ -282,7 +310,7 @@ PltFileManager::fillPatchFromPlt(
     mapper = &cell_cons_interp;
   }
   FillPatchNLevels(
-    a_mf, level, IntVect(0), 0.0, smf, stime, pltComp, dataComp, nComp, geoms,
+    a_mf, level, IntVect(0), 0.0, smf, stime, srcComp, dataComp, nComp, geoms,
     bndry_funcs, 0, ratios, mapper, dummyBCRec, 0);
 }
 
