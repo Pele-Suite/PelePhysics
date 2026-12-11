@@ -640,14 +640,91 @@ def shared_enhancements(mechanism, reaction_info, enhancement):
     return {expr: f"tb{i}" for i, expr in enumerate(shared)}
 
 
-def write_shared_enhancements(fstream, names):
-    """Declare the enhancements that more than one reaction uses."""
+def uses_log_reduced_pressure(reaction):
+    """Return whether the falloff of a reaction is written from ln(Pr).
+
+    Troe blending needs ln(Pr), so its Pr is computed as exp(ln(Pr)), with
+    ln(Pr) from the log of the collider concentration and the Arrhenius
+    parameters (see ln_reduced_pressure).
+    """
+    return (
+        reaction.rate.type == "falloff"
+        and reaction.rate.sub_type == "Troe"
+        and not is_explicit_collider(reaction)
+    )
+
+
+def log_enhancements(mechanism, reaction_info, enhancement, names):
+    """Return the shared enhancements whose logarithm reactions use.
+
+    names is the result of shared_enhancements. These are the shared
+    enhancements of the reactions written from ln(Pr) whose collider
+    concentration is not floored (see has_collider_floor).
+    """
+    used = set()
+    for orig_idx in reaction_info.idxmap:
+        reaction = mechanism.reaction(orig_idx)
+        if uses_log_reduced_pressure(reaction) and not has_collider_floor(reaction):
+            name = names.get(enhancement(reaction))
+            if name is not None:
+                used.add(name)
+    return used
+
+
+def write_shared_enhancements(fstream, names, log_names=()):
+    """Declare the enhancements that more than one reaction uses.
+
+    For the names in log_names, ln<name>, their logarithm, too.
+    """
     if not names:
         return
     cw.writer(fstream, cw.comment("third-body enhancements used by several reactions"))
     for expr, name in names.items():
         cw.writer(fstream, f"const amrex::Real {name} = {expr};")
+        if name in log_names:
+            cw.writer(fstream, f"const amrex::Real ln{name} = log({name});")
     cw.writer(fstream)
+
+
+def has_log_collider(alpha, reaction, log_names):
+    """Return whether the logarithm of a collider concentration is declared.
+
+    alpha is the collider concentration of the reaction: its logarithm is
+    declared when it is a name in log_names (see write_shared_enhancements)
+    and the reaction does not floor it.
+    """
+    return alpha in log_names and not has_collider_floor(reaction)
+
+
+def ln_collider(alpha, reaction, log_names, var="Corr"):
+    """Return the C++ logarithm of the collider concentration var.
+
+    alpha is what write_collider set var to (see has_log_collider).
+    """
+    if has_log_collider(alpha, reaction, log_names):
+        return f"ln{alpha}"
+    return f"log({var})"
+
+
+def ln_reduced_pressure(ln_corr, pef, beta, ae, low_pef, low_beta, low_ae):
+    """Return the C++ ln(Pr) of a falloff, Pr = Corr * k_0 / k_inf.
+
+    ln_corr is the logarithm of the collider concentration (see
+    ln_collider). pef, beta and ae are the Arrhenius parameters of k_inf,
+    and low_pef, low_beta and low_ae of k_0, low_pef as a number scaled to
+    the units of pef times a concentration, the others as for
+    forward_rate_code. Writing ln(Pr) as a sum saves the division and the
+    logarithm of Pr.
+    """
+    ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
+    low_ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m
+    expr = f"{ln_corr} + ({log(low_pef / pef.m)!r})"
+    d_beta = float(low_beta) - float(beta)
+    if d_beta != 0:
+        expr += f" + ({d_beta!r}) * logT"
+    if low_ae_r != ae_r:
+        expr += f" - ({low_ae_r - ae_r!r}) * invT"
+    return expr
 
 
 def evaluate_plog(rates, plog_pressure):
