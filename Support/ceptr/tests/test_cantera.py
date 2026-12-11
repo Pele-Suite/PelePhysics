@@ -170,6 +170,11 @@ class Case:
     # reactions must still differ.
     xfail: tuple | None = None
 
+    def __post_init__(self):
+        """Refuse an xfail that nothing could show is still there."""
+        if self.xfail and not self.xfail[1] and not self.known:
+            raise ValueError("an xfail needs the error or the known reactions")
+
 
 # Together they cover the reaction types CEPTR supports: elementary,
 # three-body (with efficiencies and with a specific collider), falloff (Troe,
@@ -428,10 +433,9 @@ STDOUT_LOCK = threading.Lock()
 
 def ceptr_transport(yaml, plog):
     """Return CEPTR's transport data of a mechanism, as the converter computes it."""
+    mechanism = ct.Solution(yaml)
     with STDOUT_LOCK, contextlib.redirect_stdout(io.StringIO()):
-        conv = cconv.Converter(
-            ct.Solution(yaml), None, "homogeneous", plog_pressure=plog
-        )
+        conv = cconv.Converter(mechanism, None, "homogeneous", plog_pressure=plog)
     info = conv.species_info
     params = ctr.analyze_transport(conv.mechanism, info)
     cofeta, coflam = ctr.species_fits(conv.mechanism, info, params)
@@ -450,9 +454,7 @@ def ceptr_transport(yaml, plog):
         for b, sb in enumerate(specs):
             i, j = max(sa.idx, sb.idx), min(sa.idx, sb.idx)
             pairs[a, b] = printed(cofd[i][j])
-            eps_pairs[a, b] = (
-                np.sqrt(params[sa][1] * params[sb][1]) * ctr.xi(sa, sb, params) ** 2
-            )
+            eps_pairs[a, b] = ctr.pair_well_depth(sa, sb, params)
     return CeptrTransport(
         cofeta=np.array([printed(cofeta[i]) for i in idx]),
         coflam=np.array([printed(coflam[i]) for i in idx]),
