@@ -10,6 +10,8 @@ import ceptr.writer as cw
 
 # Temperatures of the transport fits (fit_temperatures)
 NTFIT = 16
+# The thermal diffusion ratio fits keep 50 temperatures
+NTFIT_COFTD = 50
 
 
 def fit_temperatures(species_info, ntfit, log):
@@ -62,7 +64,7 @@ def transport(fstream, mechanism, species_info):
         species_info,
         species_transport,
         idx_light_specs,
-        ntfit=50,
+        ntfit=NTFIT_COFTD,
     )
 
 
@@ -445,16 +447,15 @@ def species_fits(mechanism, species_info, species_transport, ntfit=NTFIT):
     cofeta = OrderedDict()
     # conductivities coefs (4 per spec)
     coflam = OrderedDict()
+    # log transformation for polyfit
+    tlog = [np.log(t) for t in temps]
     for spec in species_transport:
         spvisc = []
         spcond = []
-        tlog = []
         for t in temps:
             visc, cond = species_viscosity_conductivity(
                 mechanism, spec, species_transport, t
             )
-            # log transformation for polyfit
-            tlog.append(np.log(t))
             spvisc.append(np.log(visc))
             spcond.append(np.log(cond))
 
@@ -504,10 +505,21 @@ def viscosity(fstream, mechanism, species_info, species_transport, ntfit):
     cw.writer(fstream, "}")
 
 
-def binary_diffusion_coefficient(spec1, spec2, species_transport, t):
-    """Return the binary diffusion coefficient of two species at t and 1 atm, in CGS.
+def pair_well_depth(spec1, spec2, species_transport):
+    """Return the Lennard-Jones well depth over k_B of a pair of species, in K.
 
-    The kinetic theory that the COFD fits approximate. Ern & Giovangigli,
+    Ern & Giovangigli, Multicomponent Transport Algorithms, (1994), eqs. (8) & (14).
+    """
+    return (
+        np.sqrt(float(species_transport[spec1][1]) * float(species_transport[spec2][1]))
+        * xi(spec1, spec2, species_transport) ** 2.0
+    )
+
+
+def binary_diffusion_coefficients(spec1, spec2, species_transport, temps):
+    """Return the binary diffusion coefficients of two species at temps and 1 atm.
+
+    In CGS. The kinetic theory that the COFD fits approximate. Ern & Giovangigli,
     Multicomponent Transport Algorithms, (1994), eqs. (6.1.3) - (6.1.8).
     """
     # compute single constants in g/cm/s
@@ -524,11 +536,7 @@ def binary_diffusion_coefficient(spec1, spec2, species_transport, t):
     ) * xi(spec1, spec2, species_transport) ** (-1.0 / 6.0)
     # eq. (4)
     m_red = spec1.weight * spec2.weight / (spec1.weight + spec2.weight) / na
-    # eq. (8) & (14)
-    epsm_k = (
-        np.sqrt(float(species_transport[spec1][1]) * float(species_transport[spec2][1]))
-        * xi(spec1, spec2, species_transport) ** 2.0
-    )
+    epsm_k = pair_well_depth(spec1, spec2, species_transport)
 
     # eq. (15)
     conversion = debye2cgs * debye2cgs / cc.kb
@@ -541,19 +549,19 @@ def binary_diffusion_coefficient(spec1, spec2, species_transport, t):
     )
     if not xi_bool(spec1, spec2, species_transport):
         dst = 0.0
-    tr = t / epsm_k
     # eq. (3)
     # note: these are "corrected" in chemkin not in CANTERA... we chose not to
-    return (
+    return [
         3.0
         / 16.0
         * 1
         / patm
         * (
             np.sqrt(2.0 * np.pi * t**3 * cc.kb**3 / m_red)
-            / (np.pi * sigm * sigm * om11_chemkin(tr, dst))
+            / (np.pi * sigm * sigm * om11_chemkin(t / epsm_k, dst))
         )
-    )
+        for t in temps
+    ]
 
 
 def diffusion_fits(species_info, species_transport, ntfit=NTFIT):
@@ -572,6 +580,8 @@ def diffusion_fits(species_info, species_transport, ntfit=NTFIT):
                 break
 
     temps = fit_temperatures(species_info, ntfit, log=True)
+    # log transformation for polyfit
+    tlog = [np.log(t) for t in temps]
     # diff coefs (4 per spec pair)
     cofd = []
     for i, spec1 in enumerate(spec_ordered):
@@ -579,17 +589,10 @@ def diffusion_fits(species_info, species_transport, ntfit=NTFIT):
         assert i == spec1.idx
         for j, spec2 in enumerate(spec_ordered[0 : i + 1]):
             assert j == spec2.idx
-            # enter the loop on temperature
-            spdiffcoef = []
-            tlog = []
-            for t in temps:
-                difcoeff = binary_diffusion_coefficient(
-                    spec1, spec2, species_transport, t
-                )
-                # log transformation for polyfit
-                tlog.append(np.log(t))
-                spdiffcoef.append(np.log(difcoeff))
-
+            difcoeffs = binary_diffusion_coefficients(
+                spec1, spec2, species_transport, temps
+            )
+            spdiffcoef = [np.log(d) for d in difcoeffs]
             cofd[i].append(np.polyfit(tlog, spdiffcoef, 3))
     return cofd
 
