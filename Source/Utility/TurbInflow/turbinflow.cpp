@@ -343,9 +343,6 @@ TurbInflow::init(amrex::Geometry const& /*geom*/)
     t.ncomp = AMREX_SPACEDIM;
     read_header(t, name);
 
-    // The plane chunk is allocated by its first read (read_turb_planes):
-    // ranks that never fill this inflow face never hold one
-
     place_file(t, name, turb_center, has_turb_center);
 
     if (t.verbose > 0) {
@@ -771,6 +768,8 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
   if (!ifs.is_open()) {
     amrex::Abort("Unable to open input file " + turb_data);
   }
+  // Allocated by the first read: ranks that never fill this inflow face
+  // never hold one
   if (!a_tp.sdata) {
     const amrex::Box sbx(
       amrex::IntVect(AMREX_D_DECL(0, 0, 0)),
