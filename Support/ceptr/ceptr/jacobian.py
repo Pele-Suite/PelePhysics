@@ -27,9 +27,20 @@ def ajac(
     precond=False,
     syms=None,
 ):
-    """Write jacobian for a reaction."""
+    """Write aJacobian, or with precond aJacobian_precond.
+
+    With reactions, both wrap one template, aJacobian_impl<Precond>
+    (write_ajac_template), which the precond call writes first: the converter
+    writes aJacobian_precond before aJacobian.
+    """
     n_species = species_info.n_species
     n_reactions = mechanism.n_reactions
+
+    # Without reactions, and in the stubs that abort (QSS without the symbolic
+    # Jacobian, or no Jacobian), the arguments are unused
+    stub = species_info.n_qssa_species > 0 or not jacobian
+    if n_reactions > 0 and not stub and precond:
+        write_ajac_template(fstream, mechanism, species_info, reaction_info, syms)
 
     cw.writer(fstream)
     if precond:
@@ -37,39 +48,29 @@ def ajac(
     else:
         cw.writer(fstream, cw.comment("compute the reaction Jacobian"))
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    # Without reactions, and in the stubs that abort (QSS without the symbolic
-    # Jacobian, or no Jacobian), the arguments are unused
-    stub = species_info.n_qssa_species > 0 or not jacobian
+    flag = "HP" if precond else "consP"
+    name = "aJacobian_precond" if precond else "aJacobian"
     if n_reactions > 0 and not stub:
-        if precond:
-            cw.writer(
-                fstream,
-                "void aJacobian_precond(amrex::Real * AMREX_RESTRICT J,"
-                " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
-                " const int HP)",
-            )
-        else:
-            cw.writer(
-                fstream,
-                "void aJacobian(amrex::Real * AMREX_RESTRICT J,"
-                " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
-                " const int consP)",
-            )
-    else:
-        j = "/*J*/" if stub else "J"
-        if precond:
-            cw.writer(
-                fstream,
-                f"void aJacobian_precond(amrex::Real * {j}, const"
-                " amrex::Real *  /*sc*/, const amrex::Real /*T*/, const"
-                " int /*HP*/)",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"void aJacobian(amrex::Real * {j}, const amrex::Real *"
-                " /*sc*/, const amrex::Real /*T*/, const int /*consP*/)",
-            )
+        cw.writer(
+            fstream,
+            f"void {name}(amrex::Real * AMREX_RESTRICT J,"
+            " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+            f" const int {flag})",
+        )
+        cw.writer(fstream, "{")
+        cw.writer(
+            fstream,
+            f"aJacobian_impl<{'true' if precond else 'false'}>(J, sc, T, {flag});",
+        )
+        cw.writer(fstream, "}")
+        return
+
+    j = "/*J*/" if stub else "J"
+    cw.writer(
+        fstream,
+        f"void {name}(amrex::Real * {j}, const amrex::Real * /*sc*/,"
+        f" const amrex::Real /*T*/, const int /*{flag}*/)",
+    )
     cw.writer(fstream, "{")
 
     cw.writer(fstream)
@@ -94,6 +95,7 @@ def ajac(
         )
         cw.writer(fstream, "amrex::Abort();")
     else:
+        # no reactions
         cw.writer(
             fstream,
             "#if defined(PELE_COMPILE_AJACOBIAN) || !defined(AMREX_USE_HIP)",
@@ -101,225 +103,257 @@ def ajac(
         cw.writer(fstream, f"for (int i=0; i<{(n_species + 1) ** 2}; i++) {{")
         cw.writer(fstream, "J[i] = 0.0;")
         cw.writer(fstream, "}")
-
-        if n_reactions > 0:
-            cw.writer(fstream)
-
-            cw.writer(fstream, f"amrex::Real wdot[{n_species}];")
-            cw.writer(fstream, "for (auto& val : wdot) {")
-            cw.writer(fstream, "val = 0.0;")
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, "const amrex::Real invT = 1.0 / T;")
-            cw.writer(fstream, "const amrex::Real invT2 = invT * invT;")
-            cw.writer(fstream, "const amrex::Real logT = log(T);")
-
-            cw.writer(fstream)
-
-            cw.writer(
-                fstream,
-                cw.comment("reference concentration: P_atm / (RT) in inverse mol/m^3"),
-            )
-            cw.writer(
-                fstream,
-                f"amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} / T;",
-            )
-            cw.writer(fstream, "[[maybe_unused]] amrex::Real refCinv = 1.0 / refC;")
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, cw.comment("compute the mixture concentration"))
-            cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
-            cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-            cw.writer(fstream, "mixture += sc[k];")
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, cw.comment("compute the Gibbs free energy"))
-            cw.writer(fstream, f"amrex::Real g_RT[{n_species}];")
-            cw.writer(fstream, "gibbs(g_RT, T);")
-            if species_info.n_qssa_species > 0:
-                cw.writer(
-                    fstream,
-                    f"amrex::Real g_RT_qss[{species_info.n_qssa_species}];",
-                )
-                cw.writer(fstream, "gibbs_qss(g_RT_qss, T);")
-            cu.write_gibbs_exp(fstream, mechanism, species_info)
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, cw.comment("compute the species enthalpy"))
-            cw.writer(fstream, f"amrex::Real h_RT[{n_species}];")
-            cw.writer(fstream, "speciesEnthalpy(h_RT, T);")
-            if species_info.n_qssa_species > 0:
-                cw.writer(
-                    fstream,
-                    f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
-                )
-                cw.writer(fstream, "speciesEnthalpy_qss(h_RT_qss, T);")
-
-            if species_info.n_qssa_species > 0:
-                cw.writer(fstream)
-                cw.writer(fstream, cw.comment("Fill sc_qss here"))
-                cw.writer(
-                    fstream,
-                    f"amrex::Real sc_qss[{species_info.n_qssa_species}];",
-                )
-                cw.writer(
-                    fstream,
-                    "amrex::Real"
-                    f" kf_qss[{reaction_info.n_qssa_reactions}],"
-                    f" qf_qss[{reaction_info.n_qssa_reactions}],"
-                    f" qr_qss[{reaction_info.n_qssa_reactions}];",
-                )
-                cw.writer(fstream, "comp_k_f_qss(T, invT, logT, kf_qss);")
-                cw.writer(
-                    fstream,
-                    "comp_qss_coeff(kf_qss, qf_qss, qr_qss, sc, T, g_RT, g_RT_qss);",
-                )
-                cw.writer(fstream, "comp_sc_qss(sc_qss, qf_qss, qr_qss);")
-                cw.writer(fstream)
-
-            cw.writer(fstream)
-
-            tb_names = cu.shared_enhancements(
-                mechanism,
-                reaction_info,
-                lambda r: cu.enhancement_d(mechanism, species_info, r),
-            )
-            log_names = cu.log_enhancements(
-                mechanism,
-                reaction_info,
-                lambda r: cu.enhancement_d(mechanism, species_info, r),
-                tb_names,
-            )
-            cu.write_shared_enhancements(fstream, tb_names, log_names)
-
-            cw.writer(
-                fstream,
-                "[[maybe_unused]] amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor,"
-                " Corr, alpha;",
-            )
-            cw.writer(
-                fstream,
-                "[[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;",
-            )
-            cw.writer(
-                fstream,
-                f"[[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];",
-            )
-            cw.writer(fstream, "[[maybe_unused]] amrex::Real Pr, fPr, F, k_0, lnPr;")
-            cw.writer(
-                fstream,
-                "[[maybe_unused]] amrex::Real lnFcent, troe_c, troe_n, troePr_den,"
-                " troePr, troe;",
-            )
-            cw.writer(
-                fstream, "[[maybe_unused]] amrex::Real Fcent1, Fcent2, Fcent3, Fcent;"
-            )
-            cw.writer(
-                fstream, "[[maybe_unused]] amrex::Real dlnFdc, dlnFdn, dlnFdcn_fac;"
-            )
-            cw.writer(
-                fstream,
-                "[[maybe_unused]] amrex::Real dlnPrdT, dlnfPrdT, dlnFdT, dlnFcentdT,"
-                " dlnFdlnPr, dlnCorrdT;",
-            )
-
-            for orig_idx, _ in reaction_info.idxmap.items():
-                reaction = mechanism.reaction(orig_idx)
-
-                cw.writer(
-                    fstream,
-                    cw.comment(f"reaction {orig_idx}: {reaction.equation}"),
-                )
-                ajac_reaction_d(
-                    fstream,
-                    mechanism,
-                    species_info,
-                    reaction_info,
-                    reaction,
-                    orig_idx,
-                    precond=precond,
-                    syms=syms,
-                    tb_names=tb_names,
-                    log_names=log_names,
-                )
-                cw.writer(fstream)
-
-            cw.writer(
-                fstream,
-                f"amrex::Real c_R[{n_species}], dcRdT[{n_species}], e_RT[{n_species}];",
-            )
-            cw.writer(fstream, "amrex::Real * eh_RT;")
-            if precond:
-                cw.writer(fstream, "if (HP == 1) {")
-            else:
-                cw.writer(fstream, "if (consP == 1) {")
-
-            cw.writer(fstream, "cp_R(c_R, T);")
-            cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-            cw.writer(fstream, "eh_RT = &h_RT[0];")
-
-            cw.writer(fstream, "}")
-            cw.writer(fstream, "else {")
-
-            cw.writer(fstream, "cv_R(c_R, T);")
-            cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-            write_internal_energy_from_enthalpy(fstream, n_species)
-            cw.writer(fstream, "eh_RT = &e_RT[0];")
-
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-
-            cw.writer(
-                fstream,
-                "amrex::Real cmix = 0.0, ehmix = 0.0, dcmixdT=0.0, dehmixdT=0.0;",
-            )
-            cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-            cw.writer(fstream, "cmix += c_R[k]*sc[k];")
-            cw.writer(fstream, "dcmixdT += dcRdT[k]*sc[k];")
-            cw.writer(fstream, "ehmix += eh_RT[k]*wdot[k];")
-            cw.writer(
-                fstream,
-                "dehmixdT += invT*(c_R[k]-eh_RT[k])*wdot[k] +"
-                f" eh_RT[k]*J[{n_species * (n_species + 1)}+k];",
-            )
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-            cw.writer(fstream, "amrex::Real cmixinv = 1.0/cmix;")
-            cw.writer(fstream, "amrex::Real tmp1 = ehmix*cmixinv;")
-            cw.writer(fstream, "amrex::Real tmp3 = cmixinv*T;")
-            cw.writer(fstream, "amrex::Real tmp2 = tmp1*tmp3;")
-            cw.writer(fstream, "amrex::Real dehmixdc;")
-
-            cw.writer(fstream, cw.comment("dTdot/d[X]"))
-            cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-            cw.writer(fstream, "dehmixdc = 0.0;")
-            cw.writer(fstream, f"for (int m = 0; m < {n_species}; ++m) {{")
-            cw.writer(fstream, f"dehmixdc += eh_RT[m]*J[k*{n_species + 1}+m];")
-            cw.writer(fstream, "}")
-            cw.writer(
-                fstream,
-                f"J[k*{n_species + 1}+{n_species}] = tmp2*c_R[k] - tmp3*dehmixdc;",
-            )
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream, cw.comment("dTdot/dT"))
-            cw.writer(
-                fstream,
-                f"J[{n_species * (n_species + 1) + n_species}] = -tmp1 +"
-                " tmp2*dcmixdT - tmp3*dehmixdT;",
-            )
         cw.writer(fstream, "#else")
         cw.writer(fstream, "amrex::Abort();")
         cw.writer(fstream, "#endif")
 
+    cw.writer(fstream, "}")
+
+
+def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=None):
+    """Write aJacobian_impl<Precond>, the body of aJacobian and aJacobian_precond.
+
+    The approximation (Precond, for aJacobian_precond) drops the dependence of
+    the third-body enhancements and the falloff blending on the concentrations;
+    its flag, passed as consP, is HP. Otherwise the two are the same, so one
+    body serves both, with the branches on Precond resolved at compile time.
+    """
+    n_species = species_info.n_species
+
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        cw.comment(
+            "the reaction Jacobian, or with Precond an approx to it:"
+            " aJacobian and aJacobian_precond"
+        ),
+    )
+    cw.writer(fstream, "template <bool Precond>")
+    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
+    cw.writer(
+        fstream,
+        "void aJacobian_impl(amrex::Real * AMREX_RESTRICT J,"
+        " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+        " const int consP)",
+    )
+    cw.writer(fstream, "{")
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        "#if defined(PELE_COMPILE_AJACOBIAN) || !defined(AMREX_USE_HIP)",
+    )
+    cw.writer(fstream, f"for (int i=0; i<{(n_species + 1) ** 2}; i++) {{")
+    cw.writer(fstream, "J[i] = 0.0;")
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, f"amrex::Real wdot[{n_species}];")
+    cw.writer(fstream, "for (auto& val : wdot) {")
+    cw.writer(fstream, "val = 0.0;")
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, "const amrex::Real invT = 1.0 / T;")
+    cw.writer(fstream, "const amrex::Real invT2 = invT * invT;")
+    cw.writer(fstream, "const amrex::Real logT = log(T);")
+
+    cw.writer(fstream)
+
+    cw.writer(
+        fstream,
+        cw.comment("reference concentration: P_atm / (RT) in inverse mol/m^3"),
+    )
+    cw.writer(
+        fstream,
+        f"amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} / T;",
+    )
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real refCinv = 1.0 / refC;")
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, cw.comment("compute the mixture concentration"))
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "mixture += sc[k];")
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, cw.comment("compute the Gibbs free energy"))
+    cw.writer(fstream, f"amrex::Real g_RT[{n_species}];")
+    cw.writer(fstream, "gibbs(g_RT, T);")
+    if species_info.n_qssa_species > 0:
+        cw.writer(
+            fstream,
+            f"amrex::Real g_RT_qss[{species_info.n_qssa_species}];",
+        )
+        cw.writer(fstream, "gibbs_qss(g_RT_qss, T);")
+    cu.write_gibbs_exp(fstream, mechanism, species_info)
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, cw.comment("compute the species enthalpy"))
+    cw.writer(fstream, f"amrex::Real h_RT[{n_species}];")
+    cw.writer(fstream, "speciesEnthalpy(h_RT, T);")
+    if species_info.n_qssa_species > 0:
+        cw.writer(
+            fstream,
+            f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
+        )
+        cw.writer(fstream, "speciesEnthalpy_qss(h_RT_qss, T);")
+
+    if species_info.n_qssa_species > 0:
+        cw.writer(fstream)
+        cw.writer(fstream, cw.comment("Fill sc_qss here"))
+        cw.writer(
+            fstream,
+            f"amrex::Real sc_qss[{species_info.n_qssa_species}];",
+        )
+        cw.writer(
+            fstream,
+            "amrex::Real"
+            f" kf_qss[{reaction_info.n_qssa_reactions}],"
+            f" qf_qss[{reaction_info.n_qssa_reactions}],"
+            f" qr_qss[{reaction_info.n_qssa_reactions}];",
+        )
+        cw.writer(fstream, "comp_k_f_qss(T, invT, logT, kf_qss);")
+        cw.writer(
+            fstream,
+            "comp_qss_coeff(kf_qss, qf_qss, qr_qss, sc, T, g_RT, g_RT_qss);",
+        )
+        cw.writer(fstream, "comp_sc_qss(sc_qss, qf_qss, qr_qss);")
+        cw.writer(fstream)
+
+    cw.writer(fstream)
+
+    tb_names = cu.shared_enhancements(
+        mechanism,
+        reaction_info,
+        lambda r: cu.enhancement_d(mechanism, species_info, r),
+    )
+    log_names = cu.log_enhancements(
+        mechanism,
+        reaction_info,
+        lambda r: cu.enhancement_d(mechanism, species_info, r),
+        tb_names,
+    )
+    cu.write_shared_enhancements(fstream, tb_names, log_names)
+
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor,"
+        " Corr, alpha;",
+    )
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;",
+    )
+    cw.writer(
+        fstream,
+        f"[[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];",
+    )
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real Pr, fPr, F, k_0, lnPr;")
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real lnFcent, troe_c, troe_n, troePr_den,"
+        " troePr, troe;",
+    )
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real Fcent1, Fcent2, Fcent3, Fcent;")
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real dlnFdc, dlnFdn, dlnFdcn_fac;")
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real dlnPrdT, dlnfPrdT, dlnFdT, dlnFcentdT,"
+        " dlnFdlnPr, dlnCorrdT;",
+    )
+
+    for orig_idx, _ in reaction_info.idxmap.items():
+        reaction = mechanism.reaction(orig_idx)
+
+        cw.writer(
+            fstream,
+            cw.comment(f"reaction {orig_idx}: {reaction.equation}"),
+        )
+        ajac_reaction_d(
+            fstream,
+            mechanism,
+            species_info,
+            reaction_info,
+            reaction,
+            orig_idx,
+            syms=syms,
+            tb_names=tb_names,
+            log_names=log_names,
+        )
+        cw.writer(fstream)
+
+    cw.writer(
+        fstream,
+        f"amrex::Real c_R[{n_species}], dcRdT[{n_species}], e_RT[{n_species}];",
+    )
+    cw.writer(fstream, "amrex::Real * eh_RT;")
+    cw.writer(fstream, "if (consP == 1) {")
+
+    cw.writer(fstream, "cp_R(c_R, T);")
+    cw.writer(fstream, "dcvpRdT(dcRdT, T);")
+    cw.writer(fstream, "eh_RT = &h_RT[0];")
+
+    cw.writer(fstream, "}")
+    cw.writer(fstream, "else {")
+
+    cw.writer(fstream, "cv_R(c_R, T);")
+    cw.writer(fstream, "dcvpRdT(dcRdT, T);")
+    write_internal_energy_from_enthalpy(fstream, n_species)
+    cw.writer(fstream, "eh_RT = &e_RT[0];")
+
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+
+    cw.writer(
+        fstream,
+        "amrex::Real cmix = 0.0, ehmix = 0.0, dcmixdT=0.0, dehmixdT=0.0;",
+    )
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "cmix += c_R[k]*sc[k];")
+    cw.writer(fstream, "dcmixdT += dcRdT[k]*sc[k];")
+    cw.writer(fstream, "ehmix += eh_RT[k]*wdot[k];")
+    cw.writer(
+        fstream,
+        "dehmixdT += invT*(c_R[k]-eh_RT[k])*wdot[k] +"
+        f" eh_RT[k]*J[{n_species * (n_species + 1)}+k];",
+    )
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+    cw.writer(fstream, "amrex::Real cmixinv = 1.0/cmix;")
+    cw.writer(fstream, "amrex::Real tmp1 = ehmix*cmixinv;")
+    cw.writer(fstream, "amrex::Real tmp3 = cmixinv*T;")
+    cw.writer(fstream, "amrex::Real tmp2 = tmp1*tmp3;")
+    cw.writer(fstream, "amrex::Real dehmixdc;")
+
+    cw.writer(fstream, cw.comment("dTdot/d[X]"))
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "dehmixdc = 0.0;")
+    cw.writer(fstream, f"for (int m = 0; m < {n_species}; ++m) {{")
+    cw.writer(fstream, f"dehmixdc += eh_RT[m]*J[k*{n_species + 1}+m];")
+    cw.writer(fstream, "}")
+    cw.writer(
+        fstream,
+        f"J[k*{n_species + 1}+{n_species}] = tmp2*c_R[k] - tmp3*dehmixdc;",
+    )
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream, cw.comment("dTdot/dT"))
+    cw.writer(
+        fstream,
+        f"J[{n_species * (n_species + 1) + n_species}] = -tmp1 +"
+        " tmp2*dcmixdT - tmp3*dehmixdT;",
+    )
+    cw.writer(fstream, "#else")
+    cw.writer(fstream, "amrex::Abort();")
+    cw.writer(fstream, "#endif")
     cw.writer(fstream, "}")
 
 
@@ -592,7 +626,6 @@ def ajac_reaction_d(
     reaction_info,
     reaction,
     orig_idx,
-    precond=False,
     syms=None,
     tb_names=None,
     log_names=(),
@@ -921,10 +954,7 @@ def ajac_reaction_d(
         else:
             cw.writer(fstream, cw.comment("Lindemann form"))
             cw.writer(fstream, "F = 1.0;")
-            if precond:
-                cw.writer(fstream, "// dlnFdlnPr is 0.0 and unused")
-            else:
-                cw.writer(fstream, "dlnFdlnPr = 0.0;")
+            cw.writer(fstream, "dlnFdlnPr = 0.0;")
             cw.writer(fstream, "dlnFdT = 0.0;")
 
     # reverse
@@ -1119,63 +1149,65 @@ def ajac_reaction_d(
             cw.writer(fstream, "k_r *= alpha;")
 
     if falloff:
-        if precond:
-            cw.writer(fstream, "dcdc_fac = 0.0;")
-        else:
-            cw.writer(fstream, "dcdc_fac = q/alpha*(1.0/(Pr+1.0) + dlnFdlnPr);")
+        # the approximation (Precond) leaves out the falloff's dependence on
+        # the concentrations
+        cw.writer(
+            fstream,
+            "dcdc_fac = Precond ? 0.0 : q/alpha*(1.0/(Pr+1.0) + dlnFdlnPr);",
+        )
     # elif has_alpha:
     #    cw.writer(fstream,'dcdc_fac = q_nocor;')
 
     if has_alpha or falloff:
-        if not precond:
-            cw.writer(fstream, "if (consP == 1) {")
+        # the approximation always takes the consP == 0 form
+        cw.writer(fstream, "if (!Precond && consP == 1) {")
 
-            for k in range(n_species):
-                dqdc_s = denhancement_d(mechanism, species_info, reaction, k, True)
-                if dqdc_s != "0":
-                    if falloff:
-                        if dqdc_s == "1":
-                            dqdc_s = "dcdc_fac"
-                        else:
-                            dqdc_s += "*dcdc_fac"
-                    elif has_alpha:
-                        if dqdc_s == "1":
-                            dqdc_s = "q_nocor"
-                        else:
-                            dqdc_s += "*q_nocor"
+        for k in range(n_species):
+            dqdc_s = denhancement_d(mechanism, species_info, reaction, k, True)
+            if dqdc_s != "0":
+                if falloff:
+                    if dqdc_s == "1":
+                        dqdc_s = "dcdc_fac"
+                    else:
+                        dqdc_s += "*dcdc_fac"
+                elif has_alpha:
+                    if dqdc_s == "1":
+                        dqdc_s = "q_nocor"
+                    else:
+                        dqdc_s += "*q_nocor"
 
-                dqdc_s = dqdc_d(
-                    fstream,
-                    mechanism,
-                    species_info,
-                    reaction,
-                    sorted_reactants,
-                    sorted_products,
-                    rea_dict,
-                    pro_dict,
-                    dqdc_s,
-                    k,
-                    remove_forward,
-                    reaction.orders,
-                    syms,
-                )
-                if dqdc_s:
-                    symb_k = species_info.all_species_list[k]
-                    cw.writer(fstream, cw.comment(f"d()/d[{symb_k}]"))
-                    cw.writer(fstream, f"dqdci = {dqdc_s};")
-                    #
-                    for m in sorted(all_dict.keys()):
-                        if all_dict[m][1] != 0:
-                            s1 = (
-                                f"J[{k * (n_species + 1) + m}] +="
-                                f" {all_dict[m][1]:.15g} * dqdci;"
-                            )
-                            s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
-                            s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/d[{symb_k}]")
-                            cw.writer(fstream, s1.ljust(30) + s2)
+            dqdc_s = dqdc_d(
+                fstream,
+                mechanism,
+                species_info,
+                reaction,
+                sorted_reactants,
+                sorted_products,
+                rea_dict,
+                pro_dict,
+                dqdc_s,
+                k,
+                remove_forward,
+                reaction.orders,
+                syms,
+            )
+            if dqdc_s:
+                symb_k = species_info.all_species_list[k]
+                cw.writer(fstream, cw.comment(f"d()/d[{symb_k}]"))
+                cw.writer(fstream, f"dqdci = {dqdc_s};")
+                #
+                for m in sorted(all_dict.keys()):
+                    if all_dict[m][1] != 0:
+                        s1 = (
+                            f"J[{k * (n_species + 1) + m}] +="
+                            f" {all_dict[m][1]:.15g} * dqdci;"
+                        )
+                        s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
+                        s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/d[{symb_k}]")
+                        cw.writer(fstream, s1.ljust(30) + s2)
 
-            cw.writer(fstream, "}")
-            cw.writer(fstream, "else {")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "else {")
 
         for k in range(n_species):
             # for k in range(len(species_info.all_species_list)):
@@ -1222,8 +1254,7 @@ def ajac_reaction_d(
                 cw.writer(fstream, s1)
         cw.writer(fstream, "}")
 
-        if not precond:
-            cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
 
         for m in sorted(all_dict.keys()):
             if all_dict[m][1] != 0:
