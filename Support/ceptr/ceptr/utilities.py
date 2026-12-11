@@ -1,5 +1,6 @@
 """Utility functions used across ceptr."""
 
+import dataclasses
 from collections import Counter
 from itertools import pairwise
 from math import exp, isclose, log
@@ -761,6 +762,20 @@ def ln_reduced_pressure(ln_corr, pef, beta, ae, low_pef, low_beta, low_ae):
     return expr
 
 
+def reduced_pressure_code(corr, k_f, rp):
+    """Return the C++ reduced pressure Pr = Corr * k_0 / k_inf of a falloff.
+
+    corr and k_f name the collider concentration and k_inf, and rp holds the
+    reaction's rate parameters (see rate_params). The Troe form takes ln(Pr)
+    instead (see ln_reduced_pressure).
+    """
+    low_pef = 10 ** (-rp.dim * 6) * rp.low_pef.m * 10**3**rp.dim
+    k_0, _, _ = forward_rate_code(
+        cc.ureg.Quantity(low_pef), rp.low_beta, rp.low_ae, beta_parens=False
+    )
+    return f"{corr} / {k_f} * {k_0}"
+
+
 def evaluate_plog(rates, plog_pressure):
     """Evaluate rate constants for a PLOG reaction."""
     if plog_pressure <= rates[0][0]:
@@ -928,6 +943,112 @@ def plog_rate(rates, plog_pressure, ctuc, aeuc):
     pef = (plog_pef * ctuc).to_base_units()
     ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
     return pef, beta, ae, plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
+
+
+@dataclasses.dataclass
+class RateParams:
+    """A reaction's rate parameters in CEPTR's units (see rate_params)."""
+
+    dim: float
+    third_body: bool
+    falloff: bool
+    plog: bool
+    # "Troe", "Sri" or "Lindemann" for a falloff, else None
+    falloff_type: str | None
+    pef: object
+    beta: float
+    ae: object
+    plog_sums: list | None = None
+    low_pef: object = None
+    low_beta: float | None = None
+    low_ae: object = None
+    falloff_coeffs: object = None
+
+    @property
+    def is_troe(self):
+        """Return if the reaction is a Troe falloff."""
+        return self.falloff_type == "Troe"
+
+    @property
+    def is_sri(self):
+        """Return if the reaction is an SRI falloff."""
+        return self.falloff_type == "Sri"
+
+    @property
+    def is_lindemann(self):
+        """Return if the reaction is a Lindemann falloff."""
+        return self.falloff_type == "Lindemann"
+
+
+def rate_params(mechanism, reaction, allow_plog=True):
+    """Return a reaction's rate parameters, as a RateParams.
+
+    The pre-exponential factors (pef, and low_pef of a falloff's low-pressure
+    limit) are pint quantities in the units of the reaction's phase space,
+    with the third body's concentration for a third-body reaction; the
+    activation energies (ae, low_ae) are in activation_energy_units. A PLOG
+    rate is evaluated at the mechanism's pressure (plog_rate), which the
+    emitters that don't support PLOG refuse (allow_plog).
+    """
+    dim = phase_space_units(reaction.orders or reaction.reactants)
+    third_body = reaction.third_body is not None
+    plog = reaction.reaction_type in (
+        "pressure-dependent-Arrhenius",
+        "three-body-pressure-dependent-Arrhenius",
+    )
+    if reaction.reaction_type == "three-body-pressure-dependent-Arrhenius" and (
+        not third_body
+    ):
+        raise ValueError(f"Inconsistent reaction type in reaction {reaction.equation}")
+    if plog and not allow_plog:
+        raise NotImplementedError(f"PLOG reaction not supported: {reaction.equation}")
+    falloff = reaction.rate.type == "falloff"
+    aeuc = activation_energy_units()
+
+    def energy(rate):
+        return (rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
+
+    if falloff:
+        if reaction.rate.sub_type not in ("Troe", "Sri", "Lindemann"):
+            raise ValueError(
+                f"Unrecognized reaction rate type {reaction.rate.type},"
+                f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
+            )
+        ctuc = prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
+        high, low = reaction.rate.high_rate, reaction.rate.low_rate
+        return RateParams(
+            dim,
+            third_body,
+            falloff,
+            plog,
+            reaction.rate.sub_type,
+            (high.pre_exponential_factor * ctuc).to_base_units(),
+            high.temperature_exponent,
+            energy(high),
+            low_pef=(low.pre_exponential_factor * ctuc).to_base_units(),
+            low_beta=low.temperature_exponent,
+            low_ae=energy(low),
+            falloff_coeffs=reaction.rate.falloff_coeffs,
+        )
+    ctuc = prefactor_units(cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim)
+    if plog:
+        pef, beta, ae, plog_sums = plog_rate(
+            reaction.rate.rates, mechanism.P, ctuc, aeuc
+        )
+        return RateParams(
+            dim, third_body, falloff, plog, None, pef, beta, ae, plog_sums
+        )
+    rate = reaction.rate
+    return RateParams(
+        dim,
+        third_body,
+        falloff,
+        plog,
+        None,
+        (rate.pre_exponential_factor * ctuc).to_base_units(),
+        rate.temperature_exponent,
+        energy(rate),
+    )
 
 
 def integer_power_of_t(beta, max_power=3):

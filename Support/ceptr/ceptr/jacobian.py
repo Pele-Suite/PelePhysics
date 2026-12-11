@@ -639,88 +639,30 @@ def ajac_reaction_d(
     n_species = species_info.n_species
     remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
 
-    if bool(reaction.orders):
-        dim = cu.phase_space_units(reaction.orders)
+    rp = cu.rate_params(mechanism, reaction)
+    dim = rp.dim
+    third_body = rp.third_body
+    falloff = rp.falloff
+    is_troe = rp.is_troe
+    is_sri = rp.is_sri
+    pef, beta, ae = rp.pef, rp.beta, rp.ae
+    low_pef, low_beta, low_ae = rp.low_pef, rp.low_beta, rp.low_ae
+    plog = rp.plog
+    plog_sums = rp.plog_sums
+    if falloff:
+        comment = "a third-body and pressure-fall-off reaction"
+    elif plog and third_body:
+        comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
+    elif plog:
+        comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
+    elif third_body:
+        comment = "a third-body and non-pressure-fall-off reaction"
     else:
-        dim = cu.phase_space_units(reaction.reactants)
-    third_body = reaction.third_body is not None
-    if reaction.reaction_type == "pressure-dependent-Arrhenius":
-        plog = True
-    elif reaction.reaction_type == "three-body-pressure-dependent-Arrhenius":
-        if not third_body:
-            raise ValueError(f"Inconsistent reaction type in reaction {orig_idx}.")
-        plog = True
-    else:
-        plog = False
-    falloff = reaction.rate.type == "falloff"
-    plog_sums = None
-    is_troe = reaction.rate.sub_type == "Troe"
-    is_sri = reaction.rate.sub_type == "Sri"
-    is_lindemann = reaction.rate.sub_type == "Lindemann"
-    aeuc = cu.activation_energy_units()
-    if not third_body and not falloff and not plog:
-        # Case 3 !PD, !TB
-        cw.writer(
-            fstream,
-            cw.comment("a non-third-body and non-pressure-fall-off reaction"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-        pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-        beta = reaction.rate.temperature_exponent
-        ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif not falloff and not plog:
-        # Case 2 !PD, TB
-        cw.writer(
-            fstream,
-            cw.comment("a third-body and non-pressure-fall-off reaction"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-        pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-        beta = reaction.rate.temperature_exponent
-        ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif not falloff and plog:
-        # Case 4 PLOG, and Case 5 TB, PLOG
-        if third_body:
-            comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
-        else:
-            comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
-        cw.writer(fstream, cw.comment(comment))
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim)
-        pef, beta, ae, plog_sums = cu.plog_rate(
-            reaction.rate.rates, mechanism.P, ctuc, aeuc
-        )
-    else:
-        # Case 1 PD, TB
-        cw.writer(
-            fstream,
-            cw.comment("a third-body and pressure-fall-off reaction"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-        pef = (reaction.rate.high_rate.pre_exponential_factor * ctuc).to_base_units()
-        beta = reaction.rate.high_rate.temperature_exponent
-        ae = (
-            reaction.rate.high_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-        ).to(aeuc)
-
-        low_pef = (reaction.rate.low_rate.pre_exponential_factor * ctuc).to_base_units()
-        low_beta = reaction.rate.low_rate.temperature_exponent
-        low_ae = (
-            reaction.rate.low_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-        ).to(aeuc)
-        if is_troe:
-            troe = reaction.rate.falloff_coeffs
-            ntroe = len(troe)
-        elif is_sri:
-            pass
-            # sri = reaction.rate.falloff_coeffs
-            # nsri = len(sri)
-        elif is_lindemann:
-            pass
-        else:
-            raise ValueError(
-                f"Unrecognized reaction rate type {reaction.rate.type},"
-                f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
-            )
+        comment = "a non-third-body and non-pressure-fall-off reaction"
+    cw.writer(fstream, cw.comment(comment))
+    if is_troe:
+        troe = rp.falloff_coeffs
+        ntroe = len(troe)
 
     has_alpha = False
     corr_s = ""
