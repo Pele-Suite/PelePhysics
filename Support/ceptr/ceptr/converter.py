@@ -405,11 +405,11 @@ class Converter:
                 # self.species_info.create_dicts()
                 self.species_info.identify_qss_dependencies(self.syms)
                 self.species_info.identify_nonqss_dependencies(self.syms)
-                self.species_info.make_scqss_dataframe()
-                self.species_info.make_sc_dataframe()
+                self.species_info.make_scqss_rows()
+                self.species_info.make_sc_rows()
 
-                print(self.species_info.scqss_df)
-                print(self.species_info.sc_df)
+                csi.print_rows(self.species_info.scqss_rows)
+                csi.print_rows(self.species_info.sc_rows)
 
                 # prod rate related
                 cp.production_rate(
@@ -428,8 +428,8 @@ class Converter:
 
                 # if self.species_info.n_qssa_species > 0:
                 self.species_info.identify_wdot_dependencies(self.syms)
-                self.species_info.make_wdot_dataframe()
-                print(self.species_info.wdot_df)
+                self.species_info.make_wdot_rows()
+                csi.print_rows(self.species_info.wdot_rows)
 
                 # Evaluate the dscqss_dscqss values for later
                 self.syms.compute_dscqss_dscqss(species_info=self.species_info)

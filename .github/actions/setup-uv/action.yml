@@ -1,0 +1,33 @@
+name: Set up uv
+description: >-
+  Set up Python (actions/setup-python) and install exactly the uv that
+  Support/ceptr/pyproject.toml requires (.github/scripts/install_uv.sh). uv
+  uses that Python and never downloads one. No uv cache: every locked package
+  has wheels, which PyPI serves about as fast as a cache restore, and
+  `uv cache prune --ci` keeps only wheels uv built itself.
+inputs:
+  python-version:
+    description: The Python to set up, for uv; default Support/ceptr/.python-version
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    # python-version, if given, takes precedence over the file
+    - name: Set up Python
+      id: python
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+        python-version-file: Support/ceptr/.python-version
+    # pipx's directory first on PATH, so no other uv on the runner wins
+    - name: Install uv
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        uv=$("${GITHUB_ACTION_PATH}/../../scripts/install_uv.sh" "${PYTHON}")
+        dirname "${uv}" >> "${GITHUB_PATH}"
+        echo "UV_PYTHON=${PYTHON}" >> "${GITHUB_ENV}"
+        echo "UV_PYTHON_DOWNLOADS=never" >> "${GITHUB_ENV}"
+        echo "$("${uv}" --version), $("${PYTHON}" --version)"

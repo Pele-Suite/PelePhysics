@@ -2,11 +2,16 @@ name: CEPTR
 
 # CEPTR's checks (Support/ceptr), PelePhysics' own: PeleC and PeleLMeX do
 # not call it. PelePhysics-CI calls it as one group (CEPTR / Lint, CEPTR /
-# Tests) and CI-Status waits for the group, so a check added here needs no
-# change there. The tests wait for Lint, as the builds wait for Checks: a
-# change that fails ruff is fixed and pushed again first.
+# Tests, CEPTR / Mechanisms) and CI-Status waits for the group, so a check
+# added here needs no change there. The others wait for Lint, as the builds
+# wait for Checks: a change that fails ruff is fixed and pushed again first.
 on:
   workflow_call:
+    inputs:
+      mechanisms:
+        description: Whether to regenerate the mechanisms and compare them with the committed ones (Mechanisms)
+        type: boolean
+        default: true
 
 # Run steps with bash -eo pipefail, so a failing command stops the step.
 defaults:
@@ -18,40 +23,121 @@ jobs:
   # ruff needs none of CEPTR's dependencies, nor a Python matrix
   Lint:
     runs-on: ubuntu-latest
-    env:
-      # The ruff in pyproject.toml's dev dependencies
-      RUFF: ruff==0.17.6
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      # pipx is on the runner: no Python setup or install step
+      - uses: ./.github/actions/setup-uv
+      # The lint group holds only ruff, at the version in uv.lock
       - name: Formatting with ruff
-        run: pipx run ${RUFF} format --diff .
+        run: uv run --locked --only-group lint ruff format --diff .
       - name: Lint with ruff
-        run: pipx run ${RUFF} check .
+        run: uv run --locked --only-group lint ruff check .
 
   Tests:
-    name: Tests (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
+    name: Tests (Python ${{matrix.python-version}})
     needs: Lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11']
-        poetry-version: ['1.4.2']
+        python-version: ['3.13', '3.14']
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-uv
         with:
           python-version: ${{matrix.python-version}}
-      - name: Install Poetry
-        run: pipx install poetry==${{matrix.poetry-version}}
-      - name: Install Dependencies using Poetry
-        run: poetry install
+      # The default install first: it must work without the plot extra
+      - name: Install dependencies
+        run: uv sync --locked
       - name: Run tests
-        run: poetry run pytest
+        run: uv run pytest
       - name: Convert air mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
-      - name: Convert LiDryer mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
+        run: uv run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
+      # Only the qssa -v test needs the plot extra: the others ran above.
+      # CEPTR_REQUIRE_PLOT makes it fail, not skip, if the extra lacks a package.
+      - name: Run tests with the plot extra
+        run: uv run --locked --extra plot pytest -k qssa_visualize
+        env:
+          CEPTR_REQUIRE_PLOT: 1
+
+  # The committed mechanisms must be what CEPTR generates from uv.lock: when
+  # CEPTR, the mechanisms, .clang-format or the workflows change
+  # (has-mechanism-changes, detect-changes.yml).
+  Mechanisms:
+    needs: Lint
+    if: inputs.mechanisms
+    runs-on: ubuntu-latest
+    env:
+      # An expected failure, until the PR that regenerates the committed
+      # mechanisms (stale since #729's generator fixes) sets this to false:
+      # the check must then fail, and the job fails if it passes, so that
+      # PR cannot leave this set. Until then, differences only warn: the job
+      # summary lists them, for review.
+      EXPECT_STALE: true
+    steps:
+      # The PR's head, not GitHub's merge commit, so the patch applies to
+      # the PR branch
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-uv
+      - name: Install dependencies
+        run: uv sync --locked
+      # convert -l and the QSS stages write different directories: run them
+      # at once (convert -lq ends on one long symbolic Jacobian)
+      - name: Regenerate the mechanisms
+        run: |
+          status=0
+          uv run convert -l ${{github.workspace}}/Mechanisms/list_mech > ${{runner.temp}}/convert.log 2>&1 &
+          convert=$!
+          { uv run qssa -lq ${{github.workspace}}/Mechanisms/list_qss_mech &&
+            uv run convert -lq ${{github.workspace}}/Mechanisms/list_qss_mech; } || status=$?
+          wait "${convert}" || status=$?
+          cat ${{runner.temp}}/convert.log
+          exit "${status}"
+      - name: Compare with the committed mechanisms
+        run: |
+          # The fitted transport coefficients (%.8E) may differ in their last digit
+          # (CPU-dependent numpy/LAPACK rounding); everything else must match. Files
+          # with only such differences are restored, so the patch holds only the rest.
+          # Exit status 1 is a difference; anything else is a failure of the check.
+          log=${{runner.temp}}/check.log
+          status=0
+          # pipefail: the status is check-mechanisms's
+          uv run --locked check-mechanisms --restore-tolerated | tee "${log}" || status=$?
+          {
+            echo '### Regenerated mechanisms'
+            echo '```'
+            head -n 200 "${log}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          case "${status}" in
+            0)
+              if [ "${EXPECT_STALE}" = true ]; then
+                echo "::error::The committed mechanisms now match what CEPTR generates: set EXPECT_STALE to false in ceptr.yml."
+                exit 1
+              fi
+              exit 0 ;;
+            1) ;;
+            *)
+              echo "::error::check-mechanisms failed (exit status ${status}): nothing was compared."
+              exit "${status}" ;;
+          esac
+          git add --intent-to-add -- ${{github.workspace}}/Mechanisms
+          git diff --binary -- ${{github.workspace}}/Mechanisms > ${{runner.temp}}/mechanisms.patch
+          how="Download the patch with 'gh run download ${{github.run_id}} -n regenerated-mechanisms' and apply it with 'git apply mechanisms.patch'."
+          if [ "${EXPECT_STALE}" = true ]; then
+            echo "::warning::Expected failure: the committed mechanisms differ from what CEPTR generates until they are regenerated. ${how}"
+            exit 0
+          fi
+          echo "::error::The committed mechanisms differ from what CEPTR generates. ${how}"
+          exit 1
+      # Whenever there is a patch, so an expected failure still uploads it
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: regenerated-mechanisms
+          path: ${{runner.temp}}/mechanisms.patch
+          if-no-files-found: ignore
