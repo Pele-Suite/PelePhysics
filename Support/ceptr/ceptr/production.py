@@ -164,13 +164,15 @@ def production_rate(
         # kfs
         cw.writer(fstream, cw.comment("Evaluate the kfs"))
         cw.writer(fstream, "[[maybe_unused]] amrex::Real k_f, Corr;")
+        # each declared once, for the falloff forms that use it
+        if ntroe > 0 or nsri > 0 or nlindemann > 0:
+            cw.writer(fstream, "amrex::Real redP, F;")
+        if ntroe > 0 or nsri > 0:
+            cw.writer(fstream, "amrex::Real logPred;")
         if ntroe > 0:
-            cw.writer(
-                fstream,
-                "amrex::Real redP, F, logPred, logFcent, troe_c, troe_n, troe, F_troe;",
-            )
+            cw.writer(fstream, "amrex::Real logFcent, troe_c, troe_n, troe, F_troe;")
         if nsri > 0:
-            cw.writer(fstream, "amrex::Real redP, F, X, F_sri;")
+            cw.writer(fstream, "amrex::Real X, F_sri;")
         cw.writer(fstream)
 
         # Loop like you're going through them in the mech.Linp order
