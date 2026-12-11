@@ -930,6 +930,18 @@ def plog_rate(rates, plog_pressure, ctuc, aeuc):
     return pef, beta, ae, plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
 
 
+def integer_power_of_t(beta, max_power=3):
+    """Return T^beta as a C++ product of T or invT, or None.
+
+    For a nonzero integral beta up to max_power in magnitude, T^beta is a
+    product, which needs no exp(beta * logT).
+    """
+    if beta == 0 or beta != int(beta) or abs(beta) > max_power:
+        return None
+    factor = "T" if beta > 0 else "invT"
+    return "(" + " * ".join([factor] * abs(int(beta))) + ")"
+
+
 def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True):
     """Return k_f and dln(k_f)/dT as C++, and k_f as symengine if syms is given.
 
@@ -947,10 +959,11 @@ def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True
     beta_s = f"({beta:.15g})" if beta_parens else f"{beta:.15g}"
     k_f = f"{pef:.15g}"
     k_smp = pef
+    t_power = integer_power_of_t(beta)
     if beta == 0 and ae_r == 0:
         dlnkfdt = "0.0"
     elif ae_r == 0:
-        k_f += f" * exp({beta_s} * logT)"
+        k_f += f" * {t_power}" if t_power else f" * exp({beta_s} * logT)"
         dlnkfdt = f"{beta:.15g} * invT"
         if syms is not None:
             k_smp *= sme.exp(beta * syms.logT_smp)
@@ -959,6 +972,11 @@ def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True
         dlnkfdt = f"({ae_r:.15g}) * invT2"
         if syms is not None:
             k_smp *= sme.exp(-ae_r * syms.invT_smp)
+    elif t_power:
+        k_f += f" * {t_power} * exp(-({ae_r:.15g}) * invT)"
+        dlnkfdt = f"{beta:.15g} * invT + ({ae_r:.15g}) * invT2"
+        if syms is not None:
+            k_smp *= sme.exp(beta * syms.logT_smp - ae_r * syms.invT_smp)
     else:
         k_f += f" * exp({beta_s} * logT - ({ae_r:.15g}) * invT)"
         dlnkfdt = f"{beta:.15g} * invT + ({ae_r:.15g}) * invT2"

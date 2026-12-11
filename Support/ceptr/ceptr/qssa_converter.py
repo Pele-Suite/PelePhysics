@@ -1901,8 +1901,8 @@ def qssa_component_functions(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_k_f_qss"
-        + "(const amrex::Real /*T*/, const amrex::Real invT, const amrex::Real logT,"
-        " amrex::Real * k_f)",
+        + "([[maybe_unused]] const amrex::Real T, const amrex::Real invT,"
+        " const amrex::Real logT, amrex::Real * k_f)",
     )
     cw.writer(fstream, "{")
     for index, qssa_reac in enumerate(reaction_info.qssa_reactions):
