@@ -1193,9 +1193,7 @@ def ajac_reaction_d(
             )
             if dqdc_s:
                 symb_k = species_info.all_species_list[k]
-                cw.writer(fstream, cw.comment(f"d()/d[{symb_k}]"))
                 cw.writer(fstream, f"dqdci = {dqdc_s};")
-                #
                 for m in sorted(all_dict.keys()):
                     if all_dict[m][1] != 0:
                         s1 = (
@@ -1284,7 +1282,6 @@ def ajac_reaction_d(
                 syms,
             )
             if dqdc_s:
-                cw.writer(fstream, cw.comment(f"d()/d[{all_wqss_dict[k][0]}]"))
                 cw.writer(fstream, f"dqdci = {dqdc_s};")
                 if (
                     reaction.reversible
@@ -1302,7 +1299,6 @@ def ajac_reaction_d(
                                 f"dwdot[{all_wqss_dict[m][0]}]/d[{all_wqss_dict[k][0]}]"
                             )
                             cw.writer(fstream, s1.ljust(30) + s2)
-        cw.writer(fstream, cw.comment("d()/dT"))
         for m in sorted(all_dict.keys()):
             if all_dict[m][1] != 0:
                 s1 = (
