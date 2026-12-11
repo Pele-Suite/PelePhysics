@@ -92,6 +92,14 @@ ReactorCvode::initCvode(
 {
   int flag = CVodeSetUserData(a_cvode_mem, static_cast<void*>(a_udata));
 
+  // Set the maximum order before CVodeInit: CVodeInit allocates the
+  // qmax + 1 history vectors (zn), and a later CVodeSetMaxOrd lowers the
+  // order without freeing the vectors above it
+  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
+  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
+    return (1);
+  }
+
   // Call CVodeInit to initialize the integrator memory and specify the user's
   // right hand side function, the initial time, and initial dependent variable
   // vector a_y.
@@ -242,10 +250,6 @@ ReactorCvode::initCvode(
   if (utils::check_flag(&flag, "CVodeSetMaxNumSteps", 1)) {
     return (1);
   }
-  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
-  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1)) {
-    return (1);
-  }
   if (a_LS != nullptr) {
     flag = CVodeSetJacEvalFrequency(a_cvode_mem, 100); // Max Jac age
     if (utils::check_flag(&flag, "CVodeSetJacEvalFrequency", 1) != 0) {
@@ -285,6 +289,14 @@ ReactorCvode::initCvode(
   // Set the pointer to user-defined data
   int flag = CVodeSetUserData(a_cvode_mem, a_udata);
   if (utils::check_flag(&flag, "CVodeSetUserData", 1) != 0) {
+    return (1);
+  }
+
+  // Set the maximum order before CVodeInit: CVodeInit allocates the
+  // qmax + 1 history vectors (zn), and a later CVodeSetMaxOrd lowers the
+  // order without freeing the vectors above it
+  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
+  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
     return (1);
   }
 
@@ -522,10 +534,6 @@ ReactorCvode::initCvode(
   }
   flag = CVodeSetMaxNumSteps(a_cvode_mem, m_cvode_maxstep); // Max substeps
   if (utils::check_flag(&flag, "CVodeSetMaxNumSteps", 1) != 0) {
-    return (1);
-  }
-  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder); // Max order
-  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
     return (1);
   }
   if (a_LS != nullptr) {
