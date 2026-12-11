@@ -837,14 +837,23 @@ TurbInflow::prepare_planes(
   // below use the same z
   z = wrap_plane_time(a_tp, z);
 
-  if ((z < a_tp.szlo) || (z >= a_tp.szhi)) {
-    if (a_tp.verbose > 1) {
-      amrex::Print() << "Reading new data because "
-                     << (a_tp.istimeplanes ? "t" : "z") << " = " << z
-                     << " is outside the range [" << a_tp.szlo << ", "
-                     << a_tp.szhi << ")" << std::endl;
+  // add_turb runs inside boundary fills, which OpenMP threads call
+  // concurrently (one per tile): one thread (re)loads the chunk -- and
+  // allocates it on the first read -- while the others wait, then find it
+  // loaded. Every thread of a fill samples at the same z.
+#ifdef AMREX_USE_OMP
+#pragma omp critical(turbinflow_read_planes)
+#endif
+  {
+    if ((z < a_tp.szlo) || (z >= a_tp.szhi)) {
+      if (a_tp.verbose > 1) {
+        amrex::Print() << "Reading new data because "
+                       << (a_tp.istimeplanes ? "t" : "z") << " = " << z
+                       << " is outside the range [" << a_tp.szlo << ", "
+                       << a_tp.szhi << ")" << std::endl;
+      }
+      read_turb_planes(a_tp, z);
     }
-    read_turb_planes(a_tp, z);
   }
 
   k0 = -1;
