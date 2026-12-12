@@ -16,3 +16,13 @@ cd $FUELLIB_DIR/source
 python Export4Pele.py --fuel_name posf10264 --units cgs --liq_prop_model mp
 ~~~
 
+## Source
+
+93 species, 0 reactions.
+
+```bibtex
+@misc{FuelLib,
+  title = {{FuelLib}: fuel property library},
+  howpublished = {\url{https://github.com/NREL/fuellib}}
+}
+```
