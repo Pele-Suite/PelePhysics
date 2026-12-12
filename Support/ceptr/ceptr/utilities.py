@@ -21,8 +21,9 @@ KC_T_HIGH = 10000.0
 
 
 def intersection(lst1, lst2):
-    """Return intersection of two lists."""
-    return list(set(lst1).intersection(lst2))
+    """Return the items of lst1 that are in lst2, once each, in lst1's order."""
+    in_lst2 = set(lst2)
+    return list(dict.fromkeys(x for x in lst1 if x in in_lst2))
 
 
 def format_number(value):
@@ -414,101 +415,41 @@ def write_gibbs_exp(fstream, mechanism, species_info, g_rt="g_RT", g_rt_qss="g_R
 
 
 def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
-    """Return sorted kc exponent argument."""
-    record_symbolic_operations = True
-    if syms is None:
-        record_symbolic_operations = False
+    """Return the kc exponent argument, sum(nu * g_RT) over the species.
+
+    nu is the net coefficient (reactants minus products, kc_net_coefficients),
+    so a species on both sides, such as a catalyst, appears once or not at
+    all. The terms are in species order, the non-QSS species first. With syms,
+    also return the sympy expression.
+    """
+    net = kc_net_coefficients(reaction)
+    n_species = species_info.n_species
     terms = []
-    if record_symbolic_operations:
-        terms_smp = []
-    for _ in range(species_info.n_species):
-        terms.append("")
-        if record_symbolic_operations:
-            terms_smp.append(0.0)
-    terms_qss = []
-    if record_symbolic_operations:
-        terms_qss_smp = []
-    for _ in range(species_info.n_qssa_species):
-        terms_qss.append("")
-        if record_symbolic_operations:
-            terms_qss_smp.append(0.0)
-
-    for symbol, coefficient in reaction.reactants.items():
-        if coefficient == 1.0:
-            factor = " + "
-            if record_symbolic_operations:
-                factor_smp = 1.0
-        else:
-            factor = f" + {format_number(coefficient)}*"
-            if record_symbolic_operations:
-                factor_smp = coefficient
-
+    for symbol, nu in net.items():
+        i = species_info.ordered_idx_map[symbol]
         if symbol in species_info.qssa_species_list:
-            i = species_info.ordered_idx_map[symbol] - species_info.n_species
-            terms_qss[i] += f"{factor}g_RT_qss[{i}]"
-            if record_symbolic_operations:
-                factor_smp = syms.convert_symb_to_int(factor_smp)
-                terms_qss_smp[i] += factor_smp * syms.g_RT_qss_smp[i]
+            ref = f"g_RT_qss[{i - n_species}]"
+            ref_smp = syms.g_RT_qss_smp[i - n_species] if syms else None
         else:
-            i = species_info.ordered_idx_map[symbol]
-            terms[i] += f"{factor}g_RT[{i}]"
-            if record_symbolic_operations:
-                factor_smp = syms.convert_symb_to_int(factor_smp)
-                terms_smp[i] += factor_smp * syms.g_RT_smp[i]
-
-    for symbol, coefficient in reaction.products.items():
-        if coefficient == 1.0:
-            factor = " - "  # flip the signs
-            if record_symbolic_operations:
-                factor_smp = -1.0
-        else:
-            factor = f" - {format_number(coefficient)}*"
-            if record_symbolic_operations:
-                factor_smp = -coefficient
-
-        if symbol in species_info.qssa_species_list:
-            i = species_info.ordered_idx_map[symbol] - species_info.n_species
-            terms_qss[i] += f"{factor}g_RT_qss[{i}]"
-            if record_symbolic_operations:
-                factor_smp = syms.convert_symb_to_int(factor_smp)
-                terms_qss_smp[i] += factor_smp * syms.g_RT_qss_smp[i]
-        else:
-            i = species_info.ordered_idx_map[symbol]
-            terms[i] += f"{factor}g_RT[{i}]"
-            if record_symbolic_operations:
-                factor_smp = syms.convert_symb_to_int(factor_smp)
-                terms_smp[i] += factor_smp * syms.g_RT_smp[i]
+            ref = f"g_RT[{i}]"
+            ref_smp = syms.g_RT_smp[i] if syms else None
+        terms.append((i, nu, ref, ref_smp))
+    terms.sort(key=lambda t: t[0])
 
     dg = ""
-    if record_symbolic_operations:
-        dg_smp = 0
-    for i in range(species_info.n_species):
-        if terms[i]:
-            dg += terms[i]
-            if record_symbolic_operations:
-                dg_smp += terms_smp[i]
-    for i in range(species_info.n_qssa_species):
-        if terms_qss[i]:
-            dg += terms_qss[i]
-            if record_symbolic_operations:
-                dg_smp += terms_qss_smp[i]
+    dg_smp = 0
+    for _, nu, ref, ref_smp in terms:
+        sign = " + " if nu > 0 else " - "
+        coefficient = "" if abs(nu) == 1.0 else f"{format_number(abs(nu))}*"
+        dg += f"{sign}{coefficient}{ref}"
+        if syms:
+            dg_smp += syms.convert_symb_to_int(nu) * ref_smp
 
-    if dg[0:3] == " + ":
-        # print("p dg = ", dg)
-        # print("p dg_smp = ", dg_smp)
-        if record_symbolic_operations:
-            dg_smp = syms.convert_symb_to_int(dg_smp)
-            return dg[3:], dg_smp
-        else:
-            return dg[3:]
-    else:
-        # print("m dg = ", dg)
-        # print("m dg_smp = ", dg_smp)
-        if record_symbolic_operations:
-            dg_smp = syms.convert_symb_to_int(dg_smp)
-            return "-" + dg[3:], dg_smp
-        else:
-            return "-" + dg[3:]
+    # A reaction whose terms all cancel has Kc = 1
+    exparg = "0.0" if not dg else (dg[3:] if dg[1] == "+" else "-" + dg[3:])
+    if syms:
+        return exparg, syms.convert_symb_to_int(dg_smp)
+    return exparg
 
 
 # Floor of a falloff collider concentration that can be zero (see
@@ -667,6 +608,157 @@ def enhancement_d(mechanism, species_info, reaction, syms=None):
     return collider_concentration(
         species_info, reaction, syms, qss_species=False, int_coefficients=True
     )
+
+
+def has_enhancement(reaction):
+    """Return whether the rate of a reaction has a third-body enhancement."""
+    if reaction.rate.type == "falloff":
+        return True
+    if reaction.third_body is None:
+        return False
+    # A single collider with no default efficiency is in the phase space
+    return not (
+        len(reaction.third_body.efficiencies) == 1
+        and isclose(reaction.third_body.default_efficiency, 0.0)
+    )
+
+
+def shared_enhancements(mechanism, reaction_info, enhancement):
+    """Name the enhancements that more than one reaction uses.
+
+    enhancement(reaction) gives the C++ expression of a reaction's
+    enhancement. Returns a dict from each expression used by several
+    reactions to the name of the variable that holds it (write it with
+    write_shared_enhancements).
+    """
+    counts = Counter(
+        enhancement(mechanism.reaction(orig_idx))
+        for orig_idx in reaction_info.idxmap
+        if has_enhancement(mechanism.reaction(orig_idx))
+    )
+    shared = [expr for expr, count in counts.items() if count > 1]
+    return {expr: f"tb{i}" for i, expr in enumerate(shared)}
+
+
+def troe_fcent(troe):
+    """Return the C++ expression of Fcent for Troe coefficients (a, T3, T1[, T2])."""
+    terms = []
+    if abs(troe[1]) > 1.0e-100 and 1.0 - troe[0] != 0:
+        terms.append(f"{1.0 - troe[0]:.15g} * exp(-T * {1 / troe[1]:.15g})")
+    if abs(troe[2]) > 1.0e-100 and troe[0] != 0:
+        terms.append(f"{troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})")
+    if len(troe) == 4:
+        terms.append(f"exp({-troe[3]:.15g} * invT)")
+    return " + ".join(terms) if terms else "0.0"
+
+
+def write_troe(fstream, troe):
+    """Declare F_troe, the Troe broadening factor, from lnPred = ln(redP).
+
+    The blending is written in natural logarithms: with c = -0.4 - 0.67
+    log10(Fcent) and n = 0.75 - 1.27 log10(Fcent), multiplying c, n and
+    log10(Pr) by ln(10) leaves troe = (c + log10(Pr)) / (n - 0.14 (c +
+    log10(Pr))) unchanged and turns 10^(log10(Fcent) / (1 + troe^2)) into
+    exp(ln(Fcent) / (1 + troe^2)).
+    """
+    cw.writer(fstream, f"const amrex::Real lnFcent = log({troe_fcent(troe)});")
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe_cp = {-0.4 * cc.LN10!r} - 0.67 * lnFcent + lnPred;",
+    )
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe = troe_cp / ({0.75 * cc.LN10!r} - 1.27 * lnFcent"
+        " - 0.14 * troe_cp);",
+    )
+    cw.writer(fstream, "const amrex::Real F_troe = exp(lnFcent / (1.0 + troe * troe));")
+
+
+def uses_log_reduced_pressure(reaction):
+    """Return whether the falloff of a reaction is written from ln(Pr).
+
+    Troe blending needs ln(Pr), so its Pr is computed as exp(ln(Pr)), with
+    ln(Pr) from the log of the collider concentration and the Arrhenius
+    parameters (see ln_reduced_pressure).
+    """
+    return (
+        reaction.rate.type == "falloff"
+        and reaction.rate.sub_type == "Troe"
+        and not is_explicit_collider(reaction)
+    )
+
+
+def log_enhancements(mechanism, reaction_info, enhancement, names):
+    """Return the shared enhancements whose logarithm reactions use.
+
+    names is the result of shared_enhancements. These are the shared
+    enhancements of the reactions written from ln(Pr) whose collider
+    concentration is not floored (see has_collider_floor).
+    """
+    used = set()
+    for orig_idx in reaction_info.idxmap:
+        reaction = mechanism.reaction(orig_idx)
+        if uses_log_reduced_pressure(reaction) and not has_collider_floor(reaction):
+            name = names.get(enhancement(reaction))
+            if name is not None:
+                used.add(name)
+    return used
+
+
+def write_shared_enhancements(fstream, names, log_names=()):
+    """Declare the enhancements that more than one reaction uses.
+
+    For the names in log_names, ln<name>, their logarithm, too.
+    """
+    if not names:
+        return
+    cw.writer(fstream, cw.comment("third-body enhancements used by several reactions"))
+    for expr, name in names.items():
+        cw.writer(fstream, f"const amrex::Real {name} = {expr};")
+        if name in log_names:
+            cw.writer(fstream, f"const amrex::Real ln{name} = log({name});")
+    cw.writer(fstream)
+
+
+def has_log_collider(alpha, reaction, log_names):
+    """Return whether the logarithm of a collider concentration is declared.
+
+    alpha is the collider concentration of the reaction: its logarithm is
+    declared when it is a name in log_names (see write_shared_enhancements)
+    and the reaction does not floor it.
+    """
+    return alpha in log_names and not has_collider_floor(reaction)
+
+
+def ln_collider(alpha, reaction, log_names, var="Corr"):
+    """Return the C++ logarithm of the collider concentration var.
+
+    alpha is what write_collider set var to (see has_log_collider).
+    """
+    if has_log_collider(alpha, reaction, log_names):
+        return f"ln{alpha}"
+    return f"log({var})"
+
+
+def ln_reduced_pressure(ln_corr, pef, beta, ae, low_pef, low_beta, low_ae):
+    """Return the C++ ln(Pr) of a falloff, Pr = Corr * k_0 / k_inf.
+
+    ln_corr is the logarithm of the collider concentration (see
+    ln_collider). pef, beta and ae are the Arrhenius parameters of k_inf,
+    and low_pef, low_beta and low_ae of k_0, low_pef as a number scaled to
+    the units of pef times a concentration, the others as for
+    forward_rate_code. Writing ln(Pr) as a sum saves the division and the
+    logarithm of Pr.
+    """
+    ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
+    low_ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m
+    expr = f"{ln_corr} + ({log(low_pef / pef.m)!r})"
+    d_beta = float(low_beta) - float(beta)
+    if d_beta != 0:
+        expr += f" + ({d_beta!r}) * logT"
+    if low_ae_r != ae_r:
+        expr += f" - ({low_ae_r - ae_r!r}) * invT"
+    return expr
 
 
 def evaluate_plog(rates, plog_pressure):
@@ -838,6 +930,18 @@ def plog_rate(rates, plog_pressure, ctuc, aeuc):
     return pef, beta, ae, plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
 
 
+def integer_power_of_t(beta, max_power=3):
+    """Return T^beta as a C++ product of T or invT, or None.
+
+    For a nonzero integral beta up to max_power in magnitude, T^beta is a
+    product, which needs no exp(beta * logT).
+    """
+    if beta == 0 or beta != int(beta) or abs(beta) > max_power:
+        return None
+    factor = "T" if beta > 0 else "invT"
+    return "(" + " * ".join([factor] * abs(int(beta))) + ")"
+
+
 def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True):
     """Return k_f and dln(k_f)/dT as C++, and k_f as symengine if syms is given.
 
@@ -855,10 +959,11 @@ def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True
     beta_s = f"({beta:.15g})" if beta_parens else f"{beta:.15g}"
     k_f = f"{pef:.15g}"
     k_smp = pef
+    t_power = integer_power_of_t(beta)
     if beta == 0 and ae_r == 0:
         dlnkfdt = "0.0"
     elif ae_r == 0:
-        k_f += f" * exp({beta_s} * logT)"
+        k_f += f" * {t_power}" if t_power else f" * exp({beta_s} * logT)"
         dlnkfdt = f"{beta:.15g} * invT"
         if syms is not None:
             k_smp *= sme.exp(beta * syms.logT_smp)
@@ -867,6 +972,11 @@ def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True
         dlnkfdt = f"({ae_r:.15g}) * invT2"
         if syms is not None:
             k_smp *= sme.exp(-ae_r * syms.invT_smp)
+    elif t_power:
+        k_f += f" * {t_power} * exp(-({ae_r:.15g}) * invT)"
+        dlnkfdt = f"{beta:.15g} * invT + ({ae_r:.15g}) * invT2"
+        if syms is not None:
+            k_smp *= sme.exp(beta * syms.logT_smp - ae_r * syms.invT_smp)
     else:
         k_f += f" * exp({beta_s} * logT - ({ae_r:.15g}) * invT)"
         dlnkfdt = f"{beta:.15g} * invT + ({ae_r:.15g}) * invT2"

@@ -2304,27 +2304,104 @@ def ckchrgmass(fstream, species_info):
     cw.writer(fstream, "}")
 
 
+def write_mean_and_heat_capacity(fstream, mechanism, species_info, fname, mean, cap):
+    """Write fname(T, y, mean, cap): a mean energy and heat capacity in one pass.
+
+    mean and cap are (thermo routine, output) pairs, as in CKUBMS and CKCVBS
+    or CKHBMS and CKCPBS. One pass over the species evaluates both, each sum in
+    the same order and scaled as in its own routine, so both outputs are
+    bit-identical to the two routines.
+    """
+    r = (cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m
+    (mean_name, mean_out), (cap_name, cap_out) = mean, cap
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        cw.comment(f"{mean_out} and {cap_out} in mass units, in one pass"),
+    )
+    cw.writer(
+        fstream,
+        f"AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void {fname}"
+        + cc.sym
+        + "(const amrex::Real T, const amrex::Real y[],"
+        f" amrex::Real& {mean_out}, amrex::Real& {cap_out})",
+    )
+    cw.writer(fstream, "{")
+    cw.writer(fstream, "amrex::Real result_mean = 0.0;")
+    cw.writer(fstream, "amrex::Real result_cap = 0.0;")
+    models = cth.analyze_thermodynamics(mechanism, species_info.nonqssa_species_list)
+    cth.generate_thermo_routine(
+        fstream,
+        species_info,
+        mean_name,
+        models,
+        0,
+        None,
+        True,
+        outputs=[(mean_name, "result_mean"), (cap_name, "result_cap")],
+    )
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        f"const amrex::Real RT = {r:1.14e}*T; " + cw.comment("R*T"),
+    )
+    cw.writer(fstream, f"{mean_out} = result_mean * RT;")
+    cw.writer(fstream, f"{cap_out} = result_cap * {r:1.14e};")
+    cw.writer(fstream, "}")
+
+
+def ckubms_cvbs(fstream, mechanism, species_info):
+    """Write ckubms_cvbs: CKUBMS and CKCVBS in one pass."""
+    write_mean_and_heat_capacity(
+        fstream,
+        mechanism,
+        species_info,
+        "CKUBMS_CVBS",
+        ("speciesInternalEnergy", "ubms"),
+        ("cv_R", "cvbs"),
+    )
+
+
+def ckhbms_cpbs(fstream, mechanism, species_info):
+    """Write ckhbms_cpbs: CKHBMS and CKCPBS in one pass."""
+    write_mean_and_heat_capacity(
+        fstream,
+        mechanism,
+        species_info,
+        "CKHBMS_CPBS",
+        ("speciesEnthalpy", "hbms"),
+        ("cp_R", "cpbs"),
+    )
+
+
 def thermo_range(mechanism, species_list):
     """Return the temperature range over which every species' thermo is valid."""
     thermos = [mechanism.species(symbol).thermo for symbol in species_list]
     return max(t.min_temp for t in thermos), min(t.max_temp for t in thermos)
 
 
-def temp_given_ey(fstream, mechanism, species_list):
-    """Write temperature given internal energy."""
-    tmin, tmax = thermo_range(mechanism, species_list)
+def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
+    """Write GET_T_GIVEN_{v.upper()}Y: the temperature given a mean energy v.
 
-    cw.writer(fstream)
+    Newton iterations on the mean energy v (CK{mean}BMS) with heat capacity c
+    (CK{cap}BS), from the guess t, with a linear extrapolation outside the
+    range [tmin, tmax] where every species' thermo is defined. The mean energy
+    rises with T, so v lies below (above) its value at tmin (tmax) exactly when
+    the solution does: the bounds are evaluated only when the guess or an
+    iterate leaves the range, and each iteration evaluates v and c in one pass.
+    """
+    tmin, tmax = thermo_range(mechanism, species_list)
+    c = "cv" if v == "e" else "cp"
+    vmean = f"CK{mean}BMS"
+    ccap = f"CK{cap}BS"
     cw.writer(
         fstream,
-        cw.comment(
-            " get temperature given internal energy in mass units and mass fracs"
-        ),
+        cw.comment(f" get temperature given {quantity} in mass units and mass fracs"),
     )
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void"
-        " GET_T_GIVEN_EY(const amrex::Real e, const amrex::Real y[],"
+        f" GET_T_GIVEN_{v.upper()}Y(const amrex::Real {v}, const amrex::Real y[],"
         " amrex::Real& t, int& ierr)",
     )
     cw.writer(fstream, "{")
@@ -2337,112 +2414,85 @@ def temp_given_ey(fstream, mechanism, species_list):
     cw.writer(fstream, "#endif")
     cw.writer(
         fstream,
-        f"amrex::Real tmin = {tmin};" + cw.comment("max lower bound for thermo def"),
+        f"const amrex::Real tmin = {tmin};"
+        + cw.comment("max lower bound for thermo def"),
     )
-
     cw.writer(
         fstream,
-        f"amrex::Real tmax = {tmax};" + cw.comment("min upper bound for thermo def"),
+        f"const amrex::Real tmax = {tmax};"
+        + cw.comment("min upper bound for thermo def"),
     )
-    cw.writer(fstream, "amrex::Real e1,emin,emax,cv,t1,dt;")
-    cw.writer(fstream, "CKUBMS(tmin, y, emin);")
-    cw.writer(fstream, "CKUBMS(tmax, y, emax);")
-    cw.writer(fstream, "if (e < emin) {")
-    cw.writer(fstream, cw.comment("Linear Extrapolation below tmin"))
-    cw.writer(fstream, "CKCVBS(tmin, y, cv);")
-    cw.writer(fstream, "t = tmin - (emin-e)/cv;")
-    cw.writer(fstream, "ierr = 1;")
-    cw.writer(fstream, "return;")
-    cw.writer(fstream, "}")
-    cw.writer(fstream, "if (e > emax) {")
-    cw.writer(fstream, cw.comment("Linear Extrapolation above tmax"))
-    cw.writer(fstream, "CKCVBS(tmax, y, cv);")
-    cw.writer(fstream, "t = tmax - (emax-e)/cv;")
-    cw.writer(fstream, "ierr = 1;")
-    cw.writer(fstream, "return;")
-    cw.writer(fstream, "}")
-    cw.writer(fstream, "t1 = t;")
+    cw.writer(fstream, f"amrex::Real {v}1, {v}b, {c}, dt;")
+    cw.writer(fstream, "amrex::Real t1 = t;")
+    cw.writer(
+        fstream,
+        cw.comment("the bounds are evaluated once the solution may lie outside"),
+    )
+    cw.writer(fstream, "bool checked = false;")
     cw.writer(fstream, "if (t1 < tmin || t1 > tmax) {")
-    cw.writer(fstream, "t1 = tmin + (tmax-tmin)/(emax-emin)*(e-emin);")
+    cw.writer(fstream, f"amrex::Real {v}min, {v}max;")
+    cw.writer(fstream, f"{vmean}(tmin, y, {v}min);")
+    cw.writer(fstream, f"{vmean}(tmax, y, {v}max);")
+    cw.writer(fstream, f"if ({v} < {v}min) {{")
+    cw.writer(fstream, cw.comment("Linear Extrapolation below tmin"))
+    cw.writer(fstream, f"{ccap}(tmin, y, {c});")
+    cw.writer(fstream, f"t = tmin - ({v}min-{v})/{c};")
+    cw.writer(fstream, "ierr = 1;")
+    cw.writer(fstream, "return;")
+    cw.writer(fstream, "}")
+    cw.writer(fstream, f"if ({v} > {v}max) {{")
+    cw.writer(fstream, cw.comment("Linear Extrapolation above tmax"))
+    cw.writer(fstream, f"{ccap}(tmax, y, {c});")
+    cw.writer(fstream, f"t = tmax - ({v}max-{v})/{c};")
+    cw.writer(fstream, "ierr = 1;")
+    cw.writer(fstream, "return;")
+    cw.writer(fstream, "}")
+    cw.writer(fstream, f"t1 = tmin + (tmax-tmin)/({v}max-{v}min)*({v}-{v}min);")
+    cw.writer(fstream, "checked = true;")
     cw.writer(fstream, "}")
     cw.writer(fstream, "for (int i = 0; i < maxiter; ++i) {")
-    cw.writer(fstream, "CKUBMS(t1,y,e1);")
-    cw.writer(fstream, "CKCVBS(t1,y,cv);")
-    cw.writer(fstream, "dt = (e - e1) / cv;")
+    cw.writer(fstream, f"{vmean}_{c.upper()}BS(t1, y, {v}1, {c});")
+    cw.writer(fstream, f"dt = ({v} - {v}1) / {c};")
     cw.writer(fstream, "if (dt > 100.) { dt = 100.; }")
     cw.writer(fstream, "else if (dt < -100.) { dt = -100.; }")
     cw.writer(fstream, "else if (fabs(dt) < tol) {break;}")
     cw.writer(fstream, "t1 += dt;")
+    cw.writer(fstream, "if (!checked && (t1 < tmin || t1 > tmax)) {")
+    cw.writer(
+        fstream,
+        cw.comment(
+            "an iterate leaves the range first on the side of the solution,"
+            " if that is outside"
+        ),
+    )
+    cw.writer(fstream, "checked = true;")
+    cw.writer(fstream, "const amrex::Real tb = (t1 < tmin) ? tmin : tmax;")
+    cw.writer(fstream, f"{vmean}(tb, y, {v}b);")
+    cw.writer(fstream, f"if ((t1 < tmin) ? ({v} < {v}b) : ({v} > {v}b)) {{")
+    cw.writer(fstream, cw.comment("Linear Extrapolation beyond the bound"))
+    cw.writer(fstream, f"{ccap}(tb, y, {c});")
+    cw.writer(fstream, f"t = tb - ({v}b-{v})/{c};")
+    cw.writer(fstream, "ierr = 1;")
+    cw.writer(fstream, "return;")
+    cw.writer(fstream, "}")
+    cw.writer(fstream, "}")
     cw.writer(fstream, "}")
     cw.writer(fstream, "t = t1;")
     cw.writer(fstream, "ierr = 0;")
     cw.writer(fstream, "}")
     cw.writer(fstream)
+
+
+def temp_given_ey(fstream, mechanism, species_list):
+    """Write temperature given internal energy."""
+    write_temp_given(
+        fstream, mechanism, species_list, "internal energy", "e", "U", "CV"
+    )
 
 
 def temp_given_hy(fstream, mechanism, species_list):
     """Write temperature given enthalpy."""
-    tmin, tmax = thermo_range(mechanism, species_list)
-
-    cw.writer(
-        fstream,
-        cw.comment(" get temperature given enthalpy in mass units and mass fracs"),
-    )
-    cw.writer(
-        fstream,
-        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void"
-        " GET_T_GIVEN_HY(const amrex::Real h, const amrex::Real y[],"
-        " amrex::Real& t, int& ierr)",
-    )
-    cw.writer(fstream, "{")
-    cw.writer(fstream, "#ifdef CONVERGENCE")
-    cw.writer(fstream, "const int maxiter = 5000;")
-    cw.writer(fstream, "const amrex::Real tol = 1.e-12;")
-    cw.writer(fstream, "#else")
-    cw.writer(fstream, "const int maxiter = 200;")
-    cw.writer(fstream, "const amrex::Real tol = 1.e-6;")
-    cw.writer(fstream, "#endif")
-    cw.writer(
-        fstream,
-        f"amrex::Real tmin = {tmin};" + cw.comment("max lower bound for thermo def"),
-    )
-    cw.writer(
-        fstream,
-        f"amrex::Real tmax = {tmax};" + cw.comment("min upper bound for thermo def"),
-    )
-    cw.writer(fstream, "amrex::Real h1,hmin,hmax,cp,t1,dt;")
-    cw.writer(fstream, "CKHBMS(tmin, y, hmin);")
-    cw.writer(fstream, "CKHBMS(tmax, y, hmax);")
-    cw.writer(fstream, "if (h < hmin) {")
-    cw.writer(fstream, cw.comment("Linear Extrapolation below tmin"))
-    cw.writer(fstream, "CKCPBS(tmin, y, cp);")
-    cw.writer(fstream, "t = tmin - (hmin-h)/cp;")
-    cw.writer(fstream, "ierr = 1;")
-    cw.writer(fstream, "return;")
-    cw.writer(fstream, "}")
-    cw.writer(fstream, "if (h > hmax) {")
-    cw.writer(fstream, cw.comment("Linear Extrapolation above tmax"))
-    cw.writer(fstream, "CKCPBS(tmax, y, cp);")
-    cw.writer(fstream, "t = tmax - (hmax-h)/cp;")
-    cw.writer(fstream, "ierr = 1;")
-    cw.writer(fstream, "return;")
-    cw.writer(fstream, "}")
-    cw.writer(fstream, "t1 = t;")
-    cw.writer(fstream, "if (t1 < tmin || t1 > tmax) {")
-    cw.writer(fstream, "t1 = tmin + (tmax-tmin)/(hmax-hmin)*(h-hmin);")
-    cw.writer(fstream, "}")
-    cw.writer(fstream, "for (int i = 0; i < maxiter; ++i) {")
-    cw.writer(fstream, "CKHBMS(t1,y,h1);")
-    cw.writer(fstream, "CKCPBS(t1,y,cp);")
-    cw.writer(fstream, "dt = (h - h1) / cp;")
-    cw.writer(fstream, "if (dt > 100.) { dt = 100.; }")
-    cw.writer(fstream, "else if (dt < -100.) { dt = -100.; }")
-    cw.writer(fstream, "else if (fabs(dt) < tol) {break;}")
-    cw.writer(fstream, "t1 += dt;")
-    cw.writer(fstream, "}")
-    cw.writer(fstream, "t = t1;")
-    cw.writer(fstream, "ierr = 0;")
-    cw.writer(fstream, "}")
+    write_temp_given(fstream, mechanism, species_list, "enthalpy", "h", "H", "CP")
 
 
 # NEED TO DEAL WITH THIS WHEN QSS

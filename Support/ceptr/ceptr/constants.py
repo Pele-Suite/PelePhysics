@@ -1,9 +1,12 @@
 """Constants."""
 
+from math import log
+
 import cantera as ct
 from pint import UnitRegistry
 
 smallnum = 1e-100
+LN10 = log(10.0)
 ureg = UnitRegistry()
 ureg.default_system = "mks"
 kb = (ct.boltzmann * ureg.joule / ureg.kelvin).to(ureg.erg / ureg.kelvin).m

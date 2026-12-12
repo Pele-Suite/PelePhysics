@@ -81,70 +81,60 @@ def variables_nasa7(name):
     """Return the variables needed for NASA7 polynomials."""
     dct = {
         "cv_R": {
-            "T4": True,
             "inv_temp": False,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": False,
         },
         "cp_R": {
-            "T4": True,
             "inv_temp": False,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": False,
         },
         "gibbs": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": True,
         },
         "gibbs_qss": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": True,
         },
         "helmholtz": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": True,
         },
         "speciesInternalEnergy": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": False,
         },
         "speciesEnthalpy": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": False,
         },
         "speciesEnthalpy_qss": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": False,
         },
         "speciesEntropy": {
-            "T4": True,
             "inv_temp": False,
             "inv_temp2": False,
             "inv_temp3": False,
             "log_temp": True,
         },
         "dcvpRdT": {
-            "T4": False,
             "inv_temp": False,
             "inv_temp2": False,
             "inv_temp3": False,
@@ -158,70 +148,60 @@ def variables_nasa9(name):
     """Return the variables needed for NASA9 polynomials."""
     dct = {
         "cv_R": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": False,
         },
         "cp_R": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": False,
         },
         "gibbs": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": True,
         },
         "gibbs_qss": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": True,
         },
         "helmholtz": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": True,
         },
         "speciesInternalEnergy": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": True,
         },
         "speciesEnthalpy": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": True,
         },
         "speciesEnthalpy_qss": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": True,
         },
         "speciesEntropy": {
-            "T4": True,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": False,
             "log_temp": True,
         },
         "dcvpRdT": {
-            "T4": False,
             "inv_temp": True,
             "inv_temp2": True,
             "inv_temp3": True,
@@ -243,18 +223,10 @@ def analyze_thermodynamics(mechanism, species_list):
         if mtype == "nasa7":
             dct["coefficients"] = [model.coeffs[1:8]]
             if not np.allclose(model.coeffs[1:8], model.coeffs[8:15], atol=1e-22):
-                dct["interval"] = [model.coeffs[0]]
+                dct["interval"] = [float(model.coeffs[0])]
                 dct["coefficients"] = [model.coeffs[8:15], model.coeffs[1:8]]
         elif mtype == "nasa9":
-            nzones = int(model.coeffs[0])
-            dct["coefficients"] = [
-                model.coeffs[3 + 11 * x : 12 + 11 * x] for x in range(nzones)
-            ]
-            for c in dct["coefficients"]:
-                assert len(c) == 9, "NASA9 polynomial coefficients must be of length 9."
-            min_bounds = [model.coeffs[1 + 11 * x] for x in range(nzones)]
-            max_bounds = [model.coeffs[2 + 11 * x] for x in range(nzones)]
-            dct["interval"] = sorted(list(set(min_bounds) & set(max_bounds)))
+            dct["coefficients"], dct["interval"] = nasa9_zones(model)
 
         models.append(dct)
 
@@ -269,8 +241,19 @@ def generate_thermo_routine(
     qss_flag,
     syms=None,
     inline=False,
+    outputs=None,
 ):
-    """Write a thermodynamics routine."""
+    """Write a thermodynamics routine.
+
+    With inline, the routine's body accumulates the mass-weighted mean of name
+    into result. outputs, a list of (name, result variable) pairs, accumulates
+    several means in one pass over the species, each in the same order as on
+    its own, so that each sum is bit-identical to the single-output one.
+    """
+    if outputs is None:
+        outputs = [(name, "result")]
+    else:
+        assert inline and not syms, "Several outputs only for inline sums"
     if not inline:
         cw.writer(
             fstream,
@@ -282,25 +265,21 @@ def generate_thermo_routine(
         cw.writer(fstream, "{")
 
     variables = {
-        "T4": False,
         "inv_temp": False,
         "inv_temp2": False,
         "inv_temp3": False,
         "log_temp": False,
     }
     for model in models:
-        if model["type"] == "nasa7":
-            mvars = variables_nasa7(name)
-        elif model["type"] == "nasa9":
-            mvars = variables_nasa9(name)
+        for oname, _ in outputs:
+            if model["type"] == "nasa7":
+                mvars = variables_nasa7(oname)
+            elif model["type"] == "nasa9":
+                mvars = variables_nasa9(oname)
 
-        for k, v in mvars.items():
-            variables[k] = v if v else variables[k]
+            for k, v in mvars.items():
+                variables[k] = v if v else variables[k]
 
-    cw.writer(fstream, "const amrex::Real T2 = T*T;")
-    cw.writer(fstream, "const amrex::Real T3 = T*T2;")
-    if variables["T4"]:
-        cw.writer(fstream, "const amrex::Real T4 = T*T3;")
     if variables["inv_temp"]:
         cw.writer(fstream, "const amrex::Real invT = 1.0 / T;")
     if variables["inv_temp2"]:
@@ -365,39 +344,46 @@ def generate_thermo_routine(
 
             for model in [x for x in models if x["interval"] == interval]:
                 species = model["species"]
-                if model["type"] == "nasa7":
-                    expression_generator = expression_map_nasa7(name)
-                elif model["type"] == "nasa9":
-                    expression_generator = expression_map_nasa9(name)
-
                 index = (
                     species_info.ordered_idx_map[species.name] - species_info.n_species
                     if qss_flag
                     else species_info.ordered_idx_map[species.name]
                 )
                 cw.writer(fstream, cw.comment(f"species {index}: {species.name}"))
-                cw.writer(
-                    fstream,
-                    (f"result += y[{index}] * (" if inline else f"species[{index}] ="),
-                )
-                if syms:
-                    models_smp = (
-                        syms.models_smp_tmp if not qss_flag else syms.models_qss_smp_tmp
+                for oname, result in outputs:
+                    if model["type"] == "nasa7":
+                        expression_generator = expression_map_nasa7(oname)
+                    elif model["type"] == "nasa9":
+                        expression_generator = expression_map_nasa9(oname)
+
+                    cw.writer(
+                        fstream,
+                        (
+                            f"{result} += y[{index}] * ("
+                            if inline
+                            else f"species[{index}] ="
+                        ),
                     )
-                    model_smp = [
-                        x for x in models_smp if x["species"].name == species.name
-                    ][0]
-                    model_smp[name][k] = expression_generator(
-                        fstream, model["coefficients"][k], syms
-                    )
-                else:
-                    expression_generator(fstream, model["coefficients"][k])
-                if inline:
-                    spec_idx = species_info.ordered_idx_map[species.name]
-                    sp = species_info.nonqssa_species[spec_idx]
-                    imw = 1.0 / sp.weight
-                    cw.writer(fstream, f")* {imw:.16f}")
-                cw.writer(fstream, ";")
+                    if syms:
+                        models_smp = (
+                            syms.models_smp_tmp
+                            if not qss_flag
+                            else syms.models_qss_smp_tmp
+                        )
+                        model_smp = [
+                            x for x in models_smp if x["species"].name == species.name
+                        ][0]
+                        model_smp[name][k] = expression_generator(
+                            fstream, model["coefficients"][k], syms
+                        )
+                    else:
+                        expression_generator(fstream, model["coefficients"][k])
+                    if inline:
+                        spec_idx = species_info.ordered_idx_map[species.name]
+                        sp = species_info.nonqssa_species[spec_idx]
+                        imw = 1.0 / sp.weight
+                        cw.writer(fstream, f")* {imw:.16f}")
+                    cw.writer(fstream, ";")
 
             if len(interval) >= 1:
                 cw.writer(
@@ -504,6 +490,21 @@ def param2str(param, sfx="", fmt="+20.15e"):
     return f"{param:{fmt}} {sfx}" if param != 0.0 else ""
 
 
+def horner_t(coeffs):
+    """Write coeffs[0] T + coeffs[1] T^2 + ... in Horner form.
+
+    Returns a term for the param2str sums ("" when every coefficient is
+    zero), so that the polynomials need no T2, T3, T4 temporaries.
+    """
+    deg = max((k for k, c in enumerate(coeffs) if c != 0.0), default=-1)
+    if deg < 0:
+        return ""
+    poly = f"{coeffs[deg]:.15e}"
+    for c in reversed(coeffs[:deg]):
+        poly = f"{c:.15e} + T * ({poly})" if c != 0.0 else f"T * ({poly})"
+    return f"+T * ({poly})"
+
+
 def eval_cv_species(mechanism, species, temp):
     """Evaluate cv."""
     model = mechanism.species(species.name).thermo
@@ -516,12 +517,8 @@ def eval_cv_species(mechanism, species, temp):
 
 def cv_nasa7(fstream, parameters):
     """Write NASA7 polynomial for cv."""
-    expression = (
-        param2str(parameters[0] - 1.0)
-        + param2str(parameters[1], "* T")
-        + param2str(parameters[2], " * T2")
-        + param2str(parameters[3], "* T3")
-        + param2str(parameters[4], "* T4")
+    expression = param2str(parameters[0] - 1.0) + horner_t(
+        [parameters[1], parameters[2], parameters[3], parameters[4]]
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -549,23 +546,16 @@ def eval_cv_species_nasa7(model, temp):
 
 def cp_nasa7(fstream, parameters):
     """Write NASA7 polynomial for cp."""
-    expression = (
-        param2str(parameters[0])
-        + param2str(parameters[1], "* T")
-        + param2str(parameters[2], "* T2")
-        + param2str(parameters[3], "* T3")
-        + param2str(parameters[4], "* T4")
+    expression = param2str(parameters[0]) + horner_t(
+        [parameters[1], parameters[2], parameters[3], parameters[4]]
     )
     cw.writer(fstream, expression if expression else "0.0")
 
 
 def dcpdtemp_nasa7(fstream, parameters):
     """Write NASA7 polynomial for dcpdtemp."""
-    expression = (
-        param2str(parameters[1])
-        + param2str(parameters[2] * 2.0, "* T")
-        + param2str(parameters[3] * 3.0, "* T2")
-        + param2str(parameters[4] * 4.0, "* T3")
+    expression = param2str(parameters[1]) + horner_t(
+        [parameters[2] * 2.0, parameters[3] * 3.0, parameters[4] * 4.0]
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -576,10 +566,14 @@ def gibbs_nasa7(fstream, parameters, syms=None):
         param2str(parameters[5], "* invT")
         + param2str(parameters[0] - parameters[6], "")
         + param2str(-parameters[0], "* logT")
-        + param2str((-parameters[1] / 2), "* T")
-        + param2str((-parameters[2] / 6), "* T2")
-        + param2str((-parameters[3] / 12), "* T3")
-        + param2str((-parameters[4] / 20), "* T4")
+        + horner_t(
+            [
+                (-parameters[1] / 2),
+                (-parameters[2] / 6),
+                (-parameters[3] / 12),
+                (-parameters[4] / 20),
+            ]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -602,10 +596,14 @@ def helmholtz_nasa7(fstream, parameters, syms=None):
         param2str(parameters[5], "* invT")
         + param2str(parameters[0] - parameters[6] - 1.0, "")
         + param2str(-parameters[0], "* logT")
-        + param2str((-parameters[1] / 2), "* T")
-        + param2str((-parameters[2] / 6), "* T2")
-        + param2str((-parameters[3] / 12), "* T3")
-        + param2str((-parameters[4] / 20), "* T4")
+        + horner_t(
+            [
+                (-parameters[1] / 2),
+                (-parameters[2] / 6),
+                (-parameters[3] / 12),
+                (-parameters[4] / 20),
+            ]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -627,11 +625,10 @@ def internal_energy_nasa7(fstream, parameters, syms=None):
     """Write NASA7 polynomial for internal energy."""
     expression = (
         param2str(parameters[0] - 1.0, "")
-        + param2str(parameters[1] / 2, "* T")
-        + param2str(parameters[2] / 3, "* T2")
-        + param2str(parameters[3] / 4, "* T3")
-        + param2str(parameters[4] / 5, "* T4")
         + param2str(parameters[5], "* invT")
+        + horner_t(
+            [parameters[1] / 2, parameters[2] / 3, parameters[3] / 4, parameters[4] / 5]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -651,11 +648,10 @@ def enthalpy_nasa7(fstream, parameters, syms=None):
     """Write NASA7 polynomial for enthalpy."""
     expression = (
         param2str(parameters[0], "")
-        + param2str(parameters[1] / 2, "* T")
-        + param2str(parameters[2] / 3, "* T2")
-        + param2str(parameters[3] / 4, "* T3")
-        + param2str(parameters[4] / 5, "* T4")
         + param2str(parameters[5], "* invT")
+        + horner_t(
+            [parameters[1] / 2, parameters[2] / 3, parameters[3] / 4, parameters[4] / 5]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -674,11 +670,10 @@ def entropy_nasa7(fstream, parameters, syms=None):
     """Write NASA7 polynomial for entropy."""
     expression = (
         param2str(parameters[0], "* logT")
-        + param2str(parameters[1], "* T")
-        + param2str(parameters[2] / 2, "* T2")
-        + param2str(parameters[3] / 3, "* T3")
-        + param2str(parameters[4] / 4, "* T4")
         + param2str(parameters[6])
+        + horner_t(
+            [parameters[1], parameters[2] / 2, parameters[3] / 3, parameters[4] / 4]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -699,23 +694,28 @@ def cv_nasa9(fstream, parameters):
         param2str(parameters[0], "* invT2")
         + param2str(parameters[1], "* invT")
         + param2str(parameters[2] - 1.0)
-        + param2str(parameters[3], "* T")
-        + param2str(parameters[4], " * T2")
-        + param2str(parameters[5], "* T3")
-        + param2str(parameters[6], "* T4")
+        + horner_t([parameters[3], parameters[4], parameters[5], parameters[6]])
     )
     cw.writer(fstream, expression if expression else "0.0")
 
 
-def eval_cv_species_nasa9(model, temp):
-    """Evaluate cv with NASA9 polynomial."""
+def nasa9_zones(model):
+    """Return the coefficients of each NASA9 zone and the inner zone bounds.
+
+    The bounds are Python floats, so that they print the same with numpy 2.
+    """
     nzones = int(model.coeffs[0])
     coeffs = [model.coeffs[3 + 11 * x : 12 + 11 * x] for x in range(nzones)]
     for c in coeffs:
         assert len(c) == 9, "NASA9 polynomial coefficients must be of length 9."
-    min_bounds = [model.coeffs[1 + 11 * x] for x in range(nzones)]
-    max_bounds = [model.coeffs[2 + 11 * x] for x in range(nzones)]
-    interval = sorted(list(set(min_bounds) & set(max_bounds)))
+    min_bounds = {float(model.coeffs[1 + 11 * x]) for x in range(nzones)}
+    max_bounds = {float(model.coeffs[2 + 11 * x]) for x in range(nzones)}
+    return coeffs, sorted(min_bounds & max_bounds)
+
+
+def eval_cv_species_nasa9(model, temp):
+    """Evaluate cv with NASA9 polynomial."""
+    coeffs, interval = nasa9_zones(model)
     idx = bisect.bisect_left(interval, temp)
     parameters = coeffs[idx]
 
@@ -736,10 +736,7 @@ def cp_nasa9(fstream, parameters):
         param2str(parameters[0], "* invT2")
         + param2str(parameters[1], "* invT")
         + param2str(parameters[2])
-        + param2str(parameters[3], "* T")
-        + param2str(parameters[4], " * T2")
-        + param2str(parameters[5], "* T3")
-        + param2str(parameters[6], "* T4")
+        + horner_t([parameters[3], parameters[4], parameters[5], parameters[6]])
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -750,9 +747,7 @@ def dcpdtemp_nasa9(fstream, parameters):
         param2str(-parameters[0] * 2.0, "* invT3")
         + param2str(-parameters[1], "* invT2")
         + param2str(parameters[3])
-        + param2str(parameters[4] * 2.0, "* T")
-        + param2str(parameters[5] * 3.0, "* T2")
-        + param2str(parameters[6] * 4.0, "* T3")
+        + horner_t([parameters[4] * 2.0, parameters[5] * 3.0, parameters[6] * 4.0])
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -765,10 +760,14 @@ def gibbs_nasa9(fstream, parameters, syms=None):
         + param2str(parameters[1], "* logT * invT")
         + param2str(-parameters[2], "* logT")
         + param2str(parameters[2] - parameters[8], "")
-        + param2str((-parameters[3] / 2), "* T")
-        + param2str((-parameters[4] / 6), "* T2")
-        + param2str((-parameters[5] / 12), "* T3")
-        + param2str((-parameters[6] / 20), "* T4")
+        + horner_t(
+            [
+                (-parameters[3] / 2),
+                (-parameters[4] / 6),
+                (-parameters[5] / 12),
+                (-parameters[6] / 20),
+            ]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -795,10 +794,14 @@ def helmholtz_nasa9(fstream, parameters, syms=None):
         + param2str(parameters[1], "* logT * invT")
         + param2str(-parameters[2], "* logT")
         + param2str(parameters[2] - parameters[8] - 1.0, "")
-        + param2str((-parameters[3] / 2), "* T")
-        + param2str((-parameters[4] / 6), "* T2")
-        + param2str((-parameters[5] / 12), "* T3")
-        + param2str((-parameters[6] / 20), "* T4")
+        + horner_t(
+            [
+                (-parameters[3] / 2),
+                (-parameters[4] / 6),
+                (-parameters[5] / 12),
+                (-parameters[6] / 20),
+            ]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -824,11 +827,10 @@ def internal_energy_nasa9(fstream, parameters, syms=None):
         param2str(-parameters[0], "* invT2")
         + param2str(parameters[1], "* logT * invT")
         + param2str(parameters[2] - 1.0)
-        + param2str(parameters[3] / 2, "* T")
-        + param2str(parameters[4] / 3, "* T2")
-        + param2str(parameters[5] / 4, "* T3")
-        + param2str(parameters[6] / 5, "* T4")
         + param2str(parameters[7], "* invT")
+        + horner_t(
+            [parameters[3] / 2, parameters[4] / 3, parameters[5] / 4, parameters[6] / 5]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -852,11 +854,10 @@ def enthalpy_nasa9(fstream, parameters, syms=None):
         param2str(-parameters[0], "* invT2")
         + param2str(parameters[1], "* logT * invT")
         + param2str(parameters[2])
-        + param2str(parameters[3] / 2, "* T")
-        + param2str(parameters[4] / 3, "* T2")
-        + param2str(parameters[5] / 4, "* T3")
-        + param2str(parameters[6] / 5, "* T4")
         + param2str(parameters[7], "* invT")
+        + horner_t(
+            [parameters[3] / 2, parameters[4] / 3, parameters[5] / 4, parameters[6] / 5]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 
@@ -879,11 +880,10 @@ def entropy_nasa9(fstream, parameters, syms=None):
         param2str(-parameters[0] / 2, "* invT2")
         + param2str(-parameters[1], "* invT")
         + param2str(parameters[2], "* logT")
-        + param2str(parameters[3], "* T")
-        + param2str(parameters[4] / 2, "* T2")
-        + param2str(parameters[5] / 3, "* T3")
-        + param2str(parameters[6] / 4, "* T4")
         + param2str(parameters[8])
+        + horner_t(
+            [parameters[3], parameters[4] / 2, parameters[5] / 3, parameters[6] / 4]
+        )
     )
     cw.writer(fstream, expression if expression else "0.0")
 

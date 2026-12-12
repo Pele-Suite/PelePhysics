@@ -675,7 +675,7 @@ def update_group_needs(mechanism, species_info, reaction_info):
             print("... for group member: " + spec)
             # look at any additional needs that are not already
             # accounted for with the group
-            for need in list(
+            for need in sorted(
                 set(species_info.qssa_info.needs_running[spec])
                 - set(species_info.qssa_info.group[group_key])
             ):
@@ -718,7 +718,7 @@ def update_group_needs(mechanism, species_info, reaction_info):
                     update_needs_count += 1
             # look at any additional species (outside of the group)
             # that depend on the current group member
-            for needed in list(
+            for needed in sorted(
                 set(species_info.qssa_info.is_needed_running[spec])
                 - set(species_info.qssa_info.group[group_key])
             ):
@@ -981,12 +981,7 @@ def sort_qssa_solution_elements(mechanism, species_info, reaction_info, syms):
             direction = species_info.qssa_info.srnet[i][r]
 
             # Check if reaction contains other QSSA species
-            coupled = [
-                species
-                for species in list(
-                    set(species_info.sr_si[species_info.qssa_info.sr_rj == r])
-                )
-            ]
+            coupled = sorted(set(species_info.sr_si[species_info.qssa_info.sr_rj == r]))
             coupled_qssa = [species_info.qssa_species_list[j] for j in coupled]
 
             for species in coupled_qssa:
@@ -1437,7 +1432,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_qss_coeff"
-        + "(amrex::Real * k_f, amrex::Real * qf, amrex::Real * qr, const"
+        + "(const amrex::Real * k_f, amrex::Real * qf, amrex::Real * qr, const"
         " amrex::Real * sc,"
         + "const amrex::Real T, amrex::Real * g_RT, amrex::Real * g_RT_qss)",
     )
@@ -1462,11 +1457,11 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         # coeff1 = cc.Patm_pa
         # coeff2 = cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m
         # syms.refC_smp = coeff1 / coeff2 * syms.invT_smp
-        cw.writer(fstream, "const amrex::Real refCinv = 1. / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1. / refC;")
         # syms.refCinv_smp = 1.0 / syms.refC_smp
 
     cw.writer(fstream, cw.comment("compute the mixture concentration"))
-    cw.writer(fstream, "amrex::Real mixture = 0.0;")
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
     cw.writer(fstream, f"for (int i = 0; i < {species_info.n_species}; ++i)")
     cw.writer(fstream, "{")
     cw.writer(fstream, "mixture += sc[i];")
@@ -1646,80 +1641,30 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             redp_smp *= sme.exp(low_beta * syms.logT_smp - coeff * syms.invT_smp)
             if is_troe:
                 cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
+                cw.writer(fstream, "const amrex::Real lnPred = log(redP);")
+                cu.write_troe(fstream, troe)
+                cw.writer(fstream, "Corr = F * F_troe;")
                 f_smp = redp_smp / (1.0 + redp_smp)
-                cw.writer(fstream, "const amrex::Real logPred = log10(redP);")
                 log_pred_smp = sme.log(redp_smp, 10)
-                cw.writer(fstream, "const amrex::Real logFcent = log10(")
                 int_smp = 0
-                if abs(troe[1]) > 1.0e-100:
-                    if 1.0 - troe[0] != 0:
-                        cw.writer(
-                            fstream,
-                            f"    {1.0 - troe[0]:.15g} * exp(-T * {1 / troe[1]:.15g})",
-                        )
-                        first_factor = syms.convert_number_to_int(1.0 - troe[0])
-                        second_factor = syms.convert_number_to_int(-1 / troe[1])
-                        int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
-                else:
-                    cw.writer(fstream, "     0.0 ")
-                    int_smp += 0.0
-                if abs(troe[2]) > 1.0e-100:
-                    if troe[0] != 0:
-                        cw.writer(
-                            fstream,
-                            f"    + {troe[0]:.15g} * exp(-T * {1 / troe[2]:.15g})",
-                        )
-                        first_factor = syms.convert_number_to_int(troe[0])
-                        second_factor = syms.convert_number_to_int(-1 / troe[2])
-                        int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
-                else:
-                    cw.writer(fstream, "     0.0 ")
-                    int_smp += 0.0
+                if abs(troe[1]) > 1.0e-100 and 1.0 - troe[0] != 0:
+                    first_factor = syms.convert_number_to_int(1.0 - troe[0])
+                    second_factor = syms.convert_number_to_int(-1 / troe[1])
+                    int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
+                if abs(troe[2]) > 1.0e-100 and troe[0] != 0:
+                    first_factor = syms.convert_number_to_int(troe[0])
+                    second_factor = syms.convert_number_to_int(-1 / troe[2])
+                    int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
                 if ntroe == 4:
-                    if troe[3] < 0:
-                        cw.writer(
-                            fstream,
-                            f"    + exp({-troe[3]:.15g} * invT));",
-                        )
-                        first_factor = syms.convert_number_to_int(-troe[3])
-                        int_smp += sme.exp(first_factor * syms.invT_smp)
-                    else:
-                        cw.writer(
-                            fstream,
-                            f"    + exp(-{troe[3]:.15g} * invT));",
-                        )
-                        first_factor = syms.convert_number_to_int(-troe[3])
-                        int_smp += sme.exp(first_factor * syms.invT_smp)
-                else:
-                    cw.writer(fstream, "    + 0.0);")
-                    int_smp += 0.0
+                    first_factor = syms.convert_number_to_int(-troe[3])
+                    int_smp += sme.exp(first_factor * syms.invT_smp)
                 log_fcent_smp = sme.log(int_smp, 10)
-
-                cw.writer(
-                    fstream,
-                    "const amrex::Real troe_c = -0.4 - 0.67 * logFcent;",
-                )
                 troe_c_smp = -0.4 - 0.67 * log_fcent_smp
-                cw.writer(
-                    fstream,
-                    "const amrex::Real troe_n = 0.75 - 1.27 * logFcent;",
-                )
                 troe_n_smp = 0.75 - 1.27 * log_fcent_smp
-                cw.writer(
-                    fstream,
-                    "const amrex::Real troe = (troe_c + logPred)"
-                    + " / (troe_n - 0.14 * (troe_c + logPred));",
-                )
                 troe_smp = (troe_c_smp + log_pred_smp) / (
                     troe_n_smp - 0.14 * (troe_c_smp + log_pred_smp)
                 )
-                cw.writer(
-                    fstream,
-                    "const amrex::Real F_troe = exp(M_LN10 * logFcent /"
-                    " (1.0 + troe * troe));",
-                )
                 f_troe_smp = 10 ** (log_fcent_smp / (1.0 + troe_smp * troe_smp))
-                cw.writer(fstream, "Corr = F * F_troe;")
                 corr_smp = f_smp * f_troe_smp
                 if remove_forward:
                     cw.writer(fstream, cw.comment("Remove forward reaction"))
@@ -1831,8 +1776,6 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
 
         cw.writer(fstream, "}")
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     return
@@ -1958,8 +1901,8 @@ def qssa_component_functions(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_k_f_qss"
-        + "(const amrex::Real T, const amrex::Real invT, const amrex::Real logT,"
-        " amrex::Real * k_f)",
+        + "([[maybe_unused]] const amrex::Real T, const amrex::Real invT,"
+        " const amrex::Real logT, amrex::Real * k_f)",
     )
     cw.writer(fstream, "{")
     for index, qssa_reac in enumerate(reaction_info.qssa_reactions):
@@ -2036,8 +1979,6 @@ def qssa_component_functions(
         )
         cw.writer(fstream, f"k_f[{index}] = {k_f};")
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     # qssa concentrations
@@ -2045,7 +1986,8 @@ def qssa_component_functions(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void comp_sc_qss"
-        + "(amrex::Real * sc_qss, amrex::Real * qf_co, amrex::Real * qr_co)",
+        + "(amrex::Real * sc_qss, const amrex::Real * qf_co,"
+        " const amrex::Real * qr_co)",
     )
     cw.writer(fstream, "{")
 
@@ -2462,8 +2404,6 @@ def qssa_component_functions(
                     )
                 cw.writer(fstream)
 
-    cw.writer(fstream)
-    cw.writer(fstream, "return;")
     cw.writer(fstream, "}")
 
     return

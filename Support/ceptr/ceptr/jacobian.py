@@ -8,6 +8,16 @@ import ceptr.utilities as cu
 import ceptr.writer as cw
 
 
+def write_internal_energy_from_enthalpy(fstream, n_species):
+    """Write e_RT from h_RT: e/RT = h/RT - 1 for an ideal gas.
+
+    This saves evaluating the thermodynamic polynomials a second time.
+    """
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "e_RT[k] = h_RT[k] - 1.0;")
+    cw.writer(fstream, "}")
+
+
 def ajac(
     fstream,
     mechanism,
@@ -27,31 +37,37 @@ def ajac(
     else:
         cw.writer(fstream, cw.comment("compute the reaction Jacobian"))
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    if n_reactions > 0:
+    # Without reactions, and in the stubs that abort (QSS without the symbolic
+    # Jacobian, or no Jacobian), the arguments are unused
+    stub = species_info.n_qssa_species > 0 or not jacobian
+    if n_reactions > 0 and not stub:
         if precond:
             cw.writer(
                 fstream,
-                "void aJacobian_precond(amrex::Real *  J, const"
-                " amrex::Real *  sc, const amrex::Real T, const int HP)",
+                "void aJacobian_precond(amrex::Real * AMREX_RESTRICT J,"
+                " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+                " const int HP)",
             )
         else:
             cw.writer(
                 fstream,
-                "void aJacobian(amrex::Real * J, const amrex::Real * sc,"
-                " const amrex::Real T, const int consP)",
+                "void aJacobian(amrex::Real * AMREX_RESTRICT J,"
+                " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+                " const int consP)",
             )
     else:
+        j = "/*J*/" if stub else "J"
         if precond:
             cw.writer(
                 fstream,
-                "void aJacobian_precond(amrex::Real *  J, const"
+                f"void aJacobian_precond(amrex::Real * {j}, const"
                 " amrex::Real *  /*sc*/, const amrex::Real /*T*/, const"
                 " int /*HP*/)",
             )
         else:
             cw.writer(
                 fstream,
-                "void aJacobian(amrex::Real * J, const amrex::Real *"
+                f"void aJacobian(amrex::Real * {j}, const amrex::Real *"
                 " /*sc*/, const amrex::Real /*T*/, const int /*consP*/)",
             )
     cw.writer(fstream, "{")
@@ -110,12 +126,12 @@ def ajac(
                 fstream,
                 f"amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} / T;",
             )
-            cw.writer(fstream, "amrex::Real refCinv = 1.0 / refC;")
+            cw.writer(fstream, "[[maybe_unused]] amrex::Real refCinv = 1.0 / refC;")
 
             cw.writer(fstream)
 
             cw.writer(fstream, cw.comment("compute the mixture concentration"))
-            cw.writer(fstream, "amrex::Real mixture = 0.0;")
+            cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
             cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
             cw.writer(fstream, "mixture += sc[k];")
             cw.writer(fstream, "}")
@@ -141,7 +157,7 @@ def ajac(
             if species_info.n_qssa_species > 0:
                 cw.writer(
                     fstream,
-                    f"amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
+                    f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
                 )
                 cw.writer(fstream, "speciesEnthalpy_qss(h_RT_qss, T);")
 
@@ -169,26 +185,49 @@ def ajac(
 
             cw.writer(fstream)
 
+            tb_names = cu.shared_enhancements(
+                mechanism,
+                reaction_info,
+                lambda r: cu.enhancement_d(mechanism, species_info, r),
+            )
+            log_names = cu.log_enhancements(
+                mechanism,
+                reaction_info,
+                lambda r: cu.enhancement_d(mechanism, species_info, r),
+                tb_names,
+            )
+            cu.write_shared_enhancements(fstream, tb_names, log_names)
+
             cw.writer(
                 fstream,
-                "amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor, Corr, alpha;",
+                "[[maybe_unused]] amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor,"
+                " Corr, alpha;",
             )
-            cw.writer(fstream, "amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;")
-            cw.writer(fstream, f"amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];")
-            cw.writer(fstream, "amrex::Real Pr, fPr, F, k_0, logPr;")
             cw.writer(
                 fstream,
-                "amrex::Real logFcent, troe_c, troe_n, troePr_den, troePr, troe;",
+                "[[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;",
             )
-            cw.writer(fstream, "amrex::Real Fcent1, Fcent2, Fcent3, Fcent;")
-            cw.writer(fstream, "amrex::Real dlogFdc, dlogFdn, dlogFdcn_fac;")
             cw.writer(
                 fstream,
-                "amrex::Real dlogPrdT, dlogfPrdT, dlogFdT, dlogFcentdT,"
-                " dlogFdlogPr, dlnCorrdT;",
+                f"[[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];",
             )
-            cw.writer(fstream, "const amrex::Real ln10 = log(10.0);")
-            cw.writer(fstream, "const amrex::Real log10e = 1.0/log(10.0);")
+            cw.writer(fstream, "[[maybe_unused]] amrex::Real Pr, fPr, F, k_0, lnPr;")
+            cw.writer(
+                fstream,
+                "[[maybe_unused]] amrex::Real lnFcent, troe_c, troe_n, troePr_den,"
+                " troePr, troe;",
+            )
+            cw.writer(
+                fstream, "[[maybe_unused]] amrex::Real Fcent1, Fcent2, Fcent3, Fcent;"
+            )
+            cw.writer(
+                fstream, "[[maybe_unused]] amrex::Real dlnFdc, dlnFdn, dlnFdcn_fac;"
+            )
+            cw.writer(
+                fstream,
+                "[[maybe_unused]] amrex::Real dlnPrdT, dlnfPrdT, dlnFdT, dlnFcentdT,"
+                " dlnFdlnPr, dlnCorrdT;",
+            )
 
             for orig_idx, _ in reaction_info.idxmap.items():
                 reaction = mechanism.reaction(orig_idx)
@@ -206,6 +245,8 @@ def ajac(
                     orig_idx,
                     precond=precond,
                     syms=syms,
+                    tb_names=tb_names,
+                    log_names=log_names,
                 )
                 cw.writer(fstream)
 
@@ -228,7 +269,7 @@ def ajac(
 
             cw.writer(fstream, "cv_R(c_R, T);")
             cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-            cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
+            write_internal_energy_from_enthalpy(fstream, n_species)
             cw.writer(fstream, "eh_RT = &e_RT[0];")
 
             cw.writer(fstream, "}")
@@ -301,8 +342,8 @@ def ajac_symbolic(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void "
-        " aJacobian(amrex::Real * J, amrex::Real * sc, amrex::Real T,"
-        " const int consP)",
+        " aJacobian(amrex::Real * AMREX_RESTRICT J,"
+        " amrex::Real * AMREX_RESTRICT sc, amrex::Real T, const int consP)",
     )
     cw.writer(fstream, "{")
 
@@ -349,7 +390,7 @@ def ajac_symbolic(
             fstream,
             f"const amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
-        cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1 / refC;")
 
     cw.writer(fstream, f"amrex::Real g_RT[{species_info.n_species}];")
     cw.writer(fstream, f"amrex::Real h_RT[{n_species}];")
@@ -360,7 +401,7 @@ def ajac_symbolic(
         )
         cw.writer(
             fstream,
-            f"amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
+            f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
         )
         cw.writer(
             fstream,
@@ -484,7 +525,11 @@ def ajac_symbolic(
 
     cw.writer(fstream, "cv_R(c_R, T);")
     cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-    cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
+    if n_reactions > 0:
+        # h_RT is computed only then
+        write_internal_energy_from_enthalpy(fstream, n_species)
+    else:
+        cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
     cw.writer(fstream, "eh_RT = &e_RT[0];")
 
     cw.writer(fstream, "}")
@@ -549,8 +594,15 @@ def ajac_reaction_d(
     orig_idx,
     precond=False,
     syms=None,
+    tb_names=None,
+    log_names=(),
 ):
-    """Write jacobian of reaction."""
+    """Write jacobian of reaction.
+
+    tb_names maps the enhancements that several reactions share to the
+    variables that hold them (see cu.shared_enhancements), and log_names
+    are those whose logarithm is declared too (see cu.log_enhancements).
+    """
     n_species = species_info.n_species
     remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
 
@@ -744,7 +796,10 @@ def ajac_reaction_d(
             reaction,
             syms=None,
         )
+        if tb_names:
+            enhancement_d = tb_names.get(enhancement_d, enhancement_d)
         cu.write_collider(fstream, "alpha", "alpha", enhancement_d, reaction)
+        ln_alpha = cu.ln_collider(enhancement_d, reaction, log_names, "alpha")
 
     # forward
     qss_ps = cu.qss_sorted_phase_space(
@@ -775,12 +830,25 @@ def ajac_reaction_d(
         k_0, dlnk0dt, _ = cu.forward_rate_code(
             low_pef * 10**3**dim, low_beta, low_ae, beta_parens=False
         )
-        cw.writer(fstream, f"k_0 = {k_0};")
-        cw.writer(fstream, f"Pr = 1e-{int(dim * 6)} * alpha / k_f * k_0;")
+        if is_troe:
+            ln_pr = cu.ln_reduced_pressure(
+                ln_alpha,
+                pef,
+                beta,
+                ae,
+                10 ** (-6 * dim) * (low_pef * 10**3**dim).m,
+                low_beta,
+                low_ae,
+            )
+            cw.writer(fstream, f"lnPr = {ln_pr};")
+            cw.writer(fstream, "Pr = exp(lnPr);")
+        else:
+            cw.writer(fstream, f"k_0 = {k_0};")
+            cw.writer(fstream, f"Pr = 1e-{int(dim * 6)} * alpha / k_f * k_0;")
         cw.writer(fstream, "fPr = Pr / (1.0+Pr);")
         cw.writer(fstream, f"dlnk0dT = {dlnk0dt};")
-        cw.writer(fstream, "dlogPrdT = log10e*(dlnk0dT - dlnkfdT);")
-        cw.writer(fstream, "dlogfPrdT = dlogPrdT / (1.0+Pr);")
+        cw.writer(fstream, "dlnPrdT = dlnk0dT - dlnkfdT;")
+        cw.writer(fstream, "dlnfPrdT = dlnPrdT / (1.0+Pr);")
         #
         if is_sri:
             cw.writer(fstream, cw.comment("SRI form"))
@@ -789,7 +857,6 @@ def ajac_reaction_d(
             cw.writer(fstream, cw.comment("Troe form"))
             troe = reaction.rate.falloff_coeffs
             ntroe = len(troe)
-            cw.writer(fstream, "logPr = log10(Pr);")
             if abs(troe[1]) > 1.0e-100:
                 if troe[0] < 0:
                     cw.writer(
@@ -818,15 +885,18 @@ def ajac_reaction_d(
             else:
                 cw.writer(fstream, "Fcent3 = 0.;")
             cw.writer(fstream, "Fcent = Fcent1 + Fcent2 + Fcent3;")
-            cw.writer(fstream, "logFcent = log10(Fcent);")
-            cw.writer(fstream, "troe_c = -.4 - .67 * logFcent;")
-            cw.writer(fstream, "troe_n = .75 - 1.27 * logFcent;")
-            cw.writer(fstream, "troePr_den = 1.0 / (troe_n - .14*(troe_c + logPr));")
-            cw.writer(fstream, "troePr = (troe_c + logPr) * troePr_den;")
+            # In natural logarithms, as cu.write_troe: c, n and ln(Pr) are
+            # ln(10) times their log10 forms, which leaves troePr and
+            # dln(F)/dln(Pr) = dlog10(F)/dlog10(Pr) unchanged.
+            cw.writer(fstream, "lnFcent = log(Fcent);")
+            cw.writer(fstream, f"troe_c = {-0.4 * cc.LN10!r} - .67 * lnFcent;")
+            cw.writer(fstream, f"troe_n = {0.75 * cc.LN10!r} - 1.27 * lnFcent;")
+            cw.writer(fstream, "troePr_den = 1.0 / (troe_n - .14*(troe_c + lnPr));")
+            cw.writer(fstream, "troePr = (troe_c + lnPr) * troePr_den;")
             cw.writer(fstream, "troe = 1.0 / (1.0 + troePr*troePr);")
-            cw.writer(fstream, "F = exp(M_LN10 * logFcent * troe);")
+            cw.writer(fstream, "F = exp(lnFcent * troe);")
 
-            cw.writer(fstream, "dlogFcentdT = log10e/Fcent*( ")
+            cw.writer(fstream, "dlnFcentdT = 1.0/Fcent*( ")
             if abs(troe[1]) > 1.0e-100:
                 cw.writer(fstream, f"    -Fcent1/{troe[1]:.15g}")
             if abs(troe[2]) > 1.0e-100:
@@ -838,24 +908,24 @@ def ajac_reaction_d(
 
             cw.writer(
                 fstream,
-                "dlogFdcn_fac = 2.0 * logFcent * troe*troe * troePr * troePr_den;",
+                "dlnFdcn_fac = 2.0 * lnFcent * troe*troe * troePr * troePr_den;",
             )
-            cw.writer(fstream, "dlogFdc = -troe_n * dlogFdcn_fac * troePr_den;")
-            cw.writer(fstream, "dlogFdn = dlogFdcn_fac * troePr;")
-            cw.writer(fstream, "dlogFdlogPr = dlogFdc;")
+            cw.writer(fstream, "dlnFdc = -troe_n * dlnFdcn_fac * troePr_den;")
+            cw.writer(fstream, "dlnFdn = dlnFdcn_fac * troePr;")
+            cw.writer(fstream, "dlnFdlnPr = dlnFdc;")
             cw.writer(
                 fstream,
-                "dlogFdT = dlogFcentdT*(troe - 0.67*dlogFdc -"
-                " 1.27*dlogFdn) + dlogFdlogPr * dlogPrdT;",
+                "dlnFdT = dlnFcentdT*(troe - 0.67*dlnFdc -"
+                " 1.27*dlnFdn) + dlnFdlnPr * dlnPrdT;",
             )
         else:
             cw.writer(fstream, cw.comment("Lindemann form"))
             cw.writer(fstream, "F = 1.0;")
             if precond:
-                cw.writer(fstream, "// dlogFdlogPr is 0.0 and unused")
+                cw.writer(fstream, "// dlnFdlnPr is 0.0 and unused")
             else:
-                cw.writer(fstream, "dlogFdlogPr = 0.0;")
-            cw.writer(fstream, "dlogFdT = 0.0;")
+                cw.writer(fstream, "dlnFdlnPr = 0.0;")
+            cw.writer(fstream, "dlnFdT = 0.0;")
 
     # reverse
     if not reaction.reversible:
@@ -882,7 +952,7 @@ def ajac_reaction_d(
                 cw.writer(fstream, "q = alpha * q_nocor;")
 
         if falloff:
-            cw.writer(fstream, "dlnCorrdT = ln10*(dlogfPrdT + dlogFdT);")
+            cw.writer(fstream, "dlnCorrdT = dlnfPrdT + dlnFdT;")
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(
@@ -987,7 +1057,7 @@ def ajac_reaction_d(
                 cw.writer(fstream, "q = alpha * q_nocor;")
 
         if falloff:
-            cw.writer(fstream, "dlnCorrdT = ln10*(dlogfPrdT + dlogFdT);")
+            cw.writer(fstream, "dlnCorrdT = dlnfPrdT + dlnFdT;")
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(
@@ -1052,7 +1122,7 @@ def ajac_reaction_d(
         if precond:
             cw.writer(fstream, "dcdc_fac = 0.0;")
         else:
-            cw.writer(fstream, "dcdc_fac = q/alpha*(1.0/(Pr+1.0) + dlogFdlogPr);")
+            cw.writer(fstream, "dcdc_fac = q/alpha*(1.0/(Pr+1.0) + dlnFdlnPr);")
     # elif has_alpha:
     #    cw.writer(fstream,'dcdc_fac = q_nocor;')
 
