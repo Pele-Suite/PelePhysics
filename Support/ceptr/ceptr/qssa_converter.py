@@ -1479,61 +1479,16 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         reaction = mechanism.reaction(orig_idx)
         remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
         idx = i
-        if bool(reaction.orders):
-            dim = cu.phase_space_units(reaction.orders)
-        else:
-            dim = cu.phase_space_units(reaction.reactants)
-        third_body = reaction.third_body is not None
-        falloff = reaction.rate.type == "falloff"
-        is_troe = reaction.rate.sub_type == "Troe"
-        is_sri = reaction.rate.sub_type == "Sri"
-        is_lindemann = reaction.rate.sub_type == "Lindemann"
-        aeuc = cu.activation_energy_units()
-        if not third_body and not falloff:
-            # Case 3 !PD, !TB
-            beta = reaction.rate.temperature_exponent
-            # ae = (
-            # reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            # ).to(aeuc)
-            beta = syms.convert_number_to_int(beta)
-        elif not falloff:
-            # Case 2 !PD, TB
-            beta = reaction.rate.temperature_exponent
-            # ae = (
-            # reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            # ).to(aeuc)
-            beta = syms.convert_number_to_int(beta)
-        else:
-            # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            pef = (
-                reaction.rate.high_rate.pre_exponential_factor * ctuc
-            ).to_base_units()
-            beta = reaction.rate.high_rate.temperature_exponent
-            ae = (
-                reaction.rate.high_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            ).to(aeuc)
-
-            low_pef = cu.low_pressure_pef(reaction, dim)
-            low_beta = reaction.rate.low_rate.temperature_exponent
-            low_ae = (
-                reaction.rate.low_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            ).to(aeuc)
+        rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+        third_body = rp.third_body
+        falloff = rp.falloff
+        is_troe = rp.is_troe
+        beta = rp.beta
+        low_pef, low_beta, low_ae = rp.low_pef, rp.low_beta, rp.low_ae
+        beta = syms.convert_number_to_int(beta)
+        if falloff:
             if is_troe:
-                troe = reaction.rate.falloff_coeffs
-            elif is_sri:
-                pass
-                # sri = reaction.rate.falloff_coeffs
-                # nsri = len(sri)
-            elif is_lindemann:
-                pass
-            else:
-                raise ValueError(
-                    f"Unrecognized reaction rate type {reaction.rate.type},"
-                    f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
-                )
-
-            beta = syms.convert_number_to_int(beta)
+                troe = rp.falloff_coeffs
             low_beta = syms.convert_number_to_int(low_beta)
 
         cw.writer(fstream, "{")
@@ -1617,79 +1572,31 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
                 syms.qf_qss_smp[idx] = corr_smp * syms.kf_qss_smp[idx] * forward_sc_smp
         else:
             alpha, alpha_smp = cu.enhancement_d(mechanism, species_info, reaction, syms)
-            cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
-            corr_smp = alpha_smp
-            prefactor = low_pef.m
-            if is_troe:
-                # From logarithms, as productionRate: no division by k_f
-                ln_pr = cu.ln_reduced_pressure(
-                    reaction,
-                    cu.ln_collider(alpha, reaction, ()),
-                    pef,
-                    beta,
-                    ae,
-                    prefactor,
-                    low_beta,
-                    low_ae,
-                )
-                cw.writer(fstream, f"const amrex::Real lnPred = {ln_pr};")
-                cw.writer(fstream, "const amrex::Real redP = exp(lnPred);")
-            else:
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real redP = Corr / k_f[{idx}] * {prefactor:.15g} ",
-                )
-                cw.writer(
-                    fstream,
-                    f"           * exp({low_beta:.15g}  * logT -"
-                    f" {(1.0 / cc.Rc / cc.ureg.kelvin).m * low_ae.m:.15g} *"
-                    " invT);",
-                )
-            redp_smp = corr_smp / syms.kf_qss_smp[idx] * prefactor
+            cu.write_falloff(
+                fstream, True, alpha, reaction, rp, f"k_f[{idx}]", (), fcent_names
+            )
+            redp_smp = alpha_smp / syms.kf_qss_smp[idx] * low_pef.m
             coeff = (1.0 / cc.Rc / cc.ureg.kelvin).m * low_ae.m
             redp_smp *= sme.exp(low_beta * syms.logT_smp - coeff * syms.invT_smp)
             if is_troe:
-                cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
-                cu.write_troe(fstream, troe, fcent_names)
-                cw.writer(fstream, "Corr = F * F_troe;")
                 f_smp = redp_smp / (1.0 + redp_smp)
-                f_troe_smp = cu.troe_smp(troe, redp_smp, syms)
-                corr_smp = f_smp * f_troe_smp
-                if remove_forward:
-                    cw.writer(fstream, cw.comment("Remove forward reaction"))
-                    cw.writer(
-                        fstream,
-                        cw.comment(f"qf[{idx}]  = Corr * k_f[{idx}] * ({forward_sc});"),
-                    )
-                    cw.writer(fstream, f"qf[{idx}]  = 0.0;")
-                    syms.qf_qss_smp[idx] = 0.0
-                else:
-                    cw.writer(
-                        fstream,
-                        f"qf[{idx}]  = Corr * k_f[{idx}] * ({forward_sc});",
-                    )
-                    syms.qf_qss_smp[idx] = (
-                        corr_smp * syms.kf_qss_smp[idx] * forward_sc_smp
-                    )
-            elif nlindemann_qssa > 0:
-                cw.writer(fstream, "Corr = redP / (1.0 + redP);")
+                corr_smp = f_smp * cu.troe_smp(troe, redp_smp, syms)
+            else:
                 corr_smp = redp_smp / (1.0 + redp_smp)
-                if remove_forward:
-                    cw.writer(fstream, cw.comment("Remove forward reaction"))
-                    cw.writer(
-                        fstream,
-                        cw.comment(f"qf[{idx}] = Corr * k_f[{idx}] * ({forward_sc});"),
-                    )
-                    cw.writer(fstream, f"qf[{idx}] = 0.0;")
-                    syms.qf_qss_smp[idx] = 0.0
-                else:
-                    cw.writer(
-                        fstream,
-                        f"qf[{idx}] = Corr * k_f[{idx}] * ({forward_sc});",
-                    )
-                    syms.qf_qss_smp[idx] = (
-                        corr_smp * syms.kf_qss_smp[idx] * forward_sc_smp
-                    )
+            if remove_forward:
+                cw.writer(fstream, cw.comment("Remove forward reaction"))
+                cw.writer(
+                    fstream,
+                    cw.comment(f"qf[{idx}] = Corr * k_f[{idx}] * ({forward_sc});"),
+                )
+                cw.writer(fstream, f"qf[{idx}] = 0.0;")
+                syms.qf_qss_smp[idx] = 0.0
+            else:
+                cw.writer(
+                    fstream,
+                    f"qf[{idx}] = Corr * k_f[{idx}] * ({forward_sc});",
+                )
+                syms.qf_qss_smp[idx] = corr_smp * syms.kf_qss_smp[idx] * forward_sc_smp
 
         if kc_conv_inv:
             if alpha == 1.0:
@@ -1901,67 +1808,8 @@ def qssa_component_functions(
             cw.comment(f"reaction {qssa_reac}: {reaction.equation}"),
         )
 
-        if bool(reaction.orders):
-            dim = cu.phase_space_units(reaction.orders)
-        else:
-            dim = cu.phase_space_units(reaction.reactants)
-        third_body = reaction.third_body is not None
-        falloff = reaction.rate.type == "falloff"
-        is_troe = reaction.rate.sub_type == "Troe"
-        is_sri = reaction.rate.sub_type == "Sri"
-        is_lindemann = reaction.rate.sub_type == "Lindemann"
-        aeuc = cu.activation_energy_units()
-        if not third_body and not falloff:
-            # Case 3 !PD, !TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-            beta = reaction.rate.temperature_exponent
-            ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(
-                aeuc
-            )
-        elif not falloff:
-            # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-            pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-            beta = reaction.rate.temperature_exponent
-            ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(
-                aeuc
-            )
-        else:
-            # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            pef = (
-                reaction.rate.high_rate.pre_exponential_factor * ctuc
-            ).to_base_units()
-            beta = reaction.rate.high_rate.temperature_exponent
-            ae = (
-                reaction.rate.high_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-            ).to(aeuc)
-
-            # low_pef = (
-            # reaction.rate.low_rate.pre_exponential_factor * ctuc
-            # ).to_base_units()
-            # low_beta = reaction.rate.low_rate.temperature_exponent
-            # low_ae = (
-            # reaction.rate.low_rate.activation_energy
-            # * cc.ureg.joule
-            # / cc.ureg.kmol
-            # ).to(aeuc)
-            if is_troe:
-                pass
-                # troe = reaction.rate.falloff_coeffs
-                # ntroe = len(troe)
-            elif is_sri:
-                pass
-                # sri = reaction.rate.falloff_coeffs
-                # nsri = len(sri)
-            elif is_lindemann:
-                pass
-            else:
-                raise ValueError(
-                    f"Unrecognized reaction rate type {reaction.rate.type},"
-                    f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
-                )
+        rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+        pef, beta, ae = rp.pef, rp.beta, rp.ae
 
         k_f, _, syms.kf_qss_smp_tmp[index] = cu.forward_rate_code(
             pef, beta, ae, syms=syms
