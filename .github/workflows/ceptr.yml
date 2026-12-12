@@ -88,12 +88,11 @@ jobs:
     if: inputs.mechanisms
     runs-on: ubuntu-latest
     env:
-      # An expected failure, until the PR that regenerates the committed
-      # mechanisms (stale since #729's generator fixes) sets this to false:
-      # the check must then fail, and the job fails if it passes, so that
-      # PR cannot leave this set. Until then, differences only warn: the job
-      # summary lists them, for review.
-      EXPECT_STALE: true
+      # true makes a difference an expected failure (a warning, listed in the
+      # job summary), for a generator change whose regenerated mechanisms
+      # follow in a later PR. The job then fails if there is no difference,
+      # so the regenerating PR must set it back to false.
+      EXPECT_STALE: false
     steps:
       # The PR's head, not GitHub's merge commit, so the patch applies to
       # the PR branch

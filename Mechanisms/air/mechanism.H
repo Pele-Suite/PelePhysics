@@ -1,8 +1,15 @@
 #ifndef MECHANISM_H
 #define MECHANISM_H
 
-#include <AMReX_Gpu.H>
+#include <AMReX.H>
+#include <AMReX_Extension.H>
+#include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
+#include <AMReX_Vector.H>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
 
 /* Elements
 0  O
@@ -169,37 +176,43 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 CKRP(amrex::Real& ru, amrex::Real& ruc, amrex::Real& pa)
 {
   ru = 8.31446261815324e+07;
-  ruc = 1.98721558317399615845;
+  ruc = 1.98720425864083161116;
   pa = 1.01325e+06;
 }
 
-// compute Cv/R at the given temperature
+// compute Cp/R - Shift at the given temperature
+template <int Shift>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-cv_R(amrex::Real* species, const amrex::Real T)
+cp_R_minus(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    species[0] = +2.212936400000000e+00 + 1.127486350000000e-03 * T -
-                 5.756150470000000e-07 * T2 + 1.313877230000000e-09 * T3 -
-                 8.768553920000000e-13 * T4;
+    species[0] =
+      +(+3.212936400000000e+00 - Shift) +
+      T * (1.127486350000000e-03 +
+           T * (-5.756150470000000e-07 +
+                T * (1.313877230000000e-09 + T * (-8.768553920000000e-13))));
     // species 1: N2
-    species[1] = +2.298677000000000e+00 + 1.408240000000000e-03 * T -
-                 3.963222000000000e-06 * T2 + 5.641515000000000e-09 * T3 -
-                 2.444855000000000e-12 * T4;
+    species[1] =
+      +(+3.298677000000000e+00 - Shift) +
+      T * (1.408240000000000e-03 +
+           T * (-3.963222000000000e-06 +
+                T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))));
   } else {
     // species 0: O2
-    species[0] = +2.697578190000000e+00 + 6.135196890000000e-04 * T -
-                 1.258841990000000e-07 * T2 + 1.775281480000000e-11 * T3 -
-                 1.136435310000000e-15 * T4;
+    species[0] =
+      +(+3.697578190000000e+00 - Shift) +
+      T * (6.135196890000000e-04 +
+           T * (-1.258841990000000e-07 +
+                T * (1.775281480000000e-11 + T * (-1.136435310000000e-15))));
     // species 1: N2
-    species[1] = +1.926640000000000e+00 + 1.487977000000000e-03 * T -
-                 5.684761000000000e-07 * T2 + 1.009704000000000e-10 * T3 -
-                 6.753351000000000e-15 * T4;
+    species[1] =
+      +(+2.926640000000000e+00 - Shift) +
+      T * (1.487977000000000e-03 +
+           T * (-5.684761000000000e-07 +
+                T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))));
   }
 }
 
@@ -207,29 +220,55 @@ cv_R(amrex::Real* species, const amrex::Real T)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 cp_R(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
+  cp_R_minus<0>(species, T);
+}
+
+// compute Cv/R at the given temperature
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+cv_R(amrex::Real* species, const amrex::Real T)
+{
+  cp_R_minus<1>(species, T);
+}
+
+// compute the g/(RT) - Shift at the given temperature
+template <int Shift>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+gibbs_minus(amrex::Real* species, const amrex::Real T)
+{
+  const amrex::Real invT = 1.0 / T;
+  const amrex::Real logT = log(T);
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    species[0] = +3.212936400000000e+00 + 1.127486350000000e-03 * T -
-                 5.756150470000000e-07 * T2 + 1.313877230000000e-09 * T3 -
-                 8.768553920000000e-13 * T4;
+    species[0] =
+      -1.005249020000000e+03 * invT + (-2.821801190000000e+00 - Shift) -
+      3.212936400000000e+00 * logT +
+      T * (-5.637431750000000e-04 +
+           T * (9.593584116666666e-08 +
+                T * (-1.094897691666667e-10 + T * (4.384276960000000e-14))));
     // species 1: N2
-    species[1] = +3.298677000000000e+00 + 1.408240000000000e-03 * T -
-                 3.963222000000000e-06 * T2 + 5.641515000000000e-09 * T3 -
-                 2.444855000000000e-12 * T4;
+    species[1] =
+      -1.020900000000000e+03 * invT + (-6.516950000000001e-01 - Shift) -
+      3.298677000000000e+00 * logT +
+      T * (-7.041200000000000e-04 +
+           T * (6.605369999999999e-07 +
+                T * (-4.701262500000001e-10 + T * (1.222427500000000e-13))));
   } else {
     // species 0: O2
-    species[0] = +3.697578190000000e+00 + 6.135196890000000e-04 * T -
-                 1.258841990000000e-07 * T2 + 1.775281480000000e-11 * T3 -
-                 1.136435310000000e-15 * T4;
+    species[0] =
+      -1.233930180000000e+03 * invT + (+5.084126000000002e-01 - Shift) -
+      3.697578190000000e+00 * logT +
+      T * (-3.067598445000000e-04 +
+           T * (2.098069983333333e-08 +
+                T * (-1.479401233333333e-12 + T * (5.682176550000000e-17))));
     // species 1: N2
-    species[1] = +2.926640000000000e+00 + 1.487977000000000e-03 * T -
-                 5.684761000000000e-07 * T2 + 1.009704000000000e-10 * T3 -
-                 6.753351000000000e-15 * T4;
+    species[1] =
+      -9.227977000000000e+02 * invT + (-3.053888000000000e+00 - Shift) -
+      2.926640000000000e+00 * logT +
+      T * (-7.439885000000000e-04 +
+           T * (9.474601666666666e-08 +
+                T * (-8.414199999999999e-12 + T * (3.376675500000000e-16))));
   }
 }
 
@@ -237,102 +276,50 @@ cp_R(amrex::Real* species, const amrex::Real T)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 gibbs(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
-  const amrex::Real invT = 1.0 / T;
-  const amrex::Real logT = log(T);
-
-  // species with midpoint at T=1000 kelvin
-  if (T < 1000) {
-    // species 0: O2
-    species[0] = -1.005249020000000e+03 * invT - 2.821801190000000e+00 -
-                 3.212936400000000e+00 * logT - 5.637431750000000e-04 * T +
-                 9.593584116666666e-08 * T2 - 1.094897691666667e-10 * T3 +
-                 4.384276960000000e-14 * T4;
-    // species 1: N2
-    species[1] = -1.020900000000000e+03 * invT - 6.516950000000001e-01 -
-                 3.298677000000000e+00 * logT - 7.041200000000000e-04 * T +
-                 6.605369999999999e-07 * T2 - 4.701262500000001e-10 * T3 +
-                 1.222427500000000e-13 * T4;
-  } else {
-    // species 0: O2
-    species[0] = -1.233930180000000e+03 * invT + 5.084126000000002e-01 -
-                 3.697578190000000e+00 * logT - 3.067598445000000e-04 * T +
-                 2.098069983333333e-08 * T2 - 1.479401233333333e-12 * T3 +
-                 5.682176550000000e-17 * T4;
-    // species 1: N2
-    species[1] = -9.227977000000000e+02 * invT - 3.053888000000000e+00 -
-                 2.926640000000000e+00 * logT - 7.439885000000000e-04 * T +
-                 9.474601666666666e-08 * T2 - 8.414199999999999e-12 * T3 +
-                 3.376675500000000e-16 * T4;
-  }
+  gibbs_minus<0>(species, T);
 }
 
 // compute the a/(RT) at the given temperature
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 helmholtz(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
-  const amrex::Real invT = 1.0 / T;
-  const amrex::Real logT = log(T);
-
-  // species with midpoint at T=1000 kelvin
-  if (T < 1000) {
-    // species 0: O2
-    species[0] = -1.005249020000000e+03 * invT - 3.821801190000000e+00 -
-                 3.212936400000000e+00 * logT - 5.637431750000000e-04 * T +
-                 9.593584116666666e-08 * T2 - 1.094897691666667e-10 * T3 +
-                 4.384276960000000e-14 * T4;
-    // species 1: N2
-    species[1] = -1.020900000000000e+03 * invT - 1.651695000000000e+00 -
-                 3.298677000000000e+00 * logT - 7.041200000000000e-04 * T +
-                 6.605369999999999e-07 * T2 - 4.701262500000001e-10 * T3 +
-                 1.222427500000000e-13 * T4;
-  } else {
-    // species 0: O2
-    species[0] = -1.233930180000000e+03 * invT - 4.915873999999998e-01 -
-                 3.697578190000000e+00 * logT - 3.067598445000000e-04 * T +
-                 2.098069983333333e-08 * T2 - 1.479401233333333e-12 * T3 +
-                 5.682176550000000e-17 * T4;
-    // species 1: N2
-    species[1] = -9.227977000000000e+02 * invT - 4.053888000000000e+00 -
-                 2.926640000000000e+00 * logT - 7.439885000000000e-04 * T +
-                 9.474601666666666e-08 * T2 - 8.414199999999999e-12 * T3 +
-                 3.376675500000000e-16 * T4;
-  }
+  gibbs_minus<1>(species, T);
 }
 
-// compute the e/(RT) at the given temperature
+// compute the h/(RT) - Shift at the given temperature (Eq 20)
+template <int Shift>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-speciesInternalEnergy(amrex::Real* species, const amrex::Real T)
+speciesEnthalpy_minus(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
   const amrex::Real invT = 1.0 / T;
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    species[0] = +2.212936400000000e+00 + 5.637431750000000e-04 * T -
-                 1.918716823333333e-07 * T2 + 3.284693075000000e-10 * T3 -
-                 1.753710784000000e-13 * T4 - 1.005249020000000e+03 * invT;
+    species[0] =
+      +(+3.212936400000000e+00 - Shift) - 1.005249020000000e+03 * invT +
+      T * (5.637431750000000e-04 +
+           T * (-1.918716823333333e-07 +
+                T * (3.284693075000000e-10 + T * (-1.753710784000000e-13))));
     // species 1: N2
-    species[1] = +2.298677000000000e+00 + 7.041200000000000e-04 * T -
-                 1.321074000000000e-06 * T2 + 1.410378750000000e-09 * T3 -
-                 4.889710000000001e-13 * T4 - 1.020900000000000e+03 * invT;
+    species[1] =
+      +(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
+      T * (7.041200000000000e-04 +
+           T * (-1.321074000000000e-06 +
+                T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))));
   } else {
     // species 0: O2
-    species[0] = +2.697578190000000e+00 + 3.067598445000000e-04 * T -
-                 4.196139966666666e-08 * T2 + 4.438203700000000e-12 * T3 -
-                 2.272870620000000e-16 * T4 - 1.233930180000000e+03 * invT;
+    species[0] =
+      +(+3.697578190000000e+00 - Shift) - 1.233930180000000e+03 * invT +
+      T * (3.067598445000000e-04 +
+           T * (-4.196139966666666e-08 +
+                T * (4.438203700000000e-12 + T * (-2.272870620000000e-16))));
     // species 1: N2
-    species[1] = +1.926640000000000e+00 + 7.439885000000000e-04 * T -
-                 1.894920333333333e-07 * T2 + 2.524260000000000e-11 * T3 -
-                 1.350670200000000e-15 * T4 - 9.227977000000000e+02 * invT;
+    species[1] =
+      +(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
+      T * (7.439885000000000e-04 +
+           T * (-1.894920333333333e-07 +
+                T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))));
   }
 }
 
@@ -340,61 +327,49 @@ speciesInternalEnergy(amrex::Real* species, const amrex::Real T)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 speciesEnthalpy(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
-  const amrex::Real invT = 1.0 / T;
+  speciesEnthalpy_minus<0>(species, T);
+}
 
-  // species with midpoint at T=1000 kelvin
-  if (T < 1000) {
-    // species 0: O2
-    species[0] = +3.212936400000000e+00 + 5.637431750000000e-04 * T -
-                 1.918716823333333e-07 * T2 + 3.284693075000000e-10 * T3 -
-                 1.753710784000000e-13 * T4 - 1.005249020000000e+03 * invT;
-    // species 1: N2
-    species[1] = +3.298677000000000e+00 + 7.041200000000000e-04 * T -
-                 1.321074000000000e-06 * T2 + 1.410378750000000e-09 * T3 -
-                 4.889710000000001e-13 * T4 - 1.020900000000000e+03 * invT;
-  } else {
-    // species 0: O2
-    species[0] = +3.697578190000000e+00 + 3.067598445000000e-04 * T -
-                 4.196139966666666e-08 * T2 + 4.438203700000000e-12 * T3 -
-                 2.272870620000000e-16 * T4 - 1.233930180000000e+03 * invT;
-    // species 1: N2
-    species[1] = +2.926640000000000e+00 + 7.439885000000000e-04 * T -
-                 1.894920333333333e-07 * T2 + 2.524260000000000e-11 * T3 -
-                 1.350670200000000e-15 * T4 - 9.227977000000000e+02 * invT;
-  }
+// compute the e/(RT) at the given temperature
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+speciesInternalEnergy(amrex::Real* species, const amrex::Real T)
+{
+  speciesEnthalpy_minus<1>(species, T);
 }
 
 // compute the S/R at the given temperature (Eq 21)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 speciesEntropy(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
   const amrex::Real logT = log(T);
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    species[0] = +3.212936400000000e+00 * logT + 1.127486350000000e-03 * T -
-                 2.878075235000000e-07 * T2 + 4.379590766666667e-10 * T3 -
-                 2.192138480000000e-13 * T4 + 6.034737590000000e+00;
+    species[0] =
+      +3.212936400000000e+00 * logT + 6.034737590000000e+00 +
+      T * (1.127486350000000e-03 +
+           T * (-2.878075235000000e-07 +
+                T * (4.379590766666667e-10 + T * (-2.192138480000000e-13))));
     // species 1: N2
-    species[1] = +3.298677000000000e+00 * logT + 1.408240000000000e-03 * T -
-                 1.981611000000000e-06 * T2 + 1.880505000000000e-09 * T3 -
-                 6.112137500000000e-13 * T4 + 3.950372000000000e+00;
+    species[1] =
+      +3.298677000000000e+00 * logT + 3.950372000000000e+00 +
+      T * (1.408240000000000e-03 +
+           T * (-1.981611000000000e-06 +
+                T * (1.880505000000000e-09 + T * (-6.112137500000000e-13))));
   } else {
     // species 0: O2
-    species[0] = +3.697578190000000e+00 * logT + 6.135196890000000e-04 * T -
-                 6.294209950000000e-08 * T2 + 5.917604933333334e-12 * T3 -
-                 2.841088275000000e-16 * T4 + 3.189165590000000e+00;
+    species[0] =
+      +3.697578190000000e+00 * logT + 3.189165590000000e+00 +
+      T * (6.135196890000000e-04 +
+           T * (-6.294209950000000e-08 +
+                T * (5.917604933333334e-12 + T * (-2.841088275000000e-16))));
     // species 1: N2
-    species[1] = +2.926640000000000e+00 * logT + 1.487977000000000e-03 * T -
-                 2.842380500000000e-07 * T2 + 3.365680000000000e-11 * T3 -
-                 1.688337750000000e-15 * T4 + 5.980528000000000e+00;
+    species[1] =
+      +2.926640000000000e+00 * logT + 5.980528000000000e+00 +
+      T * (1.487977000000000e-03 +
+           T * (-2.842380500000000e-07 +
+                T * (3.365680000000000e-11 + T * (-1.688337750000000e-15))));
   }
 }
 
@@ -402,24 +377,30 @@ speciesEntropy(amrex::Real* species, const amrex::Real T)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 dcvpRdT(amrex::Real* species, const amrex::Real T)
 {
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    species[0] = +1.127486350000000e-03 - 1.151230094000000e-06 * T +
-                 3.941631690000000e-09 * T2 - 3.507421568000000e-12 * T3;
+    species[0] =
+      +1.127486350000000e-03 +
+      T * (-1.151230094000000e-06 +
+           T * (3.941631690000000e-09 + T * (-3.507421568000000e-12)));
     // species 1: N2
-    species[1] = +1.408240000000000e-03 - 7.926444000000000e-06 * T +
-                 1.692454500000000e-08 * T2 - 9.779420000000000e-12 * T3;
+    species[1] =
+      +1.408240000000000e-03 +
+      T * (-7.926444000000000e-06 +
+           T * (1.692454500000000e-08 + T * (-9.779420000000000e-12)));
   } else {
     // species 0: O2
-    species[0] = +6.135196890000000e-04 - 2.517683980000000e-07 * T +
-                 5.325844440000000e-11 * T2 - 4.545741240000000e-15 * T3;
+    species[0] =
+      +6.135196890000000e-04 +
+      T * (-2.517683980000000e-07 +
+           T * (5.325844440000000e-11 + T * (-4.545741240000000e-15)));
     // species 1: N2
-    species[1] = +1.487977000000000e-03 - 1.136952200000000e-06 * T +
-                 3.029112000000000e-10 * T2 - 2.701340400000000e-14 * T3;
+    species[1] =
+      +1.487977000000000e-03 +
+      T * (-1.136952200000000e-06 +
+           T * (3.029112000000000e-10 + T * (-2.701340400000000e-14)));
   }
 }
 
@@ -439,47 +420,58 @@ CKCPBL(const amrex::Real T, const amrex::Real x[], amrex::Real& cpbl)
   cpbl = result * 8.31446261815324e+07;
 }
 
-// Returns the mean specific heat at CP (Eq. 34)
+// the mean specific heat at CP, minus Shift times R/W (Eq. 34)
+template <int Shift>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-CKCPBS(const amrex::Real T, const amrex::Real y[], amrex::Real& cpbs)
+CKCPBS_minus(const amrex::Real T, const amrex::Real y[], amrex::Real& cpbs)
 {
   amrex::Real result = 0.0;
-
-  // compute Cp/R at the given temperature
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    result += y[0] *
-              (+3.212936400000000e+00 + 1.127486350000000e-03 * T -
-               5.756150470000000e-07 * T2 + 1.313877230000000e-09 * T3 -
-               8.768553920000000e-13 * T4) *
-              0.0312519532470779;
+    result +=
+      y[0] *
+      (+(+3.212936400000000e+00 - Shift) +
+       T * (1.127486350000000e-03 +
+            T * (-5.756150470000000e-07 +
+                 T * (1.313877230000000e-09 + T * (-8.768553920000000e-13))))) *
+      0.0312519532470779;
     // species 1: N2
-    result += y[1] *
-              (+3.298677000000000e+00 + 1.408240000000000e-03 * T -
-               3.963222000000000e-06 * T2 + 5.641515000000000e-09 * T3 -
-               2.444855000000000e-12 * T4) *
-              0.0356964374955379;
+    result +=
+      y[1] *
+      (+(+3.298677000000000e+00 - Shift) +
+       T * (1.408240000000000e-03 +
+            T * (-3.963222000000000e-06 +
+                 T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))))) *
+      0.0356964374955379;
   } else {
     // species 0: O2
-    result += y[0] *
-              (+3.697578190000000e+00 + 6.135196890000000e-04 * T -
-               1.258841990000000e-07 * T2 + 1.775281480000000e-11 * T3 -
-               1.136435310000000e-15 * T4) *
-              0.0312519532470779;
+    result +=
+      y[0] *
+      (+(+3.697578190000000e+00 - Shift) +
+       T * (6.135196890000000e-04 +
+            T * (-1.258841990000000e-07 +
+                 T * (1.775281480000000e-11 + T * (-1.136435310000000e-15))))) *
+      0.0312519532470779;
     // species 1: N2
-    result += y[1] *
-              (+2.926640000000000e+00 + 1.487977000000000e-03 * T -
-               5.684761000000000e-07 * T2 + 1.009704000000000e-10 * T3 -
-               6.753351000000000e-15 * T4) *
-              0.0356964374955379;
+    result +=
+      y[1] *
+      (+(+2.926640000000000e+00 - Shift) +
+       T * (1.487977000000000e-03 +
+            T * (-5.684761000000000e-07 +
+                 T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))))) *
+      0.0356964374955379;
   }
 
   cpbs = result * 8.31446261815324e+07;
+}
+
+// Returns the mean specific heat at CP (Eq. 34)
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+CKCPBS(const amrex::Real T, const amrex::Real y[], amrex::Real& cpbs)
+{
+  CKCPBS_minus<0>(T, y, cpbs);
 }
 
 // Returns the mean specific heat at CV (Eq. 35)
@@ -502,42 +494,7 @@ CKCVBL(const amrex::Real T, const amrex::Real x[], amrex::Real& cvbl)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 CKCVBS(const amrex::Real T, const amrex::Real y[], amrex::Real& cvbs)
 {
-  amrex::Real result = 0.0;
-  // compute Cv/R at the given temperature
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
-
-  // species with midpoint at T=1000 kelvin
-  if (T < 1000) {
-    // species 0: O2
-    result += y[0] *
-              (+2.212936400000000e+00 + 1.127486350000000e-03 * T -
-               5.756150470000000e-07 * T2 + 1.313877230000000e-09 * T3 -
-               8.768553920000000e-13 * T4) *
-              0.0312519532470779;
-    // species 1: N2
-    result += y[1] *
-              (+2.298677000000000e+00 + 1.408240000000000e-03 * T -
-               3.963222000000000e-06 * T2 + 5.641515000000000e-09 * T3 -
-               2.444855000000000e-12 * T4) *
-              0.0356964374955379;
-  } else {
-    // species 0: O2
-    result += y[0] *
-              (+2.697578190000000e+00 + 6.135196890000000e-04 * T -
-               1.258841990000000e-07 * T2 + 1.775281480000000e-11 * T3 -
-               1.136435310000000e-15 * T4) *
-              0.0312519532470779;
-    // species 1: N2
-    result += y[1] *
-              (+1.926640000000000e+00 + 1.487977000000000e-03 * T -
-               5.684761000000000e-07 * T2 + 1.009704000000000e-10 * T3 -
-               6.753351000000000e-15 * T4) *
-              0.0356964374955379;
-  }
-
-  cvbs = result * 8.31446261815324e+07;
+  CKCPBS_minus<1>(T, y, cvbs);
 }
 
 // Returns the mean enthalpy of the mixture in molar units
@@ -557,48 +514,59 @@ CKHBML(const amrex::Real T, const amrex::Real x[], amrex::Real& hbml)
   hbml = result * RT;
 }
 
-// Returns mean enthalpy of mixture in mass units
+// mean enthalpy of mixture in mass units, minus Shift times RT/W
+template <int Shift>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-CKHBMS(const amrex::Real T, const amrex::Real y[], amrex::Real& hbms)
+CKHBMS_minus(const amrex::Real T, const amrex::Real y[], amrex::Real& hbms)
 {
   amrex::Real result = 0.0;
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
   const amrex::Real invT = 1.0 / T;
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    result += y[0] *
-              (+3.212936400000000e+00 + 5.637431750000000e-04 * T -
-               1.918716823333333e-07 * T2 + 3.284693075000000e-10 * T3 -
-               1.753710784000000e-13 * T4 - 1.005249020000000e+03 * invT) *
-              0.0312519532470779;
+    result +=
+      y[0] *
+      (+(+3.212936400000000e+00 - Shift) - 1.005249020000000e+03 * invT +
+       T * (5.637431750000000e-04 +
+            T * (-1.918716823333333e-07 +
+                 T * (3.284693075000000e-10 + T * (-1.753710784000000e-13))))) *
+      0.0312519532470779;
     // species 1: N2
-    result += y[1] *
-              (+3.298677000000000e+00 + 7.041200000000000e-04 * T -
-               1.321074000000000e-06 * T2 + 1.410378750000000e-09 * T3 -
-               4.889710000000001e-13 * T4 - 1.020900000000000e+03 * invT) *
-              0.0356964374955379;
+    result +=
+      y[1] *
+      (+(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
+       T * (7.041200000000000e-04 +
+            T * (-1.321074000000000e-06 +
+                 T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))))) *
+      0.0356964374955379;
   } else {
     // species 0: O2
-    result += y[0] *
-              (+3.697578190000000e+00 + 3.067598445000000e-04 * T -
-               4.196139966666666e-08 * T2 + 4.438203700000000e-12 * T3 -
-               2.272870620000000e-16 * T4 - 1.233930180000000e+03 * invT) *
-              0.0312519532470779;
+    result +=
+      y[0] *
+      (+(+3.697578190000000e+00 - Shift) - 1.233930180000000e+03 * invT +
+       T * (3.067598445000000e-04 +
+            T * (-4.196139966666666e-08 +
+                 T * (4.438203700000000e-12 + T * (-2.272870620000000e-16))))) *
+      0.0312519532470779;
     // species 1: N2
-    result += y[1] *
-              (+2.926640000000000e+00 + 7.439885000000000e-04 * T -
-               1.894920333333333e-07 * T2 + 2.524260000000000e-11 * T3 -
-               1.350670200000000e-15 * T4 - 9.227977000000000e+02 * invT) *
-              0.0356964374955379;
+    result +=
+      y[1] *
+      (+(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
+       T * (7.439885000000000e-04 +
+            T * (-1.894920333333333e-07 +
+                 T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))))) *
+      0.0356964374955379;
   }
 
-  const amrex::Real RT = 8.31446261815324e+07 * T; // R*T
+  hbms = result * (8.31446261815324e+07 * T);
+}
 
-  hbms = result * RT;
+// Returns mean enthalpy of mixture in mass units
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+CKHBMS(const amrex::Real T, const amrex::Real y[], amrex::Real& hbms)
+{
+  CKHBMS_minus<0>(T, y, hbms);
 }
 
 // get mean internal energy in molar units
@@ -622,44 +590,111 @@ CKUBML(const amrex::Real T, const amrex::Real x[], amrex::Real& ubml)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 CKUBMS(const amrex::Real T, const amrex::Real y[], amrex::Real& ubms)
 {
-  amrex::Real result = 0.0;
-  const amrex::Real T2 = T * T;
-  const amrex::Real T3 = T * T2;
-  const amrex::Real T4 = T * T3;
+  CKHBMS_minus<1>(T, y, ubms);
+}
+
+// mean h and cp, minus Shift times RT/W and R/W, in one pass
+template <int Shift>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+CKHBMS_CPBS_minus(
+  const amrex::Real T,
+  const amrex::Real y[],
+  amrex::Real& mean,
+  amrex::Real& cap)
+{
+  amrex::Real result_mean = 0.0;
+  amrex::Real result_cap = 0.0;
   const amrex::Real invT = 1.0 / T;
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
     // species 0: O2
-    result += y[0] *
-              (+2.212936400000000e+00 + 5.637431750000000e-04 * T -
-               1.918716823333333e-07 * T2 + 3.284693075000000e-10 * T3 -
-               1.753710784000000e-13 * T4 - 1.005249020000000e+03 * invT) *
-              0.0312519532470779;
+    result_mean +=
+      y[0] *
+      (+(+3.212936400000000e+00 - Shift) - 1.005249020000000e+03 * invT +
+       T * (5.637431750000000e-04 +
+            T * (-1.918716823333333e-07 +
+                 T * (3.284693075000000e-10 + T * (-1.753710784000000e-13))))) *
+      0.0312519532470779;
+    result_cap +=
+      y[0] *
+      (+(+3.212936400000000e+00 - Shift) +
+       T * (1.127486350000000e-03 +
+            T * (-5.756150470000000e-07 +
+                 T * (1.313877230000000e-09 + T * (-8.768553920000000e-13))))) *
+      0.0312519532470779;
     // species 1: N2
-    result += y[1] *
-              (+2.298677000000000e+00 + 7.041200000000000e-04 * T -
-               1.321074000000000e-06 * T2 + 1.410378750000000e-09 * T3 -
-               4.889710000000001e-13 * T4 - 1.020900000000000e+03 * invT) *
-              0.0356964374955379;
+    result_mean +=
+      y[1] *
+      (+(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
+       T * (7.041200000000000e-04 +
+            T * (-1.321074000000000e-06 +
+                 T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))))) *
+      0.0356964374955379;
+    result_cap +=
+      y[1] *
+      (+(+3.298677000000000e+00 - Shift) +
+       T * (1.408240000000000e-03 +
+            T * (-3.963222000000000e-06 +
+                 T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))))) *
+      0.0356964374955379;
   } else {
     // species 0: O2
-    result += y[0] *
-              (+2.697578190000000e+00 + 3.067598445000000e-04 * T -
-               4.196139966666666e-08 * T2 + 4.438203700000000e-12 * T3 -
-               2.272870620000000e-16 * T4 - 1.233930180000000e+03 * invT) *
-              0.0312519532470779;
+    result_mean +=
+      y[0] *
+      (+(+3.697578190000000e+00 - Shift) - 1.233930180000000e+03 * invT +
+       T * (3.067598445000000e-04 +
+            T * (-4.196139966666666e-08 +
+                 T * (4.438203700000000e-12 + T * (-2.272870620000000e-16))))) *
+      0.0312519532470779;
+    result_cap +=
+      y[0] *
+      (+(+3.697578190000000e+00 - Shift) +
+       T * (6.135196890000000e-04 +
+            T * (-1.258841990000000e-07 +
+                 T * (1.775281480000000e-11 + T * (-1.136435310000000e-15))))) *
+      0.0312519532470779;
     // species 1: N2
-    result += y[1] *
-              (+1.926640000000000e+00 + 7.439885000000000e-04 * T -
-               1.894920333333333e-07 * T2 + 2.524260000000000e-11 * T3 -
-               1.350670200000000e-15 * T4 - 9.227977000000000e+02 * invT) *
-              0.0356964374955379;
+    result_mean +=
+      y[1] *
+      (+(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
+       T * (7.439885000000000e-04 +
+            T * (-1.894920333333333e-07 +
+                 T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))))) *
+      0.0356964374955379;
+    result_cap +=
+      y[1] *
+      (+(+2.926640000000000e+00 - Shift) +
+       T * (1.487977000000000e-03 +
+            T * (-5.684761000000000e-07 +
+                 T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))))) *
+      0.0356964374955379;
   }
 
-  const amrex::Real RT = 8.31446261815324e+07 * T; // R*T
+  mean = result_mean * (8.31446261815324e+07 * T);
+  cap = result_cap * 8.31446261815324e+07;
+}
 
-  ubms = result * RT;
+// hbms and cpbs in mass units, in one pass
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+CKHBMS_CPBS(
+  const amrex::Real T,
+  const amrex::Real y[],
+  amrex::Real& hbms,
+  amrex::Real& cpbs)
+{
+  CKHBMS_CPBS_minus<0>(T, y, hbms, cpbs);
+}
+
+// ubms and cvbs in mass units, in one pass
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+CKUBMS_CVBS(
+  const amrex::Real T,
+  const amrex::Real y[],
+  amrex::Real& ubms,
+  amrex::Real& cvbs)
+{
+  CKHBMS_CPBS_minus<1>(T, y, ubms, cvbs);
 }
 
 // get mixture entropy in molar units
@@ -714,7 +749,6 @@ CKSBMS(
   // Scale by R/W
   sbms = result * 8.31446261815324e+07 * YOW;
 }
-
 //  get temperature given internal energy in mass units and mass fracs
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 GET_T_GIVEN_EY(
@@ -727,41 +761,60 @@ GET_T_GIVEN_EY(
   const int maxiter = 200;
   const amrex::Real tol = 1.e-6;
 #endif
-  amrex::Real tmin = 300.0;  // max lower bound for thermo def
-  amrex::Real tmax = 5000.0; // min upper bound for thermo def
-  amrex::Real e1, emin, emax, cv, t1, dt;
-  CKUBMS(tmin, y, emin);
-  CKUBMS(tmax, y, emax);
-  if (e < emin) {
-    // Linear Extrapolation below tmin
-    CKCVBS(tmin, y, cv);
-    t = tmin - (emin - e) / cv;
-    ierr = 1;
-    return;
-  }
-  if (e > emax) {
-    // Linear Extrapolation above tmax
-    CKCVBS(tmax, y, cv);
-    t = tmax - (emax - e) / cv;
-    ierr = 1;
-    return;
-  }
-  t1 = t;
-  if (t1 < tmin || t1 > tmax) {
+  const amrex::Real tmin = 300.0;  // max lower bound for thermo def
+  const amrex::Real tmax = 5000.0; // min upper bound for thermo def
+  amrex::Real e1, eb, cv, dt;
+  amrex::Real t1 = t;
+  // the bounds are evaluated once the solution may lie outside
+  bool checked = false;
+  // written so that a NaN guess takes this branch
+  // NOLINTNEXTLINE(readability-simplify-boolean-expr)
+  if (!(t1 >= tmin && t1 <= tmax)) {
+    amrex::Real emin, emax;
+    CKUBMS(tmin, y, emin);
+    CKUBMS(tmax, y, emax);
+    if (e < emin) {
+      // Linear Extrapolation below tmin
+      CKCVBS(tmin, y, cv);
+      t = tmin - (emin - e) / cv;
+      ierr = 1;
+      return;
+    }
+    if (e > emax) {
+      // Linear Extrapolation above tmax
+      CKCVBS(tmax, y, cv);
+      t = tmax - (emax - e) / cv;
+      ierr = 1;
+      return;
+    }
     t1 = tmin + (tmax - tmin) / (emax - emin) * (e - emin);
+    checked = true;
   }
   for (int i = 0; i < maxiter; ++i) {
-    CKUBMS(t1, y, e1);
-    CKCVBS(t1, y, cv);
+    CKUBMS_CVBS(t1, y, e1, cv);
     dt = (e - e1) / cv;
     if (dt > 100.) {
       dt = 100.;
     } else if (dt < -100.) {
       dt = -100.;
-    } else if (fabs(dt) < tol) {
+    } else if (amrex::Math::abs(dt) < tol) {
       break;
     }
     t1 += dt;
+    if (!checked && (t1 < tmin || t1 > tmax)) {
+      // an iterate leaves the range first on the side of the solution, if that
+      // is outside
+      checked = true;
+      const amrex::Real tb = (t1 < tmin) ? tmin : tmax;
+      CKUBMS(tb, y, eb);
+      if ((t1 < tmin) ? (e < eb) : (e > eb)) {
+        // Linear Extrapolation beyond the bound
+        CKCVBS(tb, y, cv);
+        t = tb - (eb - e) / cv;
+        ierr = 1;
+        return;
+      }
+    }
   }
   t = t1;
   ierr = 0;
@@ -779,41 +832,60 @@ GET_T_GIVEN_HY(
   const int maxiter = 200;
   const amrex::Real tol = 1.e-6;
 #endif
-  amrex::Real tmin = 300.0;  // max lower bound for thermo def
-  amrex::Real tmax = 5000.0; // min upper bound for thermo def
-  amrex::Real h1, hmin, hmax, cp, t1, dt;
-  CKHBMS(tmin, y, hmin);
-  CKHBMS(tmax, y, hmax);
-  if (h < hmin) {
-    // Linear Extrapolation below tmin
-    CKCPBS(tmin, y, cp);
-    t = tmin - (hmin - h) / cp;
-    ierr = 1;
-    return;
-  }
-  if (h > hmax) {
-    // Linear Extrapolation above tmax
-    CKCPBS(tmax, y, cp);
-    t = tmax - (hmax - h) / cp;
-    ierr = 1;
-    return;
-  }
-  t1 = t;
-  if (t1 < tmin || t1 > tmax) {
+  const amrex::Real tmin = 300.0;  // max lower bound for thermo def
+  const amrex::Real tmax = 5000.0; // min upper bound for thermo def
+  amrex::Real h1, hb, cp, dt;
+  amrex::Real t1 = t;
+  // the bounds are evaluated once the solution may lie outside
+  bool checked = false;
+  // written so that a NaN guess takes this branch
+  // NOLINTNEXTLINE(readability-simplify-boolean-expr)
+  if (!(t1 >= tmin && t1 <= tmax)) {
+    amrex::Real hmin, hmax;
+    CKHBMS(tmin, y, hmin);
+    CKHBMS(tmax, y, hmax);
+    if (h < hmin) {
+      // Linear Extrapolation below tmin
+      CKCPBS(tmin, y, cp);
+      t = tmin - (hmin - h) / cp;
+      ierr = 1;
+      return;
+    }
+    if (h > hmax) {
+      // Linear Extrapolation above tmax
+      CKCPBS(tmax, y, cp);
+      t = tmax - (hmax - h) / cp;
+      ierr = 1;
+      return;
+    }
     t1 = tmin + (tmax - tmin) / (hmax - hmin) * (h - hmin);
+    checked = true;
   }
   for (int i = 0; i < maxiter; ++i) {
-    CKHBMS(t1, y, h1);
-    CKCPBS(t1, y, cp);
+    CKHBMS_CPBS(t1, y, h1, cp);
     dt = (h - h1) / cp;
     if (dt > 100.) {
       dt = 100.;
     } else if (dt < -100.) {
       dt = -100.;
-    } else if (fabs(dt) < tol) {
+    } else if (amrex::Math::abs(dt) < tol) {
       break;
     }
     t1 += dt;
+    if (!checked && (t1 < tmin || t1 > tmax)) {
+      // an iterate leaves the range first on the side of the solution, if that
+      // is outside
+      checked = true;
+      const amrex::Real tb = (t1 < tmin) ? tmin : tmax;
+      CKHBMS(tb, y, hb);
+      if ((t1 < tmin) ? (h < hb) : (h > hb)) {
+        // Linear Extrapolation beyond the bound
+        CKCPBS(tb, y, cp);
+        t = tb - (hb - h) / cp;
+        ierr = 1;
+        return;
+      }
+    }
   }
   t = t1;
   ierr = 0;
@@ -1567,8 +1639,7 @@ egtransetPATM(amrex::Real* PATM)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetWT(amrex::Real* WT)
 {
-  WT[0] = 3.19980000E+01;
-  WT[1] = 2.80140000E+01;
+  get_mw(WT);
 }
 
 // the lennard-jones potential well depth eps/kb in K
@@ -1623,46 +1694,46 @@ egtransetNLIN(int* NLIN)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFETA(amrex::Real* COFETA)
 {
-  COFETA[0] = -1.60066453E+01;
-  COFETA[1] = 2.16753735E+00;
-  COFETA[2] = -1.97226850E-01;
-  COFETA[3] = 8.50065468E-03;
-  COFETA[4] = -1.55270224E+01;
-  COFETA[5] = 1.92766908E+00;
-  COFETA[6] = -1.66518287E-01;
-  COFETA[7] = 7.19100649E-03;
+  COFETA[0] = -1.64307945E+01;
+  COFETA[1] = 2.34681013E+00;
+  COFETA[2] = -2.22189907E-01;
+  COFETA[3] = 9.64675292E-03;
+  COFETA[4] = -1.58854040E+01;
+  COFETA[5] = 2.07792637E+00;
+  COFETA[6] = -1.87287455E-01;
+  COFETA[7] = 8.13814806E-03;
 }
 
 // Poly fits for the conductivities, dim NO*KK
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFLAM(amrex::Real* COFLAM)
 {
-  COFLAM[0] = -2.11868696E+00;
-  COFLAM[1] = 2.98568648E+00;
-  COFLAM[2] = -2.86879126E-01;
-  COFLAM[3] = 1.23850874E-02;
-  COFLAM[4] = 7.60995874E+00;
-  COFLAM[5] = -1.18418483E+00;
-  COFLAM[6] = 3.03558391E-01;
-  COFLAM[7] = -1.54159450E-02;
+  COFLAM[0] = -1.09563090E+00;
+  COFLAM[1] = 2.54942741E+00;
+  COFLAM[2] = -2.25485903E-01;
+  COFLAM[3] = 9.53185449E-03;
+  COFLAM[4] = 8.92479431E+00;
+  COFLAM[5] = -1.72857334E+00;
+  COFLAM[6] = 3.77896763E-01;
+  COFLAM[7] = -1.87662826E-02;
 }
 
 // Poly fits for the diffusion coefficients, dim NO*KK*KK
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFD(amrex::Real* COFD)
 {
-  COFD[0] = -1.47079535E+01;
-  COFD[1] = 3.10657376E+00;
-  COFD[2] = -1.85922460E-01;
-  COFD[3] = 7.92680827E-03;
-  COFD[4] = -1.44285962E+01;
-  COFD[5] = 2.99858376E+00;
-  COFD[6] = -1.72232643E-01;
-  COFD[7] = 7.34804765E-03;
-  COFD[8] = -1.42056777E+01;
-  COFD[9] = 2.91297621E+00;
-  COFD[10] = -1.61544771E-01;
-  COFD[11] = 6.90271324E-03;
+  COFD[0] = -1.50207272E+01;
+  COFD[1] = 3.23888729E+00;
+  COFD[2] = -2.04360339E-01;
+  COFD[3] = 8.77381961E-03;
+  COFD[4] = -1.47547223E+01;
+  COFD[5] = 3.13629537E+00;
+  COFD[6] = -1.91388101E-01;
+  COFD[7] = 8.22658853E-03;
+  COFD[8] = -1.44639860E+01;
+  COFD[9] = 3.02088847E+00;
+  COFD[10] = -1.76408640E-01;
+  COFD[11] = 7.57821112E-03;
 }
 
 // List of specs with small weight, dim NLITE
@@ -1695,17 +1766,17 @@ GET_CRITPARAMS(
   // species 0: O2
   // Imported from NIST
   Tci[0] = 154.581000;
-  ai[0] = 1e6 * 0.42748 * Rcst * Rcst * Tci[0] * Tci[0] /
-          (31.998800 * 31.998800 * 50.430466);
-  bi[0] = 0.08664 * Rcst * Tci[0] / (31.998800 * 50.430466);
+  ai[0] =
+    1e6 * 0.42748 * Rcst * Rcst * Tci[0] * Tci[0] / (wt[0] * wt[0] * 50.430466);
+  bi[0] = 0.08664 * Rcst * Tci[0] / (wt[0] * 50.430466);
   acentric_i[0] = 0.022200;
 
   // species 1: N2
   // Imported from NIST
   Tci[1] = 126.192000;
-  ai[1] = 1e6 * 0.42748 * Rcst * Rcst * Tci[1] * Tci[1] /
-          (28.013400 * 28.013400 * 33.958000);
-  bi[1] = 0.08664 * Rcst * Tci[1] / (28.013400 * 33.958000);
+  ai[1] =
+    1e6 * 0.42748 * Rcst * Rcst * Tci[1] * Tci[1] / (wt[1] * wt[1] * 33.958000);
+  bi[1] = 0.08664 * Rcst * Tci[1] / (wt[1] * 33.958000);
   acentric_i[1] = 0.037200;
 }
 
@@ -1721,15 +1792,15 @@ GET_CRITPARAMS_SRK(
   // species 0: O2
   // Imported from NIST
   sqrtOneOverTc[0] = 8.0430717653241e-02;
-  sqrtAsti[0] = 3.6980081924740e+04;
-  Bi[0] = 6.9005216444999e-01;
+  sqrtAsti[0] = 3.6981006484573e+04;
+  Bi[0] = 6.9006941683238e-01;
   Fomega[0] = 5.1945301904908e-01;
 
   // species 1: N2
   // Imported from NIST
   sqrtOneOverTc[1] = 8.9019282240563e-02;
-  sqrtAsti[1] = 4.2022983929562e+04;
-  Bi[1] = 9.5560052221563e-01;
+  sqrtAsti[1] = 4.2022083887070e+04;
+  Bi[1] = 9.5558005529504e-01;
   Fomega[1] = 5.4259343186608e-01;
 }
 
