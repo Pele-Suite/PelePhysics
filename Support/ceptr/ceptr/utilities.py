@@ -484,6 +484,12 @@ def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
 COLLIDER_FLOOR = 1e-20
 COLLIDER_FLOOR_CODE = f"amrex::Real({COLLIDER_FLOOR:g})"
 
+
+def floored_collider(var):
+    """Return the C++ collider concentration var floored at COLLIDER_FLOOR."""
+    return f"amrex::max({var}, {COLLIDER_FLOOR_CODE})"
+
+
 # Temperature range (K) in which a summed PLOG expression must be positive
 PLOG_CHECK_TEMPERATURES = (200.0, 10000.0)
 
@@ -562,7 +568,7 @@ def write_collider(fstream, lhs, var, alpha, reaction):
     """
     cw.writer(fstream, f"{lhs} = {alpha};")
     if has_collider_floor(reaction):
-        cw.writer(fstream, f"{var} = amrex::max({var}, {COLLIDER_FLOOR_CODE});")
+        cw.writer(fstream, f"{var} = {floored_collider(var)};")
 
 
 def collider_concentration(
@@ -919,8 +925,7 @@ def write_shared_enhancements(fstream, names, log_names=()):
         if name in log_names:
             cw.writer(
                 fstream,
-                f"const amrex::Real ln{name} ="
-                f" log(amrex::max({name}, {COLLIDER_FLOOR_CODE}));",
+                f"const amrex::Real ln{name} = log({floored_collider(name)});",
             )
     cw.writer(fstream)
 
@@ -946,7 +951,7 @@ def ln_collider(alpha, reaction, log_names, var="Corr"):
         return f"ln{alpha}"
     if has_collider_floor(reaction):
         return f"log({var})"
-    return f"log(amrex::max({var}, {COLLIDER_FLOOR_CODE}))"
+    return f"log({floored_collider(var)})"
 
 
 def ln_reduced_pressure(reaction, ln_corr, pef, beta, ae, low_pef, low_beta, low_ae):

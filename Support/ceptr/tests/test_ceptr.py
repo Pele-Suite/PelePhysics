@@ -42,15 +42,24 @@ def test_version():
     assert __version__ == "0.1.0"
 
 
+def lidryer_with_reactions(tmp_path, reactions):
+    """Return a Cantera solution of the LiDryer species with these reactions."""
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = reactions
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    return ct.Solution(fname)
+
+
 def single_collider_mechanism(tmp_path):
     """Build a mechanism of the LiDryer species and two forms of H + O2 <=> HO2.
 
     As in C3MechLite and NUIG2023: a (+M) form with N2 efficiency 0 and the
     (+N2) form for the specific collider N2, in this order.
     """
-    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
-        data = yaml.safe_load(f)
-    data["reactions"] = [
+    reactions = [
         {
             "equation": "H + O2 (+M) <=> HO2 (+M)",
             "type": "falloff",
@@ -67,10 +76,7 @@ def single_collider_mechanism(tmp_path):
             "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
         },
     ]
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
-    return ct.Solution(fname)
+    return lidryer_with_reactions(tmp_path, reactions)
 
 
 def reaction_blocks(text, equation):
@@ -130,13 +136,11 @@ def test_jacobian_dqdc_complete(tmp_path):
 
 def collider_forms_mechanism(tmp_path):
     """Build a mechanism of the LiDryer species with every collider form."""
-    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
-        data = yaml.safe_load(f)
     low = {"A": 4.0662e19, "b": -1.4, "Ea": -180.537}
     high = {"A": 4.66e12, "b": 0.44, "Ea": 0.0}
     troe = {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30}
     arrhenius = {"A": 1.0e18, "b": -1.0, "Ea": 0.0}
-    data["reactions"] = [
+    reactions = [
         # default efficiency 1
         {
             "equation": "H + O2 (+M) <=> HO2 (+M)",
@@ -191,10 +195,7 @@ def collider_forms_mechanism(tmp_path):
             "default-efficiency": 0.5,
         },
     ]
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
-    return ct.Solution(fname)
+    return lidryer_with_reactions(tmp_path, reactions)
 
 
 def test_collider_concentrations(tmp_path):
@@ -413,13 +414,8 @@ def test_plog_summed_expressions(tmp_path):
     Regression test: CEPTR used only one of them, here the placeholders with
     A = 1e-10 at 0.01 and 1 atm.
     """
-    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
-        data = yaml.safe_load(f)
-    data["reactions"] = [PLOG_SUM]
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
-    mechanism = ct.Solution(fname)
+    reactions = [PLOG_SUM]
+    mechanism = lidryer_with_reactions(tmp_path, reactions)
     rates = mechanism.reaction(0).rate.rates
     one = cc.ureg.Quantity(1.0)
     aeuc = cu.activation_energy_units()
@@ -502,9 +498,7 @@ def test_troe_collider_log_floored(tmp_path):
 
 def irreversible_collider_mechanism(tmp_path):
     """Build a mechanism with irreversible three-body and falloff reactions."""
-    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
-        data = yaml.safe_load(f)
-    data["reactions"] = [
+    reactions = [
         {
             "equation": "H2 + M => H + H + M",
             "type": "three-body",
@@ -519,10 +513,7 @@ def irreversible_collider_mechanism(tmp_path):
             "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
         },
     ]
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
-    return ct.Solution(fname)
+    return lidryer_with_reactions(tmp_path, reactions)
 
 
 def test_irreversible_qr_zero(tmp_path):
