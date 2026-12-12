@@ -1,6 +1,7 @@
 """Tests for cepter."""
 
 import concurrent.futures
+import io
 import math
 import os
 import pathlib
@@ -303,6 +304,73 @@ def test_qss_collider_not_supported():
         cu.enhancement_d(None, species_info, reaction)
 
 
+def test_shared_enhancements_of_written_reactions():
+    """Only the reactions a function writes count towards a shared enhancement.
+
+    Regression test: productionRate skips the reactions of QSS species only,
+    but counted them, so it could declare a tb<N> or lntb<N> nothing read.
+    """
+    gas = ct.Solution("h2o2.yaml")
+    third_body = [
+        r for r in gas.reactions() if r.reaction_type.startswith("three-body")
+    ]
+    enhancement = {r.equation: "mixture" for r in third_body}
+
+    def expression(reaction):
+        return enhancement[reaction.equation]
+
+    stream = io.StringIO()
+    names, _ = cu.declare_shared_enhancements(stream, third_body[:2], expression)
+    assert names == {"mixture": "tb0"}
+    assert "const amrex::Real tb0 = mixture;" in stream.getvalue()
+    stream = io.StringIO()
+    names, _ = cu.declare_shared_enhancements(stream, third_body[:1], expression)
+    assert names == {}
+    assert stream.getvalue() == ""
+
+
+def test_troe_fcent_folding():
+    """Fcent's exponentials that are exactly 0 or 1 at every temperature fold.
+
+    Sentinel T3, T1 and T2 make them so: then ln(Fcent) is a literal, equal
+    to the logarithm of the value Fcent would evaluate to.
+    """
+    # LiDryer's H + O2 (+M): T3 = 1e-30, T1 = 1e30
+    expression, value = cu.troe_fcent([0.8, 1.0e-30, 1.0e30])
+    assert expression == "0.8"
+    assert value == 0.8
+    assert cu.ln_fcent([0.8, 1.0e-30, 1.0e30]) == "log(0.8)"
+    # A large T2 makes exp(-T2/T) 0; a small one would not fold
+    assert cu.troe_fcent([0.5, 1.0e-30, 1.0e30, 1.0e30])[1] == 0.5
+    assert cu.troe_fcent([0.5, 1.0e-30, 1.0e30, 1.0])[1] is None
+    # Ordinary coefficients stay as they are
+    expression, value = cu.troe_fcent([0.7, 100.0, 2000.0, 5000.0])
+    assert value is None
+    assert cu.ln_fcent([0.7, 100.0, 2000.0, 5000.0]) == f"log({expression})"
+    # the thresholds: exp(-x) is 0 from 746, 1 up to 2**-55
+    assert cu.exp_neg_constant(746.0, 1.0e30) == 0.0
+    assert cu.exp_neg_constant(0.0, 2.0**-55) == 1.0
+    assert cu.exp_neg_constant(745.0, 746.0) is None
+    assert math.exp(-746.0) == 0.0
+    assert math.exp(-(2.0**-55)) == 1.0
+
+
+def test_shared_fcents():
+    """ln(Fcent) is declared once for Troe coefficients several reactions use."""
+    gas = ct.Solution("gri30.yaml")
+    troe = [r for r in gas.reactions() if cu.uses_log_reduced_pressure(r)]
+    duplicate = troe[0]
+    stream = io.StringIO()
+    names = cu.declare_shared_fcents(stream, [duplicate, duplicate, troe[1]])
+    key = tuple(duplicate.rate.falloff_coeffs)
+    assert names == {key: "lnFcent0"}
+    assert f"const amrex::Real lnFcent0 = {cu.ln_fcent(key)};" in stream.getvalue()
+    assert cu.ln_fcent(key, names) == "lnFcent0"
+    stream = io.StringIO()
+    assert cu.declare_shared_fcents(stream, troe[:1]) == {}
+    assert stream.getvalue() == ""
+
+
 PLOG_SUM = {
     "equation": "H + HO2 <=> H2 + O2",
     "type": "pressure-dependent-Arrhenius",
@@ -315,6 +383,21 @@ PLOG_SUM = {
         {"P": "10.0 atm", "A": 1.24e05, "b": 2.52, "Ea": 3679.1},
     ],
 }
+
+
+def test_ln_reduced_pressure_signs():
+    """ln(Pr) needs pre-exponential factors of the same sign, neither zero."""
+    reaction = ct.Solution("h2o2.yaml").reaction(21)
+    assert cu.uses_log_reduced_pressure(reaction)
+    ae = (0.0 * cc.ureg.joule / cc.ureg.kmol).to(cu.activation_energy_units())
+    pef = 2.0 * cc.ureg("m**3/mol/s")
+    expression = cu.ln_reduced_pressure(reaction, "lnC", pef, 0.0, ae, 8.0, 0.0, ae)
+    assert expression == f"lnC + ({math.log(4.0)!r})"
+    for low_pef, high in ((-8.0, 2.0), (8.0, -2.0), (8.0, 0.0), (0.0, 2.0)):
+        with pytest.raises(ValueError, match="H2O2"):
+            cu.ln_reduced_pressure(
+                reaction, "lnC", high * cc.ureg("m**3/mol/s"), 0.0, ae, low_pef, 0.0, ae
+            )
 
 
 def test_plog_summed_expressions(tmp_path):

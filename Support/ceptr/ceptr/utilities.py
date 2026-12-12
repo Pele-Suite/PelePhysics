@@ -627,6 +627,288 @@ def enhancement_d(mechanism, species_info, reaction, syms=None):
     )
 
 
+def has_enhancement(reaction):
+    """Return whether the rate of a reaction has a third-body enhancement."""
+    if reaction.rate.type == "falloff":
+        return True
+    # An explicit collider is in the phase space (see is_explicit_collider)
+    return reaction.third_body is not None and not is_explicit_collider(reaction)
+
+
+def shared_enhancements(reactions, enhancement):
+    """Name the enhancements that more than one of the reactions uses.
+
+    reactions are those a function writes, and enhancement(reaction) gives
+    the C++ expression of a reaction's enhancement. Returns a dict from each
+    expression used by several reactions to the name of the variable that
+    holds it (write it with write_shared_enhancements).
+    """
+    counts = Counter(enhancement(r) for r in reactions if has_enhancement(r))
+    shared = [expr for expr, count in counts.items() if count > 1]
+    return {expr: f"tb{i}" for i, expr in enumerate(shared)}
+
+
+# Temperatures (K) over which Fcent's exponentials are folded when they are
+# exactly 0 or 1 in double precision (then also in single precision)
+FOLD_TEMPERATURES = (1.0, 1.0e6)
+
+
+def exp_neg_constant(x_min, x_max):
+    """Return exp(-x) when it is exactly 0.0 or 1.0 for all x in [x_min, x_max].
+
+    exp(-x) underflows to 0 beyond 745.2 and rounds to 1 below 2**-54;
+    None otherwise.
+    """
+    if x_min >= 746.0:
+        return 0.0
+    if 0.0 <= x_min and x_max <= 2.0**-55:
+        return 1.0
+    return None
+
+
+def literal(x):
+    """Return the value C++ reads from a number printed with %.15g."""
+    return float(f"{x:.15g}")
+
+
+def fcent_folds(troe):
+    """Return how Fcent's exponentials fold: 0.0, 1.0, or None where T matters.
+
+    The terms are exp(-T/T3), exp(-T/T1) and exp(-T2/T) of the Troe
+    coefficients (a, T3, T1[, T2]). Absent ones (T3 or T1 of 0, no T2) are
+    0.0; the others fold when they are exactly 0 or 1 at every temperature
+    of FOLD_TEMPERATURES, as sentinel T3, T1 or T2 such as 1e-30 or 1e30
+    make them.
+    """
+    t_min, t_max = FOLD_TEMPERATURES
+    folds = [
+        0.0 if abs(t) <= 1.0e-100 else exp_neg_constant(t_min / t, t_max / t)
+        for t in troe[1:3]
+    ]
+    if len(troe) == 4:
+        folds.append(exp_neg_constant(troe[3] / t_max, troe[3] / t_min))
+    else:
+        folds.append(0.0)
+    return folds
+
+
+def troe_fcent(troe):
+    """Return the C++ Fcent of Troe coefficients (a, T3, T1[, T2]), and its value.
+
+    Exponentials that are exactly 0 or 1 at every temperature are folded
+    (see fcent_folds), which leaves the result bit-identical. The value is
+    the double Fcent evaluates to when nothing in it depends on T, None
+    otherwise.
+    """
+    e1, e2, e3 = fcent_folds(troe)
+    a = troe[0]
+    # (coefficient, the term while it depends on T, how it folds)
+    terms = [
+        (1.0 - a, lambda: f"{1.0 - a:.15g} * exp(-T * {1 / troe[1]:.15g})", e1),
+        (a, lambda: f"{a:.15g} * exp(-T * {1 / troe[2]:.15g})", e2),
+        (1.0, lambda: f"exp({-troe[3]:.15g} * invT)", e3),
+    ]
+    kept = [(c, term, e) for c, term, e in terms if c != 0 and e != 0.0]
+    expression = " + ".join(term() if e is None else f"{c:.15g}" for c, term, e in kept)
+    if any(e is None for _, _, e in kept):
+        return expression, None
+    return expression or "0.0", sum(literal(c) for c, _, _ in kept)
+
+
+def ln_fcent(troe, fcent_names=None):
+    """Return the C++ ln(Fcent) of Troe coefficients.
+
+    The name of a shared logarithm (see declare_shared_fcents), or log(Fcent),
+    of the folded constant when Fcent does not depend on T: its logarithm
+    is left to the target, as before folding, for the same result.
+    """
+    name = (fcent_names or {}).get(tuple(troe))
+    if name:
+        return name
+    expression, value = troe_fcent(troe)
+    if value is not None:
+        # log of the folded constant, which the target evaluates as before
+        return f"log({value!r})"
+    return f"log({expression})"
+
+
+def declare_shared_fcents(fstream, reactions):
+    """Declare ln(Fcent) once for the Troe coefficients several reactions share.
+
+    reactions are those the function writes. Fcent depends only on T and
+    the coefficients; those that do not depend on T (see ln_fcent) are
+    not declared. Returns a dict from the coefficients to the name.
+    """
+    counts = Counter(
+        tuple(r.rate.falloff_coeffs) for r in reactions if uses_log_reduced_pressure(r)
+    )
+    names = {}
+    lines = []
+    for troe, count in counts.items():
+        expression, value = troe_fcent(troe)
+        if count > 1 and value is None:
+            names[troe] = f"lnFcent{len(names)}"
+            lines.append(f"const amrex::Real {names[troe]} = log({expression});")
+    if lines:
+        cw.writer(
+            fstream,
+            cw.comment("ln(Fcent) of Troe coefficients used by several reactions"),
+        )
+        for line in lines:
+            cw.writer(fstream, line)
+        cw.writer(fstream)
+    return names
+
+
+def troe_smp(troe, redp_smp, syms):
+    """Return the symbolic F_troe, the Troe broadening factor, of redp_smp."""
+    int_smp = 0
+    if abs(troe[1]) > 1.0e-100 and 1.0 - troe[0] != 0:
+        first_factor = syms.convert_number_to_int(1.0 - troe[0])
+        second_factor = syms.convert_number_to_int(-1 / troe[1])
+        int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
+    if abs(troe[2]) > 1.0e-100 and troe[0] != 0:
+        first_factor = syms.convert_number_to_int(troe[0])
+        second_factor = syms.convert_number_to_int(-1 / troe[2])
+        int_smp += first_factor * sme.exp(syms.T_smp * second_factor)
+    if len(troe) == 4:
+        first_factor = syms.convert_number_to_int(-troe[3])
+        int_smp += sme.exp(first_factor * syms.invT_smp)
+    log_pred_smp = sme.log(redp_smp, 10)
+    log_fcent_smp = sme.log(int_smp, 10)
+    troe_c_smp = -0.4 - 0.67 * log_fcent_smp
+    troe_n_smp = 0.75 - 1.27 * log_fcent_smp
+    blend_smp = (troe_c_smp + log_pred_smp) / (
+        troe_n_smp - 0.14 * (troe_c_smp + log_pred_smp)
+    )
+    return 10 ** (log_fcent_smp / (1.0 + blend_smp * blend_smp))
+
+
+def write_troe(fstream, troe, fcent_names=None):
+    """Declare F_troe, the Troe broadening factor, from lnPred = ln(redP).
+
+    The blending is written in natural logarithms: with c = -0.4 - 0.67
+    log10(Fcent) and n = 0.75 - 1.27 log10(Fcent), multiplying c, n and
+    log10(Pr) by ln(10) leaves troe = (c + log10(Pr)) / (n - 0.14 (c +
+    log10(Pr))) unchanged and turns 10^(log10(Fcent) / (1 + troe^2)) into
+    exp(ln(Fcent) / (1 + troe^2)).
+    """
+    cw.writer(fstream, f"const amrex::Real lnFcent = {ln_fcent(troe, fcent_names)};")
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe_cp = {-0.4 * cc.LN10!r} - 0.67 * lnFcent + lnPred;",
+    )
+    cw.writer(
+        fstream,
+        f"const amrex::Real troe = troe_cp / ({0.75 * cc.LN10!r} - 1.27 * lnFcent"
+        " - 0.14 * troe_cp);",
+    )
+    cw.writer(fstream, "const amrex::Real F_troe = exp(lnFcent / (1.0 + troe * troe));")
+
+
+def uses_log_reduced_pressure(reaction):
+    """Return whether the falloff of a reaction is written from ln(Pr).
+
+    Troe blending needs ln(Pr), so its Pr is computed as exp(ln(Pr)), with
+    ln(Pr) from the log of the collider concentration and the Arrhenius
+    parameters (see ln_reduced_pressure).
+    """
+    return reaction.rate.type == "falloff" and reaction.rate.sub_type == "Troe"
+
+
+def log_enhancements(reactions, enhancement, names):
+    """Return the shared enhancements whose logarithm reactions use.
+
+    names is the result of shared_enhancements. These are the shared
+    enhancements of the reactions written from ln(Pr) whose collider
+    concentration is not floored (see has_collider_floor).
+    """
+    used = set()
+    for reaction in reactions:
+        if uses_log_reduced_pressure(reaction) and not has_collider_floor(reaction):
+            name = names.get(enhancement(reaction))
+            if name is not None:
+                used.add(name)
+    return used
+
+
+def declare_shared_enhancements(fstream, reactions, enhancement):
+    """Declare the enhancements, and logarithms, that the reactions share.
+
+    reactions are those the function writes: counting others could declare
+    variables that nothing reads. Returns the names and the log names.
+    """
+    reactions = list(reactions)
+    names = shared_enhancements(reactions, enhancement)
+    log_names = log_enhancements(reactions, enhancement, names)
+    write_shared_enhancements(fstream, names, log_names)
+    return names, log_names
+
+
+def write_shared_enhancements(fstream, names, log_names=()):
+    """Declare the enhancements that more than one reaction uses.
+
+    For the names in log_names, ln<name>, their logarithm, too.
+    """
+    if not names:
+        return
+    cw.writer(fstream, cw.comment("third-body enhancements used by several reactions"))
+    for expr, name in names.items():
+        cw.writer(fstream, f"const amrex::Real {name} = {expr};")
+        if name in log_names:
+            cw.writer(fstream, f"const amrex::Real ln{name} = log({name});")
+    cw.writer(fstream)
+
+
+def has_log_collider(alpha, reaction, log_names):
+    """Return whether the logarithm of a collider concentration is declared.
+
+    alpha is the collider concentration of the reaction: its logarithm is
+    declared when it is a name in log_names (see write_shared_enhancements)
+    and the reaction does not floor it.
+    """
+    return alpha in log_names and not has_collider_floor(reaction)
+
+
+def ln_collider(alpha, reaction, log_names, var="Corr"):
+    """Return the C++ logarithm of the collider concentration var.
+
+    alpha is what write_collider set var to (see has_log_collider).
+    """
+    if has_log_collider(alpha, reaction, log_names):
+        return f"ln{alpha}"
+    return f"log({var})"
+
+
+def ln_reduced_pressure(reaction, ln_corr, pef, beta, ae, low_pef, low_beta, low_ae):
+    """Return the C++ ln(Pr) of a falloff, Pr = Corr * k_0 / k_inf.
+
+    ln_corr is the logarithm of the collider concentration (see
+    ln_collider). pef, beta and ae are the Arrhenius parameters of k_inf,
+    and low_pef, low_beta and low_ae of k_0, low_pef as a number in base
+    units, the others as for forward_rate_code. Writing ln(Pr) as a sum
+    saves the division and the logarithm of Pr. That needs the two
+    pre-exponential factors to have the same sign, with neither zero:
+    otherwise Pr is not positive, and the falloff has no logarithm to blend.
+    """
+    if not low_pef * pef.m > 0:
+        msg = (
+            f"Falloff reaction '{reaction.equation}': the low- and high-pressure"
+            f" pre-exponential factors ({low_pef:g} and {pef.m:g}) must be"
+            " nonzero and have the same sign, as Pr must be positive"
+        )
+        raise ValueError(msg)
+    ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
+    low_ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m
+    expr = f"{ln_corr} + ({log(low_pef / pef.m)!r})"
+    d_beta = float(low_beta) - float(beta)
+    if d_beta != 0:
+        expr += f" + ({d_beta!r}) * logT"
+    if low_ae_r != ae_r:
+        expr += f" - ({low_ae_r - ae_r!r}) * invT"
+    return expr
+
+
 def evaluate_plog(rates, plog_pressure):
     """Evaluate rate constants for a PLOG reaction."""
     if plog_pressure <= rates[0][0]:
@@ -796,6 +1078,18 @@ def plog_rate(rates, plog_pressure, ctuc, aeuc):
     return pef, beta, ae, plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
 
 
+def integer_power_of_t(beta, max_power=3):
+    """Return T^beta as a C++ product of T or invT, or None.
+
+    For a nonzero integral beta up to max_power in magnitude, T^beta is a
+    product, which needs no exp(beta * logT).
+    """
+    if beta == 0 or beta != int(beta) or abs(beta) > max_power:
+        return None
+    factor = "T" if beta > 0 else "invT"
+    return "(" + " * ".join([factor] * abs(int(beta))) + ")"
+
+
 def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True):
     """Return k_f and dln(k_f)/dT as C++, and k_f as symengine if syms is given.
 
@@ -813,10 +1107,11 @@ def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True
     beta_s = f"({beta:.15g})" if beta_parens else f"{beta:.15g}"
     k_f = f"{pef:.15g}"
     k_smp = pef
+    t_power = integer_power_of_t(beta)
     if beta == 0 and ae_r == 0:
         dlnkfdt = "0.0"
     elif ae_r == 0:
-        k_f += f" * exp({beta_s} * logT)"
+        k_f += f" * {t_power}" if t_power else f" * exp({beta_s} * logT)"
         dlnkfdt = f"{beta:.15g} * invT"
         if syms is not None:
             k_smp *= sme.exp(beta * syms.logT_smp)
@@ -825,6 +1120,11 @@ def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True
         dlnkfdt = f"({ae_r:.15g}) * invT2"
         if syms is not None:
             k_smp *= sme.exp(-ae_r * syms.invT_smp)
+    elif t_power:
+        k_f += f" * {t_power} * exp(-({ae_r:.15g}) * invT)"
+        dlnkfdt = f"{beta:.15g} * invT + ({ae_r:.15g}) * invT2"
+        if syms is not None:
+            k_smp *= sme.exp(beta * syms.logT_smp - ae_r * syms.invT_smp)
     else:
         k_f += f" * exp({beta_s} * logT - ({ae_r:.15g}) * invT)"
         dlnkfdt = f"{beta:.15g} * invT + ({ae_r:.15g}) * invT2"
