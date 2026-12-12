@@ -620,7 +620,7 @@ def ajac_reaction_d(
             reaction.rate.high_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
         ).to(aeuc)
 
-        low_pef = (reaction.rate.low_rate.pre_exponential_factor * ctuc).to_base_units()
+        low_pef = cu.low_pressure_pef(reaction, dim)
         low_beta = reaction.rate.low_rate.temperature_exponent
         low_ae = (
             reaction.rate.low_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
@@ -776,17 +776,10 @@ def ajac_reaction_d(
     if falloff:
         cw.writer(fstream, cw.comment("pressure-fall-off"))
         k_0, dlnk0dt, _ = cu.forward_rate_code(
-            low_pef * 10 ** (6 * dim - 3), low_beta, low_ae, beta_parens=False
+            low_pef, low_beta, low_ae, beta_parens=False
         )
         cw.writer(fstream, f"k_0 = {k_0};")
-        # k_0 scaled by 10^(6 dim - 3) and Pr by 10^(-6 dim): together 1e-3,
-        # as in cu.low_pressure_prefactor
-        scale = (
-            f"1e-{int(dim * 6)}"
-            if (dim * 6).is_integer()
-            else f"{10 ** (-6 * dim):.15g}"
-        )
-        cw.writer(fstream, f"Pr = {scale} * alpha / k_f * k_0;")
+        cw.writer(fstream, "Pr = alpha / k_f * k_0;")
         cw.writer(fstream, "fPr = Pr / (1.0+Pr);")
         cw.writer(fstream, f"dlnk0dT = {dlnk0dt};")
         cw.writer(fstream, "dlogPrdT = log10e*(dlnk0dT - dlnkfdT);")

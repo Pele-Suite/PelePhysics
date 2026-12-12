@@ -1487,8 +1487,6 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         aeuc = cu.activation_energy_units()
         if not third_body and not falloff:
             # Case 3 !PD, !TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-            # pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
             beta = reaction.rate.temperature_exponent
             # ae = (
             # reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
@@ -1496,8 +1494,6 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             beta = syms.convert_number_to_int(beta)
         elif not falloff:
             # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-            # pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
             beta = reaction.rate.temperature_exponent
             # ae = (
             # reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
@@ -1505,7 +1501,6 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             beta = syms.convert_number_to_int(beta)
         else:
             # Case 2 !PD, TB
-            ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
             # pef = (
             # reaction.rate.high_rate.pre_exponential_factor * ctuc
             # ).to_base_units()
@@ -1516,9 +1511,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             # / cc.ureg.kmol
             # ).to(aeuc)
 
-            low_pef = (
-                reaction.rate.low_rate.pre_exponential_factor * ctuc
-            ).to_base_units()
+            low_pef = cu.low_pressure_pef(reaction, dim)
             low_beta = reaction.rate.low_rate.temperature_exponent
             low_ae = (
                 reaction.rate.low_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
@@ -1624,7 +1617,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             alpha, alpha_smp = cu.enhancement_d(mechanism, species_info, reaction, syms)
             cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
             corr_smp = alpha_smp
-            coeff = cu.low_pressure_prefactor(low_pef, dim)
+            coeff = low_pef.m
             cw.writer(
                 fstream,
                 f"const amrex::Real redP = Corr / k_f[{idx}] * {coeff:.15g} ",

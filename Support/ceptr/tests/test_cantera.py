@@ -149,8 +149,8 @@ reactions:
 """
 
 
-# Falloff reactions of every order: CEPTR scales k_0 to k_inf's units by
-# their order, which the committed mechanisms only have at 1 and 2. Orders 3
+# Falloff reactions of every order: the units of k_0 and k_inf depend on it,
+# and the committed mechanisms only have orders 1 and 2. Orders 3
 # (Troe and Lindemann) and 1.25 (Cantera takes fractional coefficients in a
 # falloff), with orders 1 and 2 around them; the rates are illustrative.
 FALLOFF_ORDERS_YAML = """
