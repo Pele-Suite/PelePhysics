@@ -342,6 +342,22 @@ def kc_product_plan(mechanism, species_info):
     return species_info.kc_plan
 
 
+def species_ref(species_info, symbol, array):
+    """Return the C++ element of a per-species array: array[i] or array_qss[i]."""
+    i = species_info.ordered_idx_map[symbol]
+    if symbol in species_info.qssa_species_list:
+        return f"{array}_qss[{i - species_info.n_species}]"
+    return f"{array}[{i}]"
+
+
+def only_qss_species(species_info, reaction):
+    """Return whether all the species of a reaction are QSS species."""
+    return all(
+        s in species_info.qssa_species_list
+        for s in {**reaction.reactants, **reaction.products}
+    )
+
+
 def kc_exp_parts(mechanism, species_info, reaction, sign):
     """Return (product form or None, exp form) of exp(sign * kc exponent).
 
@@ -359,11 +375,9 @@ def kc_exp_parts(mechanism, species_info, reaction, sign):
         return None, exp_form
 
     def ref(symbol, direction):
-        array = "inv_ge" if direction * -sign > 0 else "ge"
-        if symbol in species_info.qssa_species_list:
-            i = species_info.ordered_idx_map[symbol] - species_info.n_species
-            return f"{array}_qss[{i}]"
-        return f"{array}[{species_info.ordered_idx_map[symbol]}]"
+        return species_ref(
+            species_info, symbol, "inv_ge" if direction * -sign > 0 else "ge"
+        )
 
     return " * ".join(ref(s, d) for s, d in order), exp_form
 
@@ -422,27 +436,20 @@ def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
     all. The terms are in species order, the non-QSS species first. With syms,
     also return the sympy expression.
     """
-    net = kc_net_coefficients(reaction)
-    n_species = species_info.n_species
-    terms = []
-    for symbol, nu in net.items():
-        i = species_info.ordered_idx_map[symbol]
-        if symbol in species_info.qssa_species_list:
-            ref = f"g_RT_qss[{i - n_species}]"
-            ref_smp = syms.g_RT_qss_smp[i - n_species] if syms else None
-        else:
-            ref = f"g_RT[{i}]"
-            ref_smp = syms.g_RT_smp[i] if syms else None
-        terms.append((i, nu, ref, ref_smp))
-    terms.sort(key=lambda t: t[0])
-
+    idx = species_info.ordered_idx_map
     dg = ""
     dg_smp = 0
-    for _, nu, ref, ref_smp in terms:
+    for symbol, nu in sorted(
+        kc_net_coefficients(reaction).items(), key=lambda kv: idx[kv[0]]
+    ):
         sign = " + " if nu > 0 else " - "
         coefficient = "" if abs(nu) == 1.0 else f"{format_number(abs(nu))}*"
-        dg += f"{sign}{coefficient}{ref}"
+        dg += f"{sign}{coefficient}{species_ref(species_info, symbol, 'g_RT')}"
         if syms:
+            if symbol in species_info.qssa_species_list:
+                ref_smp = syms.g_RT_qss_smp[idx[symbol] - species_info.n_species]
+            else:
+                ref_smp = syms.g_RT_smp[idx[symbol]]
             dg_smp += syms.convert_symb_to_int(nu) * ref_smp
 
     # A reaction whose terms all cancel has Kc = 1

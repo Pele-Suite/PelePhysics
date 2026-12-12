@@ -30,34 +30,19 @@ def ajac(
     # Without reactions, and in the stubs that abort (QSS without the symbolic
     # Jacobian, or no Jacobian), the arguments are unused
     stub = species_info.n_qssa_species > 0 or not jacobian
-    if n_reactions > 0 and not stub:
-        if precond:
-            cw.writer(
-                fstream,
-                "void aJacobian_precond(amrex::Real *  J, const"
-                " amrex::Real *  sc, const amrex::Real T, const int HP)",
-            )
-        else:
-            cw.writer(
-                fstream,
-                "void aJacobian(amrex::Real * J, const amrex::Real * sc,"
-                " const amrex::Real T, const int consP)",
-            )
-    else:
-        j = "/*J*/" if stub else "J"
-        if precond:
-            cw.writer(
-                fstream,
-                f"void aJacobian_precond(amrex::Real * {j}, const"
-                " amrex::Real *  /*sc*/, const amrex::Real /*T*/, const"
-                " int /*HP*/)",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"void aJacobian(amrex::Real * {j}, const amrex::Real *"
-                " /*sc*/, const amrex::Real /*T*/, const int /*consP*/)",
-            )
+    used = n_reactions > 0 and not stub
+
+    def arg(name, is_used):
+        return name if is_used else f"/*{name}*/"
+
+    function = "aJacobian_precond" if precond else "aJacobian"
+    flag = "HP" if precond else "consP"
+    cw.writer(
+        fstream,
+        f"void {function}(amrex::Real * {arg('J', not stub)},"
+        f" const amrex::Real * {arg('sc', used)},"
+        f" const amrex::Real {arg('T', used)}, const int {arg(flag, used)})",
+    )
     cw.writer(fstream, "{")
 
     cw.writer(fstream)
