@@ -4,12 +4,13 @@
 # Print the unique compiler and clang-tidy diagnostics in a build log
 # (file:line:column: warning|error: ..., the lines the gcc problem matcher
 # annotates), leaving out those in third-party code (the submodules and
-# ThirdParty) and in the CEPTR-generated mechanisms, then a "Warnings: N"
-# line. Fails when N is not zero. Other lines that say warning (CMake's, the
-# linker's, a program's own output) do not have that form and are not
-# counted. Also counted, but not annotated (the matcher needs a line): the
-# compiler driver's own diagnostics (cc1plus: warning: ..., <command-line>:
-# warning: ..., clang: warning: ...). The matcher is on only while the
+# ThirdParty), then a "Warnings: N" line. The CEPTR-generated mechanisms
+# are counted: they compile without warnings. Fails when N is not zero.
+# Other lines that say warning (CMake's, the linker's, a program's own
+# output) do not have that form and are not counted. Also counted, but not
+# annotated (the matcher needs a line): the compiler driver's own
+# diagnostics (cc1plus: warning: ..., <command-line>: warning: ...,
+# clang: warning: ...). The matcher is on only while the
 # filtered list prints, so the annotations match the count.
 # A missing LOG passes with a note: the job stopped before the build, and
 # the failed step is the one to look at.
@@ -30,13 +31,7 @@ if [ ! -r "${log}" ]; then
   echo "count_warnings.sh: cannot read log ${log}" >&2
   exit 2
 fi
-# Also left out for now: the CEPTR-generated mechanisms (Mechanisms/), whose
-# code still has warnings: the QSS ones' unused variables and parameters, and
-# whole-number constants printed as integer literals (1350000000000), which
-# clang flags when they are converted to a single-precision amrex::Real
-# (-Wimplicit-const-int-float-conversion). Drop that entry once CEPTR is
-# reworked and the mechanisms regenerated.
-exclude='Submodules/amrex|Submodules/sundials|Submodules/AMReX-Hydro|ThirdParty|Mechanisms/'
+exclude='Submodules/amrex|Submodules/sundials|Submodules/AMReX-Hydro|ThirdParty'
 
 # CCACHE_BASEDIR makes the compiler print paths relative to the compile's
 # directory: ../<repo>/Source/X.H from an out-of-tree build, ../../../Source/X.H
