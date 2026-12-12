@@ -287,7 +287,7 @@ def production_rate(
                 cw.writer(
                     fstream,
                     "redP = Corr / k_f *"
-                    f" {10 ** (-dim * 6) * low_pef.m * 10**3**dim:.15g} ",
+                    f" {10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3):.15g} ",
                 )
                 if (low_beta == 0) and (low_ae.m == 0):
                     cw.writer(
@@ -662,10 +662,12 @@ def production_rate(
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
-                    f" {10 ** (-dim * 6) * low_pef.m * 10**3**dim:.15g} ",
+                    f" {10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3):.15g} ",
                 )
                 redp_smp = (
-                    corr_smp / k_f_smp * (10 ** (-dim * 6) * low_pef.m * 10 ** (3**dim))
+                    corr_smp
+                    / k_f_smp
+                    * (10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3))
                 )
                 if (low_beta == 0) and (low_ae.m == 0):
                     cw.writer(
@@ -1166,7 +1168,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
-                    f" {10 ** (-dim * 6) * low_pef.m * 10**3**dim:.15g} ",
+                    f" {10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3):.15g} ",
                 )
                 cw.writer(
                     fstream,

@@ -776,10 +776,15 @@ def ajac_reaction_d(
     if falloff:
         cw.writer(fstream, cw.comment("pressure-fall-off"))
         k_0, dlnk0dt, _ = cu.forward_rate_code(
-            low_pef * 10**3**dim, low_beta, low_ae, beta_parens=False
+            low_pef * 10 ** (6 * dim - 3), low_beta, low_ae, beta_parens=False
         )
         cw.writer(fstream, f"k_0 = {k_0};")
-        cw.writer(fstream, f"Pr = 1e-{int(dim * 6)} * alpha / k_f * k_0;")
+        # k_0 is scaled by 10^(6 dim - 3) and Pr by 10^(-6 dim): k_0 is one
+        # concentration order above k_f, so together 1e-3 at any order
+        scale = (
+            f"1e-{int(dim * 6)}" if (dim * 6).is_integer() else repr(10 ** (-6 * dim))
+        )
+        cw.writer(fstream, f"Pr = {scale} * alpha / k_f * k_0;")
         cw.writer(fstream, "fPr = Pr / (1.0+Pr);")
         cw.writer(fstream, f"dlnk0dT = {dlnk0dt};")
         cw.writer(fstream, "dlogPrdT = log10e*(dlnk0dT - dlnkfdT);")

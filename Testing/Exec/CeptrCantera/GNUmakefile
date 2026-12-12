@@ -3,6 +3,9 @@
 #
 #   make MECH_DIR=<directory with mechanism.H and mechanism.cpp>
 #
+# With JACOBIAN=TRUE it also checks the analytical Jacobian (main.cpp), which
+# then takes main.cpp's optimization: only for small mechanisms.
+#
 # Only the AMReX headers are used: nothing is linked but the mechanism, so
 # neither AMReX nor SUNDIALS need to be built. Everything is built in
 # MECH_DIR (evaluate.ex), so that a mechanism generated in a temporary
@@ -34,6 +37,9 @@ PP_SRC = $(PELE_PHYSICS_HOME)/Source
 AMREX_DEFINES = -DAMREX_SPACEDIM=1 -DBL_SPACEDIM=1 -DAMREX_USE_DOUBLE \
                 -DBL_USE_DOUBLE -DAMREX_GPU_MAX_THREADS=0
 DEFINES  = $(AMREX_DEFINES) -DUSE_FUEGO_EOS -DUSE_SIMPLE_TRANSPORT
+ifeq ($(JACOBIAN),TRUE)
+  DEFINES += -DCHECK_JACOBIAN
+endif
 INCLUDES = -I$(MECH_DIR) -I$(PP_SRC) -I$(PP_SRC)/Eos -I$(PP_SRC)/Transport \
            -I$(PP_SRC)/Utility/BlackBoxFunction -I$(PP_SRC)/Utility/Utilities \
            -I$(AMREX_HOME)/Src/Base -I$(AMREX_HOME)/Src/Base/Parser

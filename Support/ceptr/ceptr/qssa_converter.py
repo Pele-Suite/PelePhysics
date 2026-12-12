@@ -1627,9 +1627,9 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             cw.writer(
                 fstream,
                 f"const amrex::Real redP = Corr / k_f[{idx}] *"
-                f" {10 ** (-dim * 6) * low_pef.m * 10**3**dim:.15g} ",
+                f" {10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3):.15g} ",
             )
-            coeff = 10 ** (-dim * 6) * low_pef.m * 10 ** (3**dim)
+            coeff = 10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3)
             redp_smp = corr_smp / syms.kf_qss_smp[idx] * coeff
             cw.writer(
                 fstream,

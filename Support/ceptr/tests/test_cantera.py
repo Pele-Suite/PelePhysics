@@ -149,6 +149,49 @@ reactions:
 """
 
 
+# Falloff reactions of every order: CEPTR scales k_0 to k_inf's units by
+# their order, which the committed mechanisms only have at 1 and 2. Orders 3
+# (Troe and Lindemann) and 1.25 (Cantera takes fractional coefficients in a
+# falloff), with orders 1 and 2 around them; the rates are illustrative.
+FALLOFF_ORDERS_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, N, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, H2O2, N2, AR]
+  kinetics: gas
+  transport: mixture-averaged
+  reactions: all
+reactions:
+- equation: H + OH + O (+M) <=> HO2 + H (+M)
+  type: falloff
+  low-P-rate-constant: {A: 2.3e+24, b: -0.9, Ea: -1700.0}
+  high-P-rate-constant: {A: 7.4e+19, b: -0.37, Ea: 0.0}
+  Troe: {A: 0.7346, T3: 94.0, T1: 1756.0, T2: 5182.0}
+  efficiencies: {H2: 2.0, H2O: 6.0, AR: 0.7}
+- equation: 2 H + O2 (+M) <=> H2O2 + H (+M)
+  type: falloff
+  low-P-rate-constant: {A: 2.8e+24, b: -0.86, Ea: 0.0}
+  high-P-rate-constant: {A: 4.65e+18, b: 0.44, Ea: 0.0}
+- equation: H2 + 0.25 O2 (+M) => 0.5 H2O + 0.5 H2 (+M)
+  type: falloff
+  low-P-rate-constant: {A: 3.1e+15, b: -0.5, Ea: 1000.0}
+  high-P-rate-constant: {A: 2.0e+12, b: 0.2, Ea: 500.0}
+  Troe: {A: 0.5, T3: 100.0, T1: 2000.0}
+- equation: 2 OH (+M) <=> H2O2 (+M)
+  type: falloff
+  low-P-rate-constant: {A: 2.3e+18, b: -0.9, Ea: -1700.0}
+  high-P-rate-constant: {A: 7.4e+13, b: -0.37, Ea: 0.0}
+  Troe: {A: 0.7346, T3: 94.0, T1: 1756.0, T2: 5182.0}
+- equation: HO2 (+M) <=> H + O2 (+M)
+  type: falloff
+  low-P-rate-constant: {A: 1.0e+18, b: -1.0, Ea: 4.8e+04}
+  high-P-rate-constant: {A: 2.0e+13, b: 0.4, Ea: 4.9e+04}
+"""
+
+
 @dataclasses.dataclass
 class Case:
     """A mechanism to compare, and what it covers."""
@@ -169,6 +212,9 @@ class Case:
     # error, CEPTR converts the mechanism but the forward rates of its known
     # reactions must still differ.
     xfail: tuple | None = None
+    # Also compare the analytical Jacobian with differences of the production
+    # rates: it is compiled optimized, so only for small mechanisms
+    jacobian: bool = False
 
     def __post_init__(self):
         """Refuse an xfail that nothing could show is still there."""
@@ -178,13 +224,14 @@ class Case:
 
 # Together they cover the reaction types CEPTR supports: elementary,
 # three-body (with efficiencies and with a specific collider), falloff (Troe,
-# Lindemann, SRI), PLOG (with and without a third body, at and between the
-# tabulated pressures), reversible and irreversible reactions (ck2yaml writes
-# explicit reverse parameters as pairs of irreversible reactions),
-# duplicates, negative pre-exponential factors, non-unity and non-reactant
-# orders and fractional stoichiometric coefficients. CEPTR has no Chebyshev
-# nor chemically-activated reactions. QSS mechanisms are left out: QSS is an
-# approximation, which Cantera does not make.
+# Lindemann, SRI, of orders 1 to 3 and fractional), PLOG (with and without a
+# third body, at and between the tabulated pressures), reversible and
+# irreversible reactions (ck2yaml writes explicit reverse parameters as pairs
+# of irreversible reactions), duplicates, negative pre-exponential factors,
+# non-unity and non-reactant orders and fractional stoichiometric
+# coefficients. CEPTR has no Chebyshev nor chemically-activated reactions.
+# QSS mechanisms are left out: QSS is an approximation, which Cantera does
+# not make.
 CASES = {
     "grimech30": Case(
         "elementary, three-body, specific three-body collider, Troe,"
@@ -218,6 +265,11 @@ CASES = {
         "PLOG with several expressions per pressure",
         PLOG_SUM_YAML,
         plog=ct.one_atm,
+    ),
+    "falloff-orders": Case(
+        "falloff of orders 1, 1.25, 2 and 3, and its Jacobian",
+        FALLOFF_ORDERS_YAML,
+        jacobian=True,
     ),
     "SRI": Case(
         "SRI falloff (3 and 5 parameters), Troe, Lindemann, third bodies",
@@ -256,6 +308,9 @@ SEED = 20261124
 # computes and prints (_printed), to 2.2e-16, and Simple transport's mixture
 # values with its mixture rules applied to the generated species values
 # (viscosity, thermal_conductivity, rho_mix_diff_coeffs_rule), to 1.1e-14.
+#
+# The analytical Jacobian against central differences of the production
+# rates (relative steps of 1e-6): up to 1.6e-7 of each column's largest entry.
 TOLERANCES = dict.fromkeys(
     (
         "cp_R",
@@ -294,6 +349,7 @@ TOLERANCES = dict.fromkeys(
     "viscosity": 1e-13,
     "thermal_conductivity": 1e-13,
     "rho_mix_diff_coeffs_rule": 1e-13,
+    "jacobian": 1e-5,
 }
 
 # The evaluator's output that a quantity is compared with, when it is not the
@@ -312,6 +368,10 @@ MAX_TABULATED_TSTAR = 100.0
 PATM = 1.01325e6
 RU = 8.31446261815324e7
 TRACE_EPSILON = 1e-15
+
+# The mole fraction above which a species' column of the Jacobian is compared
+# with differences of the production rates
+JACOBIAN_MIN_X = 1e-3
 
 # Rates more than this many times smaller than the largest at a state are not
 # compared: they can underflow differently and do not matter
@@ -576,6 +636,7 @@ def evaluate(name, case, workdir):
             EVALUATOR,
             f"MECH_DIR={mechdir}",
             f"PYTHON={sys.executable}",
+            f"JACOBIAN={'TRUE' if case.jacobian else 'FALSE'}",
         ]
     )
 
@@ -608,7 +669,25 @@ def evaluate(name, case, workdir):
                 float(err[i]), n, temp, pres, where(gas, quantity, i, err.size)
             )
 
+    def jacobian_error(errors, result, n, temp, pres, x):
+        # Each column relative to its largest entry. The differences resolve
+        # the columns of the species that are not dilute, at the random
+        # states: those of the others are lost in the round-off of the rates.
+        n1 = gas.n_species + 1
+        jac = result.pop("jacobian").reshape(n1, gas.n_species)
+        fd = result.pop("jacobian_fd").reshape(n1, gas.n_species)
+        if n >= N_RANDOM:
+            return
+        resolved = np.append(x >= JACOBIAN_MIN_X, True)[:, None]
+        col = np.abs(fd).max(axis=1, keepdims=True)
+        diff = np.where(resolved, np.abs(jac - fd), 0.0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            err = np.where(diff == 0.0, 0.0, diff / col)
+        record(errors, "jacobian", err.ravel(), n, temp, pres)
+
     for n, ((temp, pres, x), result) in enumerate(zip(states, results, strict=True)):
+        if case.jacobian:
+            jacobian_error(errors, result, n, temp, pres, x)
         ref, scale = cantera_values(gas, temp, pres, x)
         ref |= ceptr_values(tr, result, temp, x)
         compared = {RESULT.get(q, q) for q in ref}
@@ -671,6 +750,10 @@ def where(gas, quantity, index, size):
     """Name the species, species pair or reaction of an error."""
     if "rates_of_progress" in quantity:
         return gas.reaction(index).equation
+    if quantity == "jacobian":
+        j, k = divmod(index, gas.n_species)
+        wrt = gas.species_name(j) if j < gas.n_species else "T"
+        return f"d {gas.species_name(k)} / d {wrt}"
     if quantity.startswith("binary_diff_coeffs_1atm"):
         i, j = divmod(index, gas.n_species)
         return f"{gas.species_name(i)}-{gas.species_name(j)}"
