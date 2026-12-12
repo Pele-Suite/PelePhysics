@@ -38,11 +38,14 @@ def format_number(value):
 
 
 def sc_cutoff(exponent):
-    """Return cutoff for sc when using a fractional exponent."""
+    """Return cutoff for sc when using a fractional exponent.
+
+    As amrex::Real, so that amrex::max takes it with sc in single precision too.
+    """
     if exponent < 0:
-        return "1e-16"
+        return "amrex::Real(1e-16)"
     else:
-        return "0.0"
+        return "amrex::Real(0.0)"
 
 
 def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=None):
@@ -86,13 +89,13 @@ def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=Non
                     )
                 elif float(order) == 0.5:
                     conc = (
-                        "std::sqrt(std::max(sc_qss"
+                        "std::sqrt(amrex::max(sc_qss"
                         f"[{species_info.ordered_idx_map[symbol] - n_species}],"
                         f" {sc_cutoff(0.5)}))"
                     )
                 else:
                     conc = (
-                        "pow(std::max(sc_qss"
+                        "pow(amrex::max(sc_qss"
                         f"[{species_info.ordered_idx_map[symbol] - n_species}],"
                         f" {sc_cutoff(order)}), {format_number(order)})"
                     )
@@ -132,7 +135,7 @@ def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=Non
                         ] ** int(order)
                 elif float(order) == 0.5:
                     conc = (
-                        f"std::sqrt(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                        f"std::sqrt(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
                         f" {sc_cutoff(0.5)}))"
                     )
                     if record_symbolic_operations:
@@ -142,7 +145,7 @@ def qss_sorted_phase_space(mechanism, species_info, reaction, reagents, syms=Non
                         )
                 else:
                     conc = (
-                        f"pow(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                        f"pow(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
                         f" {sc_cutoff(order)}), {format_number(order)})"
                     )
                     if record_symbolic_operations:
@@ -224,7 +227,7 @@ def refc_power(power, syms=None):
     elif is_int:
         conversion = "(" + " * ".join([base] * int(n)) + ")"
     else:
-        conversion = f"pow(std::max({base}, {sc_cutoff(n)}), {format_number(n)})"
+        conversion = f"pow(amrex::max({base}, {sc_cutoff(n)}), {format_number(n)})"
     if syms is None:
         return conversion
 
@@ -430,7 +433,11 @@ def write_gibbs_exp(fstream, mechanism, species_info, g_rt="g_RT", g_rt_qss="g_R
     ):
         if n == 0:
             continue
-        cw.writer(fstream, f"amrex::Real ge{sfx}[{n}] = {{}}, inv_ge{sfx}[{n}] = {{}};")
+        # Unused when every reaction reading them is irreversible
+        cw.writer(
+            fstream,
+            f"[[maybe_unused]] amrex::Real ge{sfx}[{n}] = {{}}, inv_ge{sfx}[{n}] = {{}};",
+        )
         cw.writer(fstream, "if (kc_fast) {")
         cw.writer(fstream, f"for (int i = 0; i < {n}; ++i) {{")
         cw.writer(fstream, f"ge{sfx}[i] = exp(-{src}[i]);")
@@ -471,8 +478,11 @@ def sorted_kc_exp_arg(mechanism, species_info, reaction, syms=None):
 
 
 # Floor of a falloff collider concentration that can be zero (see
-# has_collider_floor), so that log10 of the reduced pressure stays finite
+# has_collider_floor), and of any collider whose logarithm enters ln(Pr) (see
+# ln_collider), so that the reduced pressure stays finite, as Cantera keeps
+# Pr positive. As amrex::Real for amrex::max in single precision.
 COLLIDER_FLOOR = 1e-20
+COLLIDER_FLOOR_CODE = f"amrex::Real({COLLIDER_FLOOR:g})"
 
 # Temperature range (K) in which a summed PLOG expression must be positive
 PLOG_CHECK_TEMPERATURES = (200.0, 10000.0)
@@ -552,7 +562,7 @@ def write_collider(fstream, lhs, var, alpha, reaction):
     """
     cw.writer(fstream, f"{lhs} = {alpha};")
     if has_collider_floor(reaction):
-        cw.writer(fstream, f"{var} = std::max({var}, {COLLIDER_FLOOR:g});")
+        cw.writer(fstream, f"{var} = amrex::max({var}, {COLLIDER_FLOOR_CODE});")
 
 
 def collider_concentration(
@@ -907,7 +917,11 @@ def write_shared_enhancements(fstream, names, log_names=()):
     for expr, name in names.items():
         cw.writer(fstream, f"const amrex::Real {name} = {expr};")
         if name in log_names:
-            cw.writer(fstream, f"const amrex::Real ln{name} = log({name});")
+            cw.writer(
+                fstream,
+                f"const amrex::Real ln{name} ="
+                f" log(amrex::max({name}, {COLLIDER_FLOOR_CODE}));",
+            )
     cw.writer(fstream)
 
 
@@ -924,11 +938,15 @@ def has_log_collider(alpha, reaction, log_names):
 def ln_collider(alpha, reaction, log_names, var="Corr"):
     """Return the C++ logarithm of the collider concentration var.
 
-    alpha is what write_collider set var to (see has_log_collider).
+    alpha is what write_collider set var to (see has_log_collider). The
+    collider is floored at COLLIDER_FLOOR: one with zero-efficiency species
+    is zero where only they are present, and log(0) would make the rate NaN.
     """
     if has_log_collider(alpha, reaction, log_names):
         return f"ln{alpha}"
-    return f"log({var})"
+    if has_collider_floor(reaction):
+        return f"log({var})"
+    return f"log(amrex::max({var}, {COLLIDER_FLOOR_CODE}))"
 
 
 def ln_reduced_pressure(reaction, ln_corr, pef, beta, ae, low_pef, low_beta, low_ae):
@@ -1134,10 +1152,21 @@ def plog_rate(rates, plog_pressure, ctuc, aeuc):
     a pressure used has several expressions, their sums (see plog_sum_terms),
     which replace the Arrhenius expression in forward_rate_code.
     """
-    plog_pef, beta, plog_ae = evaluate_plog(rates, plog_pressure)
+    sums = plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
+    if sums is None:
+        plog_pef, beta, plog_ae = evaluate_plog(rates, plog_pressure)
+    else:
+        # The sums replace the Arrhenius expression, which evaluate_plog cannot
+        # interpolate when an expression has a negative A: pef, beta and ae
+        # are then those of the largest expression of the first pressure used
+        _, group = plog_weighted_sums(rates, plog_pressure)[0]
+        rate = max(group, key=lambda r: r.pre_exponential_factor)
+        plog_pef = rate.pre_exponential_factor
+        beta = rate.temperature_exponent
+        plog_ae = rate.activation_energy
     pef = (plog_pef * ctuc).to_base_units()
     ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    return pef, beta, ae, plog_sum_terms(rates, plog_pressure, ctuc, aeuc)
+    return pef, beta, ae, sums
 
 
 @dataclasses.dataclass

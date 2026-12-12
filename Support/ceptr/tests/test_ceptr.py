@@ -242,14 +242,18 @@ def test_collider_floor_everywhere(tmp_path):
     conv = converter.Converter(mechanism, None, "homogeneous")
     conv.writer()
     text = (tmp_path / "mechanism.H").read_text()
+    found = 0
     for block in reaction_blocks(text, "H + O2 (+N2) <=> HO2 (+N2)"):
         corr = [
             line.split("=")[0].split()[-1]
             for line in block.split("\n")
             if re.match(r"\s*(amrex::Real )?(Corr|alpha)\s*=\s*sc\[", line)
         ]
+        found += len(corr)
         for var in corr:
-            assert f"{var} = std::max({var}, 1e-20);" in block
+            assert f"{var} = amrex::max({var}, amrex::Real(1e-20));" in block
+    # The collider lines were found, so the checks above ran
+    assert found
 
 
 def test_lindemann_only_declarations(tmp_path):
@@ -449,6 +453,97 @@ def test_plog_summed_expressions(tmp_path):
             assert math.isclose(eval(dlnk_code, env), dlnk_ref, rel_tol=1e-5)
 
 
+def test_plog_rate_negative_expression():
+    """A PLOG rate whose summed expressions include a negative A converts.
+
+    Regression test: plog_rate interpolated the single-expression form first,
+    which takes the log of A, and stopped with a math domain error between
+    and at the tabulated pressures.
+    """
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    atm = cc.Patm_pa
+    rates = [
+        (0.1 * atm, ct.ArrheniusRate(2.0e13, 0.0, 0.0)),
+        (1.0 * atm, ct.ArrheniusRate(3.0e13, 0.0, 0.0)),
+        (1.0 * atm, ct.ArrheniusRate(-1.0e12, 0.0, 0.0)),
+        (10.0 * atm, ct.ArrheniusRate(4.0e13, 0.0, 0.0)),
+    ]
+    # Between, at and next to the pressure with the negative expression
+    for pressure in (0.5 * atm, 1.0 * atm, 101324.99999999999, 2.0 * atm):
+        pef, _, _, sums = cu.plog_rate(rates, pressure, one, aeuc)
+        assert sums is not None
+        assert pef.m > 0
+
+
+def collider_logs(text):
+    """Return the logarithms of collider concentrations in generated code."""
+    return re.findall(r"log\((?:amrex::max\()?(?:Corr|alpha|tb\w*)\b[^;]*", text)
+
+
+def test_troe_collider_log_floored(tmp_path):
+    """Every collider whose log enters ln(Pr) is floored.
+
+    Regression test: H + O2 (+M) with N2 efficiency 0 has a collider of
+    exactly 0 in pure N2, so log(Corr) was -inf and its rates NaN.
+    """
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    # The (+N2) form floors Corr itself (see test_collider_floor_everywhere)
+    blocks = reaction_blocks(text, "H + O2 (+M) <=> HO2 (+M)")
+    logs = [log for block in blocks for log in collider_logs(block)]
+    shared = re.findall(r"const amrex::Real lntb\w* = ([^;]*);", text)
+    assert logs or shared
+    for log in logs + shared:
+        assert log.startswith(("log(amrex::max(", "lntb")), log
+
+
+def irreversible_collider_mechanism(tmp_path):
+    """Build a mechanism with irreversible three-body and falloff reactions."""
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = [
+        {
+            "equation": "H2 + M => H + H + M",
+            "type": "three-body",
+            "rate-constant": {"A": 4.577e19, "b": -1.4, "Ea": 1.0438e5},
+            "efficiencies": {"H2": 2.5, "H2O": 12.0},
+        },
+        {
+            "equation": "HO2 (+M) => H + O2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": {"A": 1.0e20, "b": -1.5, "Ea": 4.9e4},
+            "high-P-rate-constant": {"A": 1.0e14, "b": 0.0, "Ea": 4.9e4},
+            "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
+        },
+    ]
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    return ct.Solution(fname)
+
+
+def test_irreversible_qr_zero(tmp_path):
+    """Irreversible collider reactions have qr = 0, without the Kc exponential.
+
+    Regression test: qr was Corr * k_f * exp(...) * (0.0), NaN where the
+    exponential overflows (single precision at low temperature).
+    """
+    mechanism = irreversible_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    for equation in ("H2 + M => 2 H + M", "HO2 (+M) => H + O2 (+M)"):
+        blocks = reaction_blocks(text, equation)
+        assert blocks
+        for block in blocks:
+            assert not re.search(r"qr\[\d+\] \*=", block), block
+            assert "* (0.0)" not in block, block
+        assert any("const amrex::Real qr = 0.0;" in b for b in blocks)
+
+
 def test_plog_sum_not_positive():
     """A summed PLOG expression that is not positive is rejected."""
     one = cc.ureg.Quantity(1.0)
@@ -488,7 +583,7 @@ def test_fractional_coefficients_full_precision(tmp_path):
     assert "0.123456789 * qdot" in text
     assert "0.0617283945 * qdot" in text
     assert "0.123457 * qdot" not in text and "0.061728 * qdot" not in text
-    assert "pow(std::max(sc[0], 0.0), 0.123456789)" in text
+    assert "pow(amrex::max(sc[0], amrex::Real(0.0)), 0.123456789)" in text
 
 
 def test_air():
@@ -601,7 +696,8 @@ def test_kc_unit_conversions():
     subs = {syms.refC_smp: refc, syms.refCinv_smp: 1.0 / refc}
 
     def cpp(expr):
-        return eval(expr.replace("std::max", "max"), env)
+        expr = expr.replace("amrex::max", "max").replace("amrex::Real", "float")
+        return eval(expr, env)
 
     # Integer mole changes, given as floats (as Cantera does) and as ints, and
     # fractional ones, which go through pow in C++

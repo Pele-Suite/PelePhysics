@@ -2426,7 +2426,7 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
     cw.writer(fstream, f"dt = ({v} - {v}1) / {c};")
     cw.writer(fstream, "if (dt > 100.) { dt = 100.; }")
     cw.writer(fstream, "else if (dt < -100.) { dt = -100.; }")
-    cw.writer(fstream, "else if (fabs(dt) < tol) {break;}")
+    cw.writer(fstream, "else if (amrex::Math::abs(dt) < tol) {break;}")
     cw.writer(fstream, "t1 += dt;")
     cw.writer(fstream, "if (!checked && (t1 < tmin || t1 > tmax)) {")
     cw.writer(

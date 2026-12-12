@@ -229,7 +229,11 @@ def production_rate(
                 )
                 cw.writer(fstream, f"qf[{idx}] *= Corr * k_f;")
 
-            if kc_conv_inv:
+            # An irreversible reaction keeps qr = 0: 0 times an exponential
+            # that overflows would be NaN
+            if not reaction.reversible:
+                pass
+            elif kc_conv_inv:
                 if alpha is None:
                     cw.writer(
                         fstream,
@@ -467,6 +471,9 @@ def production_rate(
                         * (kc_conv_inv_smp)
                         * (reverse_sc_smp)
                     )
+                elif reverse_sc_smp == 0:
+                    cw.writer(fstream, "const amrex::Real qr = 0.0;")
+                    qr_smp = 0.0
                 else:
                     cw.writer(
                         fstream,
@@ -494,6 +501,9 @@ def production_rate(
                             f"const amrex::Real qr = k_f * {kc_e} * ({reverse_sc});",
                         )
                     qr_smp = k_f_smp * sme.exp(-(kc_exp_arg_smp)) * reverse_sc_smp
+                elif reverse_sc_smp == 0.0:
+                    cw.writer(fstream, "const amrex::Real qr = 0.0;")
+                    qr_smp = 0.0
                 else:
                     cw.writer(
                         fstream,
@@ -759,6 +769,8 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                             f" {kc_e} * ({kc_conv_inv}) *"
                             f" ({reverse_sc});",
                         )
+                elif reverse_sc == "0.0":
+                    cw.writer(fstream, "const amrex::Real qr = 0.0;")
                 else:
                     cw.writer(
                         fstream,
@@ -778,6 +790,8 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                             fstream,
                             f"const amrex::Real qr = k_f * {kc_e} * ({reverse_sc});",
                         )
+                elif reverse_sc == "0.0":
+                    cw.writer(fstream, "const amrex::Real qr = 0.0;")
                 else:
                     cw.writer(
                         fstream,

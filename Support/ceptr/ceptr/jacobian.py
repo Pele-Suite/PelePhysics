@@ -1360,12 +1360,12 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                         elif exponent == 0.5:
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
-                                f"std::sqrt(std::max(sc[{idx}], {cu.sc_cutoff(0.5)}))"
+                                f"std::sqrt(amrex::max(sc[{idx}], {cu.sc_cutoff(0.5)}))"
                             )
                         else:
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
-                                f"pow(std::max(sc[{idx}],"
+                                f"pow(amrex::max(sc[{idx}],"
                                 f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                             )
                     phi += [conc]
@@ -1374,7 +1374,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                     exponent = order - 1.0
                     idx = species_info.ordered_idx_map[symbol]
                     conc = (
-                        f"pow(std::max(sc[{idx}],"
+                        f"pow(amrex::max(sc[{idx}],"
                         f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                     )
                     phi += [conc]
@@ -1388,12 +1388,12 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                         )
                     elif order == 0.5:
                         conc = (
-                            f"std::sqrt(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                            f"std::sqrt(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
                             f" {cu.sc_cutoff(0.5)}))"
                         )
                     else:
                         conc = (
-                            f"pow(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                            f"pow(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
                             f" {cu.sc_cutoff(order)}), {cu.format_number(order)})"
                         )
                 phi += [conc]
