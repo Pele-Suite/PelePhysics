@@ -2391,6 +2391,15 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
         f"const amrex::Real tmax = {tmax};"
         + cw.comment("min upper bound for thermo def"),
     )
+
+    def write_extrapolation(where, bound, v_bound):
+        """Write the linear extrapolation from bound, where v is v_bound."""
+        cw.writer(fstream, cw.comment(f"Linear Extrapolation {where}"))
+        cw.writer(fstream, f"{ccap}({bound}, y, {c});")
+        cw.writer(fstream, f"t = {bound} - ({v_bound}-{v})/{c};")
+        cw.writer(fstream, "ierr = 1;")
+        cw.writer(fstream, "return;")
+
     cw.writer(fstream, f"amrex::Real {v}1, {v}b, {c}, dt;")
     cw.writer(fstream, "amrex::Real t1 = t;")
     cw.writer(
@@ -2404,18 +2413,10 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
     cw.writer(fstream, f"{vmean}(tmin, y, {v}min);")
     cw.writer(fstream, f"{vmean}(tmax, y, {v}max);")
     cw.writer(fstream, f"if ({v} < {v}min) {{")
-    cw.writer(fstream, cw.comment("Linear Extrapolation below tmin"))
-    cw.writer(fstream, f"{ccap}(tmin, y, {c});")
-    cw.writer(fstream, f"t = tmin - ({v}min-{v})/{c};")
-    cw.writer(fstream, "ierr = 1;")
-    cw.writer(fstream, "return;")
+    write_extrapolation("below tmin", "tmin", f"{v}min")
     cw.writer(fstream, "}")
     cw.writer(fstream, f"if ({v} > {v}max) {{")
-    cw.writer(fstream, cw.comment("Linear Extrapolation above tmax"))
-    cw.writer(fstream, f"{ccap}(tmax, y, {c});")
-    cw.writer(fstream, f"t = tmax - ({v}max-{v})/{c};")
-    cw.writer(fstream, "ierr = 1;")
-    cw.writer(fstream, "return;")
+    write_extrapolation("above tmax", "tmax", f"{v}max")
     cw.writer(fstream, "}")
     cw.writer(fstream, f"t1 = tmin + (tmax-tmin)/({v}max-{v}min)*({v}-{v}min);")
     cw.writer(fstream, "checked = true;")
@@ -2439,11 +2440,7 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
     cw.writer(fstream, "const amrex::Real tb = (t1 < tmin) ? tmin : tmax;")
     cw.writer(fstream, f"{vmean}(tb, y, {v}b);")
     cw.writer(fstream, f"if ((t1 < tmin) ? ({v} < {v}b) : ({v} > {v}b)) {{")
-    cw.writer(fstream, cw.comment("Linear Extrapolation beyond the bound"))
-    cw.writer(fstream, f"{ccap}(tb, y, {c});")
-    cw.writer(fstream, f"t = tb - ({v}b-{v})/{c};")
-    cw.writer(fstream, "ierr = 1;")
-    cw.writer(fstream, "return;")
+    write_extrapolation("beyond the bound", "tb", f"{v}b")
     cw.writer(fstream, "}")
     cw.writer(fstream, "}")
     cw.writer(fstream, "}")
