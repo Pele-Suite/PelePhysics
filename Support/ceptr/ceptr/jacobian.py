@@ -779,10 +779,12 @@ def ajac_reaction_d(
             low_pef * 10 ** (6 * dim - 3), low_beta, low_ae, beta_parens=False
         )
         cw.writer(fstream, f"k_0 = {k_0};")
-        # k_0 is scaled by 10^(6 dim - 3) and Pr by 10^(-6 dim): k_0 is one
-        # concentration order above k_f, so together 1e-3 at any order
+        # k_0 scaled by 10^(6 dim - 3) and Pr by 10^(-6 dim): together 1e-3,
+        # as in cu.low_pressure_prefactor
         scale = (
-            f"1e-{int(dim * 6)}" if (dim * 6).is_integer() else repr(10 ** (-6 * dim))
+            f"1e-{int(dim * 6)}"
+            if (dim * 6).is_integer()
+            else f"{10 ** (-6 * dim):.15g}"
         )
         cw.writer(fstream, f"Pr = {scale} * alpha / k_f * k_0;")
         cw.writer(fstream, "fPr = Pr / (1.0+Pr);")

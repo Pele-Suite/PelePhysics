@@ -287,7 +287,7 @@ def production_rate(
                 cw.writer(
                     fstream,
                     "redP = Corr / k_f *"
-                    f" {10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3):.15g} ",
+                    f" {cu.low_pressure_prefactor(low_pef, dim):.15g} ",
                 )
                 if (low_beta == 0) and (low_ae.m == 0):
                     cw.writer(
@@ -659,16 +659,12 @@ def production_rate(
                 )
                 cu.write_collider(fstream, "amrex::Real Corr", "Corr", alpha, reaction)
                 corr_smp = alpha_smp
+                low_coeff = cu.low_pressure_prefactor(low_pef, dim)
                 cw.writer(
                     fstream,
-                    "const amrex::Real redP = Corr / k_f *"
-                    f" {10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3):.15g} ",
+                    f"const amrex::Real redP = Corr / k_f * {low_coeff:.15g} ",
                 )
-                redp_smp = (
-                    corr_smp
-                    / k_f_smp
-                    * (10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3))
-                )
+                redp_smp = corr_smp / k_f_smp * low_coeff
                 if (low_beta == 0) and (low_ae.m == 0):
                     cw.writer(
                         fstream,
@@ -1168,7 +1164,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 cw.writer(
                     fstream,
                     "const amrex::Real redP = Corr / k_f *"
-                    f" {10 ** (-dim * 6) * low_pef.m * 10 ** (6 * dim - 3):.15g} ",
+                    f" {cu.low_pressure_prefactor(low_pef, dim):.15g} ",
                 )
                 cw.writer(
                     fstream,

@@ -607,6 +607,12 @@ def run(cmd, **kwargs):
     return proc.stdout
 
 
+def relative(diff, denom):
+    """Return the relative errors diff / denom, 0 where diff is."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(diff == 0.0, 0.0, diff / denom)
+
+
 def evaluate(name, case, workdir):
     """Convert, build and evaluate a mechanism, and compare it with Cantera.
 
@@ -669,10 +675,11 @@ def evaluate(name, case, workdir):
                 float(err[i]), n, temp, pres, where(gas, quantity, i, err.size)
             )
 
-    def jacobian_error(errors, result, n, temp, pres, x):
+    def jacobian_error(result, n, temp, pres, x):
         # Each column relative to its largest entry. The differences resolve
         # the columns of the species that are not dilute, at the random
         # states: those of the others are lost in the round-off of the rates.
+        # Both are taken out of every state's results, compared or not.
         n1 = gas.n_species + 1
         jac = result.pop("jacobian").reshape(n1, gas.n_species)
         fd = result.pop("jacobian_fd").reshape(n1, gas.n_species)
@@ -681,13 +688,11 @@ def evaluate(name, case, workdir):
         resolved = np.append(x >= JACOBIAN_MIN_X, True)[:, None]
         col = np.abs(fd).max(axis=1, keepdims=True)
         diff = np.where(resolved, np.abs(jac - fd), 0.0)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            err = np.where(diff == 0.0, 0.0, diff / col)
-        record(errors, "jacobian", err.ravel(), n, temp, pres)
+        record(errors, "jacobian", relative(diff, col).ravel(), n, temp, pres)
 
     for n, ((temp, pres, x), result) in enumerate(zip(states, results, strict=True)):
         if case.jacobian:
-            jacobian_error(errors, result, n, temp, pres, x)
+            jacobian_error(result, n, temp, pres, x)
         ref, scale = cantera_values(gas, temp, pres, x)
         ref |= ceptr_values(tr, result, temp, x)
         compared = {RESULT.get(q, q) for q in ref}
@@ -703,8 +708,7 @@ def evaluate(name, case, workdir):
             expected = np.atleast_1d(expected)
             denom = np.atleast_1d(scale.get(quantity, np.abs(expected)))
             diff = np.abs(result[RESULT.get(quantity, quantity)] - expected)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                err = np.where(diff == 0.0, 0.0, diff / denom)
+            err = relative(diff, denom)
             if quantity in (fwd, rev) and known.any():
                 # The forward rates show whether the discrepancy is still
                 # there (an irreversible known reaction has no reverse rate)

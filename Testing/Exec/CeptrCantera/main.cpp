@@ -217,9 +217,9 @@ main(int argc, char* argv[])
 #endif
 
 #ifdef CHECK_JACOBIAN
-    // d wdot_k / d c_j for the species j and T (the last column), with the
-    // species in the caller's order, in the SI units of productionRate and
-    // aJacobian. A species too dilute to perturb has its column copied.
+    // d wdot_k / d c_j for the species j and T (the last column), each
+    // column with the species in the caller's order, in the SI units of
+    // productionRate and aJacobian
     {
       constexpr int N1 = NUM_SPECIES + 1;
       std::vector<amrex::Real> J(N1 * N1);
@@ -232,27 +232,27 @@ main(int argc, char* argv[])
       for (int jc = 0; jc <= NUM_SPECIES; ++jc) {
         const int j = jc < NUM_SPECIES ? sp[jc] : NUM_SPECIES;
         amrex::Real scp[NUM_SPECIES], scm[NUM_SPECIES];
-        amrex::Real wp[NUM_SPECIES], wm[NUM_SPECIES];
         std::copy(sc, sc + NUM_SPECIES, scp);
         std::copy(sc, sc + NUM_SPECIES, scm);
-        amrex::Real Tp = T, Tm = T, h = 0.0;
+        const amrex::Real h = 1e-6 * (j < NUM_SPECIES ? sc[j] : T);
+        amrex::Real Tp = T, Tm = T;
         if (j < NUM_SPECIES) {
-          h = 1e-6 * sc[j];
           scp[j] += h;
           scm[j] -= h;
         } else {
-          h = 1e-6 * T;
           Tp += h;
           Tm -= h;
         }
-        const bool skip = !(h > 1e-200);
+        amrex::Real wp[NUM_SPECIES], wm[NUM_SPECIES], dw[NUM_SPECIES];
         productionRate(wp, scp, Tp);
         productionRate(wm, scm, Tm);
-        for (int kc = 0; kc < NUM_SPECIES; ++kc) {
-          const int k = sp[kc];
-          jac.push_back(J[j * N1 + k]);
-          fd.push_back(skip ? J[j * N1 + k] : (wp[k] - wm[k]) / (2.0 * h));
+        for (int k = 0; k < NUM_SPECIES; ++k) {
+          dw[k] = (wp[k] - wm[k]) / (2.0 * h);
         }
+        const auto jac_j = species(&J[j * N1]);
+        const auto fd_j = species(dw);
+        jac.insert(jac.end(), jac_j.begin(), jac_j.end());
+        fd.insert(fd.end(), fd_j.begin(), fd_j.end());
       }
       write("jacobian", jac);
       write("jacobian_fd", fd);
