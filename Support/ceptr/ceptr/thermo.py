@@ -241,8 +241,19 @@ def generate_thermo_routine(
     qss_flag,
     syms=None,
     inline=False,
+    outputs=None,
 ):
-    """Write a thermodynamics routine."""
+    """Write a thermodynamics routine.
+
+    With inline, the routine's body accumulates the mass-weighted mean of name
+    into result. outputs, a list of (name, result variable) pairs, accumulates
+    several means in one pass over the species, each in the same order as on
+    its own, so that each sum is bit-identical to the single-output one.
+    """
+    if outputs is None:
+        outputs = [(name, "result")]
+    else:
+        assert inline and not syms, "Several outputs only for inline sums"
     if not inline:
         cw.writer(
             fstream,
@@ -260,13 +271,14 @@ def generate_thermo_routine(
         "log_temp": False,
     }
     for model in models:
-        if model["type"] == "nasa7":
-            mvars = variables_nasa7(name)
-        elif model["type"] == "nasa9":
-            mvars = variables_nasa9(name)
+        for oname, _ in outputs:
+            if model["type"] == "nasa7":
+                mvars = variables_nasa7(oname)
+            elif model["type"] == "nasa9":
+                mvars = variables_nasa9(oname)
 
-        for k, v in mvars.items():
-            variables[k] = v if v else variables[k]
+            for k, v in mvars.items():
+                variables[k] = v if v else variables[k]
 
     if variables["inv_temp"]:
         cw.writer(fstream, "const amrex::Real invT = 1.0 / T;")
@@ -332,39 +344,46 @@ def generate_thermo_routine(
 
             for model in [x for x in models if x["interval"] == interval]:
                 species = model["species"]
-                if model["type"] == "nasa7":
-                    expression_generator = expression_map_nasa7(name)
-                elif model["type"] == "nasa9":
-                    expression_generator = expression_map_nasa9(name)
-
                 index = (
                     species_info.ordered_idx_map[species.name] - species_info.n_species
                     if qss_flag
                     else species_info.ordered_idx_map[species.name]
                 )
                 cw.writer(fstream, cw.comment(f"species {index}: {species.name}"))
-                cw.writer(
-                    fstream,
-                    (f"result += y[{index}] * (" if inline else f"species[{index}] ="),
-                )
-                if syms:
-                    models_smp = (
-                        syms.models_smp_tmp if not qss_flag else syms.models_qss_smp_tmp
+                for oname, result in outputs:
+                    if model["type"] == "nasa7":
+                        expression_generator = expression_map_nasa7(oname)
+                    elif model["type"] == "nasa9":
+                        expression_generator = expression_map_nasa9(oname)
+
+                    cw.writer(
+                        fstream,
+                        (
+                            f"{result} += y[{index}] * ("
+                            if inline
+                            else f"species[{index}] ="
+                        ),
                     )
-                    model_smp = [
-                        x for x in models_smp if x["species"].name == species.name
-                    ][0]
-                    model_smp[name][k] = expression_generator(
-                        fstream, model["coefficients"][k], syms
-                    )
-                else:
-                    expression_generator(fstream, model["coefficients"][k])
-                if inline:
-                    spec_idx = species_info.ordered_idx_map[species.name]
-                    sp = species_info.nonqssa_species[spec_idx]
-                    imw = 1.0 / sp.weight
-                    cw.writer(fstream, f")* {imw:.16f}")
-                cw.writer(fstream, ";")
+                    if syms:
+                        models_smp = (
+                            syms.models_smp_tmp
+                            if not qss_flag
+                            else syms.models_qss_smp_tmp
+                        )
+                        model_smp = [
+                            x for x in models_smp if x["species"].name == species.name
+                        ][0]
+                        model_smp[name][k] = expression_generator(
+                            fstream, model["coefficients"][k], syms
+                        )
+                    else:
+                        expression_generator(fstream, model["coefficients"][k])
+                    if inline:
+                        spec_idx = species_info.ordered_idx_map[species.name]
+                        sp = species_info.nonqssa_species[spec_idx]
+                        imw = 1.0 / sp.weight
+                        cw.writer(fstream, f")* {imw:.16f}")
+                    cw.writer(fstream, ";")
 
             if len(interval) >= 1:
                 cw.writer(

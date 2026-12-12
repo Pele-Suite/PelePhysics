@@ -2304,6 +2304,76 @@ def ckchrgmass(fstream, species_info):
     cw.writer(fstream, "}")
 
 
+def write_mean_and_heat_capacity(fstream, mechanism, species_info, fname, mean, cap):
+    """Write fname(T, y, mean, cap): a mean energy and heat capacity in one pass.
+
+    mean and cap are (thermo routine, output) pairs, as in CKUBMS and CKCVBS
+    or CKHBMS and CKCPBS. One pass over the species evaluates both, each sum in
+    the same order and scaled as in its own routine, so both outputs are
+    bit-identical to the two routines.
+    """
+    r = (cc.R * cc.ureg.kelvin * cc.ureg.mole / cc.ureg.erg).m
+    (mean_name, mean_out), (cap_name, cap_out) = mean, cap
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        cw.comment(f"{mean_out} and {cap_out} in mass units, in one pass"),
+    )
+    cw.writer(
+        fstream,
+        f"AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void {fname}"
+        + cc.sym
+        + "(const amrex::Real T, const amrex::Real y[],"
+        f" amrex::Real& {mean_out}, amrex::Real& {cap_out})",
+    )
+    cw.writer(fstream, "{")
+    cw.writer(fstream, "amrex::Real result_mean = 0.0;")
+    cw.writer(fstream, "amrex::Real result_cap = 0.0;")
+    models = cth.analyze_thermodynamics(mechanism, species_info.nonqssa_species_list)
+    cth.generate_thermo_routine(
+        fstream,
+        species_info,
+        mean_name,
+        models,
+        0,
+        None,
+        True,
+        outputs=[(mean_name, "result_mean"), (cap_name, "result_cap")],
+    )
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        f"const amrex::Real RT = {r:1.14e}*T; " + cw.comment("R*T"),
+    )
+    cw.writer(fstream, f"{mean_out} = result_mean * RT;")
+    cw.writer(fstream, f"{cap_out} = result_cap * {r:1.14e};")
+    cw.writer(fstream, "}")
+
+
+def ckubms_cvbs(fstream, mechanism, species_info):
+    """Write ckubms_cvbs: CKUBMS and CKCVBS in one pass."""
+    write_mean_and_heat_capacity(
+        fstream,
+        mechanism,
+        species_info,
+        "CKUBMS_CVBS",
+        ("speciesInternalEnergy", "ubms"),
+        ("cv_R", "cvbs"),
+    )
+
+
+def ckhbms_cpbs(fstream, mechanism, species_info):
+    """Write ckhbms_cpbs: CKHBMS and CKCPBS in one pass."""
+    write_mean_and_heat_capacity(
+        fstream,
+        mechanism,
+        species_info,
+        "CKHBMS_CPBS",
+        ("speciesEnthalpy", "hbms"),
+        ("cp_R", "cpbs"),
+    )
+
+
 def thermo_range(mechanism, species_list):
     """Return the temperature range over which every species' thermo is valid."""
     thermos = [mechanism.species(symbol).thermo for symbol in species_list]
@@ -2318,7 +2388,7 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
     range [tmin, tmax] where every species' thermo is defined. The mean energy
     rises with T, so v lies below (above) its value at tmin (tmax) exactly when
     the solution does: the bounds are evaluated only when the guess or an
-    iterate leaves the range.
+    iterate leaves the range, and each iteration evaluates v and c in one pass.
     """
     tmin, tmax = thermo_range(mechanism, species_list)
     c = "cv" if v == "e" else "cp"
@@ -2381,8 +2451,7 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
     cw.writer(fstream, "checked = true;")
     cw.writer(fstream, "}")
     cw.writer(fstream, "for (int i = 0; i < maxiter; ++i) {")
-    cw.writer(fstream, f"{vmean}(t1, y, {v}1);")
-    cw.writer(fstream, f"{ccap}(t1, y, {c});")
+    cw.writer(fstream, f"{vmean}_{c.upper()}BS(t1, y, {v}1, {c});")
     cw.writer(fstream, f"dt = ({v} - {v}1) / {c};")
     cw.writer(fstream, "if (dt > 100.) { dt = 100.; }")
     cw.writer(fstream, "else if (dt < -100.) { dt = -100.; }")

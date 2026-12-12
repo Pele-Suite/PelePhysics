@@ -310,6 +310,8 @@ class Converter:
             cck.ckhbms(hdr, self.mechanism, self.species_info)
             cck.ckubml(hdr, self.mechanism, self.species_info)
             cck.ckubms(hdr, self.mechanism, self.species_info)
+            cck.ckhbms_cpbs(hdr, self.mechanism, self.species_info)
+            cck.ckubms_cvbs(hdr, self.mechanism, self.species_info)
             cck.cksbml(hdr, self.mechanism, self.species_info)
             cck.cksbms(hdr, self.mechanism, self.species_info)
             cck.temp_given_ey(
