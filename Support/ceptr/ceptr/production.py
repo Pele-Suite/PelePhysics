@@ -166,9 +166,9 @@ def production_rate(
         cw.writer(fstream, "[[maybe_unused]] amrex::Real k_f, Corr;")
         # each declared once, for the falloff forms that use it
         if ntroe > 0 or nsri > 0 or nlindemann > 0:
-            cw.writer(fstream, "amrex::Real redP, F;")
+            cw.writer(fstream, "amrex::Real redP;")
         if ntroe > 0 or nsri > 0:
-            cw.writer(fstream, "amrex::Real logPred;")
+            cw.writer(fstream, "amrex::Real F, logPred;")
         if ntroe > 0:
             cw.writer(fstream, "amrex::Real logFcent, troe_c, troe_n, troe, F_troe;")
         if nsri > 0:

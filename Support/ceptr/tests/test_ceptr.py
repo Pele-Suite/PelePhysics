@@ -251,6 +251,38 @@ def test_collider_floor_everywhere(tmp_path):
             assert f"{var} = std::max({var}, 1e-20);" in block
 
 
+def test_lindemann_only_declarations(tmp_path):
+    """comp_qfqr declares only the falloff intermediates that Lindemann uses.
+
+    Regression test: with Lindemann falloffs only, redP was used undeclared,
+    then F was declared and never used.
+    """
+    single_collider_mechanism(tmp_path)
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname) as f:
+        data = yaml.safe_load(f)
+    # without Troe coefficients, a falloff is Lindemann
+    for reaction in data["reactions"]:
+        del reaction["Troe"]
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    mechanism = ct.Solution(fname)
+    assert {r.rate.sub_type for r in mechanism.reactions()} == {"Lindemann"}
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    # up to the next function, as written before clang-format
+    body = text.split("comp_qfqr(", 1)[1].split("productionRate(", 1)[0]
+    declared = [
+        name.strip()
+        for names in re.findall(r"^\s*amrex::Real ([\w, ]+);", body, re.MULTILINE)
+        for name in names.split(",")
+    ]
+    assert "redP" in declared
+    for name in declared:
+        assert len(re.findall(rf"\b{name}\b", body)) > 1, f"{name} is never used"
+
+
 def test_qss_collider_not_supported():
     """A QSS collider with default efficiency 0 raises a clear error."""
     reaction = ct.Reaction(
