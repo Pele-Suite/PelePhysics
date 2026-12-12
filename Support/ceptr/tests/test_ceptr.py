@@ -616,6 +616,20 @@ def test_plog_pressure_missing(tmp_path):
         converter.Converter(mechanism, None, "homogeneous")
 
 
+def test_sri_not_supported(tmp_path):
+    """An SRI falloff stops the conversion, with the reaction named."""
+    single_collider_mechanism(tmp_path)
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname) as f:
+        data = yaml.safe_load(f)
+    del data["reactions"][0]["Troe"]
+    data["reactions"][0]["SRI"] = {"A": 0.45, "B": 797.0, "C": 979.0}
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    with pytest.raises(NotImplementedError, match=re.escape("H + O2 (+M) <=> HO2")):
+        converter.Converter(ct.Solution(fname), None, "homogeneous")
+
+
 def test_process_qss_lst(tmp_path, monkeypatch):
     """The list of qssa -lq may have comments, blank lines and --plog=."""
     import ceptr.qssa as cq

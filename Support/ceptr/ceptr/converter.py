@@ -52,6 +52,18 @@ class Converter:
             else pathlib.Path(self.mechanism.source)
         )
 
+        # The generated SRI falloff code has never been checked: stop clearly
+        # rather than generate it
+        sri = [
+            r.equation
+            for r in mechanism.reactions()
+            if getattr(r.rate, "sub_type", None) == "SRI"
+        ]
+        if sri:
+            raise NotImplementedError(
+                f"SRI falloff reactions are not supported: {', '.join(sri)}"
+            )
+
         self.species_info = csi.SpeciesInfo()
 
         self.set_species()
