@@ -807,6 +807,56 @@ def write_troe(fstream, troe, fcent_names=None):
     cw.writer(fstream, "const amrex::Real F_troe = exp(lnFcent / (1.0 + troe * troe));")
 
 
+def write_falloff(
+    fstream, declare, alpha, reaction, rp, k_f, log_names=(), fcent_names=None
+):
+    """Write Corr, the collider concentration alpha times a falloff's blending.
+
+    Every rate writer's falloff: declare says whether to declare Corr here
+    (comp_qfqr declares it once for all reactions). The reduced pressure and
+    the blending are const locals of a block of their own. A Troe falloff
+    takes ln(Pr) from logarithms (see ln_reduced_pressure), and needs Corr
+    only as the collider's logarithm when that is declared (see
+    has_log_collider); a Lindemann falloff takes Pr from k_f, the name of
+    k_inf (see reduced_pressure_code). rp holds the reaction's rate
+    parameters (see rate_params), and fcent_names the shared ln(Fcent) (see
+    declare_shared_fcents). CEPTR stops on SRI falloffs before writing.
+    """
+    if rp.is_troe and has_log_collider(alpha, reaction, log_names):
+        if declare:
+            cw.writer(fstream, "amrex::Real Corr;")
+    else:
+        write_collider(
+            fstream, "amrex::Real Corr" if declare else "Corr ", "Corr", alpha, reaction
+        )
+    cw.writer(fstream, "{")
+    if rp.is_troe:
+        ln_pr = ln_reduced_pressure(
+            reaction,
+            ln_collider(alpha, reaction, log_names),
+            rp.pef,
+            rp.beta,
+            rp.ae,
+            rp.low_pef.m,
+            rp.low_beta,
+            rp.low_ae,
+        )
+        cw.writer(fstream, f"const amrex::Real lnPred = {ln_pr};")
+        cw.writer(fstream, "const amrex::Real redP = exp(lnPred);")
+        cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
+        write_troe(fstream, rp.falloff_coeffs, fcent_names)
+        cw.writer(fstream, "Corr = F * F_troe;")
+    elif rp.is_lindemann:
+        redp = reduced_pressure_code("Corr", k_f, rp)
+        cw.writer(fstream, f"const amrex::Real redP = {redp};")
+        cw.writer(fstream, "Corr = redP / (1.0 + redP);")
+    else:
+        raise NotImplementedError(
+            f"{rp.falloff_type} falloff is not supported: {reaction.equation}"
+        )
+    cw.writer(fstream, "}")
+
+
 def uses_log_reduced_pressure(reaction):
     """Return whether the falloff of a reaction is written from ln(Pr).
 

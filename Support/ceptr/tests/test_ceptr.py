@@ -256,7 +256,8 @@ def test_lindemann_only_declarations(tmp_path):
     """comp_qfqr declares only the falloff intermediates that Lindemann uses.
 
     Regression test: with Lindemann falloffs only, redP was used undeclared,
-    then F was declared and never used.
+    then F was declared and never used. Each falloff now declares its redP in
+    a block of its own (see cu.write_falloff).
     """
     single_collider_mechanism(tmp_path)
     fname = tmp_path / "mechanism.yaml"
@@ -279,7 +280,9 @@ def test_lindemann_only_declarations(tmp_path):
         for names in re.findall(r"^\s*amrex::Real ([\w, ]+);", body, re.MULTILINE)
         for name in names.split(",")
     ]
-    assert "redP" in declared
+    falloffs = len(mechanism.reactions())
+    assert body.count("const amrex::Real redP = ") == falloffs
+    assert len(re.findall(r"\bF\b", body)) == 0
     for name in declared:
         assert len(re.findall(rf"\b{name}\b", body)) > 1, f"{name} is never used"
 
