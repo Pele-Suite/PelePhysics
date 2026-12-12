@@ -37,6 +37,17 @@ def format_number(value):
     return f"{value:f}" if value.is_integer() else f"{value:.15g}"
 
 
+def real_literal(value):
+    """Format a rate parameter as a C++ floating-point literal.
+
+    Full precision, as .15g, but never an integer literal: 38000000000 is
+    not a float exactly, and clang warns when one converts to a
+    single-precision amrex::Real (-Wimplicit-const-int-float-conversion).
+    """
+    text = f"{value:.15g}"
+    return text if any(c in text for c in ".eEn") else f"{text}.0"
+
+
 def sc_cutoff(exponent):
     """Return cutoff for sc when using a fractional exponent.
 
@@ -721,9 +732,13 @@ def troe_fcent(troe):
     a = troe[0]
     # (coefficient, the term while it depends on T, how it folds)
     terms = [
-        (1.0 - a, lambda: f"{1.0 - a:.15g} * exp(-T * {1 / troe[1]:.15g})", e1),
-        (a, lambda: f"{a:.15g} * exp(-T * {1 / troe[2]:.15g})", e2),
-        (1.0, lambda: f"exp({-troe[3]:.15g} * invT)", e3),
+        (
+            1.0 - a,
+            lambda: f"{1.0 - a:.15g} * exp(-T * {real_literal(1 / troe[1])})",
+            e1,
+        ),
+        (a, lambda: f"{a:.15g} * exp(-T * {real_literal(1 / troe[2])})", e2),
+        (1.0, lambda: f"exp({real_literal(-troe[3])} * invT)", e3),
     ]
     kept = [(c, term, e) for c, term, e in terms if c != 0 and e != 0.0]
     expression = " + ".join(term() if e is None else f"{c:.15g}" for c, term, e in kept)
@@ -1124,7 +1139,7 @@ def plog_terms_code(sums):
         terms = []
         dterms = []
         for pef, beta, ae_r in arrhenius:
-            term = f"{pef:.15g} * exp(({beta:.15g}) * logT - ({ae_r:.15g}) * invT)"
+            term = f"{real_literal(pef)} * exp(({beta:.15g}) * logT - ({ae_r:.15g}) * invT)"
             terms.append(term)
             dterms.append(f"{term} * (({beta:.15g}) * invT + ({ae_r:.15g}) * invT2)")
         k_sum = "(" + " + ".join(terms) + ")"
@@ -1308,7 +1323,7 @@ def forward_rate_code(pef, beta, ae, plog_sums=None, syms=None, beta_parens=True
     pef = pef.m
     ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
     beta_s = f"({beta:.15g})" if beta_parens else f"{beta:.15g}"
-    k_f = f"{pef:.15g}"
+    k_f = real_literal(pef)
     k_smp = pef
     t_power = integer_power_of_t(beta)
     if beta == 0 and ae_r == 0:

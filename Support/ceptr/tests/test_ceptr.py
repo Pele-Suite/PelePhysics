@@ -7,6 +7,7 @@ import os
 import pathlib
 import random
 import re
+import shutil
 import subprocess
 import sys
 import types
@@ -611,6 +612,46 @@ def test_dodecane_lu():
     conv = converter.Converter(mechanism, interface, chemistry)
     conv.writer()
     conv.formatter()
+
+
+def test_prefactors_not_integer_literals(tmp_path):
+    """Whole-number pre-exponential factors are floating-point literals.
+
+    Regression test: k_f = 38000000000 * (invT * invT) made clang warn in
+    single precision (-Wimplicit-const-int-float-conversion).
+    """
+    assert cu.real_literal(3.8e10) == "38000000000.0"
+    assert cu.real_literal(1.234e-5) == "1.234e-05"
+    assert cu.real_literal(1e16) == "1e+16"
+    # A copy: the converter writes next to the yaml
+    fname = tmp_path / "mechanism.yaml"
+    shutil.copy(mechanism_path("LiDryer") / "mechanism.yaml", fname)
+    conv = converter.Converter(ct.Solution(fname), None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert "k_f = 38000000000.0 * (invT * invT);" in text
+    assert not large_integer_literals(text)
+    # Troe temperatures, in Fcent and in the Jacobian's dln(Fcent)/dT
+    troe = {
+        "equation": "H + O2 (+M) <=> HO2 (+M)",
+        "type": "falloff",
+        "low-P-rate-constant": {"A": 4.0e19, "b": -1.4, "Ea": 0.0},
+        "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+        "Troe": {"A": 0.5, "T3": 30.0, "T1": 1.0e10, "T2": 9.924e9},
+    }
+    sub = tmp_path / "troe"
+    sub.mkdir()
+    conv = converter.Converter(lidryer_with_reactions(sub, [troe]), None, "homogeneous")
+    conv.writer()
+    assert not large_integer_literals((sub / "mechanism.H").read_text())
+
+
+def large_integer_literals(text):
+    """Return the integer literals above 2^24 in generated code, not comments."""
+    code = "\n".join(line.split("//")[0] for line in text.split("\n"))
+    return [
+        m for m in re.findall(r"(?<![\w.\[])(\d+)(?![\w.\]])", code) if int(m) > 2**24
+    ]
 
 
 def test_kc_exp():
