@@ -646,6 +646,22 @@ def test_prefactors_not_integer_literals(tmp_path):
     assert not large_integer_literals((sub / "mechanism.H").read_text())
 
 
+def test_inversion_bounds_catch_nan(tmp_path):
+    """The temperature inversion's bound test stays true for a NaN guess.
+
+    clang-tidy would simplify !(t1 >= tmin && t1 <= tmax) to
+    t1 < tmin || t1 > tmax, which is false for a NaN: the line is exempt.
+    """
+    fname = tmp_path / "mechanism.yaml"
+    shutil.copy(mechanism_path("air") / "mechanism.yaml", fname)
+    converter.Converter(ct.Solution(fname), None, "homogeneous").writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    test = "if (!(t1 >= tmin && t1 <= tmax)) {"
+    assert text.count(test) == 2
+    exempt = r"// NOLINTNEXTLINE\(readability-simplify-boolean-expr\)\s*"
+    assert len(re.findall(exempt + re.escape(test), text)) == 2
+
+
 def large_integer_literals(text):
     """Return the integer literals above 2^24 in generated code, not comments."""
     code = "\n".join(line.split("//")[0] for line in text.split("\n"))
