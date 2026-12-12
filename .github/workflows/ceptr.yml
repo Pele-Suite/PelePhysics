@@ -125,7 +125,9 @@ jobs:
               echo "::error::check-mechanisms failed (exit status ${status}): nothing was compared."
               exit "${status}" ;;
           esac
-          git add --intent-to-add -- ${{github.workspace}}/Mechanisms
+          # --force: the root .gitignore's broad patterns (out_*, *plot_*, ...)
+          # would drop new files that check-mechanisms reports
+          git add --intent-to-add --force -- ${{github.workspace}}/Mechanisms
           git diff --binary -- ${{github.workspace}}/Mechanisms > ${{runner.temp}}/mechanisms.patch
           how="Download the patch with 'gh run download ${{github.run_id}} -n regenerated-mechanisms' and apply it with 'git apply mechanisms.patch'."
           if [ "${EXPECT_STALE}" = true ]; then
