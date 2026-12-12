@@ -63,31 +63,27 @@ def pele_roots():
     return sorted({p for r in roots for p in (r, os.path.realpath(r))})
 
 
-# The Pele code: Source, Exec and Testing/Exec of those checkouts. Anchored
+# The Pele code: Source, Exec, Testing/Exec and the CEPTR-generated
+# Mechanisms of those checkouts. Anchored
 # at them, so that neither a checkout under a directory of one of those
 # names (~/Source/PeleC) nor a submodule's own directory of one (AMReX has
 # some, in its Tests) counts. The header filter sees a header's path as
 # included: absolute, or relative to a GNUmake build in the repository
 # (-I../../../Source, or -I../../../Submodules/PelePhysics/Source in PeleC's
 # and PeleLMeX's).
-PELE_DIRS = "^({})/(Source|Exec|Testing/Exec)/|^(\\.\\./)+(Submodules/PelePhysics/)?(Source|Exec)/".format(
+PELE_DIRS = "^({})/(Source|Exec|Testing/Exec|Mechanisms)/|^(\\.\\./)+(Submodules/PelePhysics/)?(Source|Exec|Mechanisms)/".format(
     # Python's re.escape also escapes '-', which POSIX regular expressions
     # (clang-tidy's) do not define.
     "|".join(re.sub(r"([.^$|()\[\]{}*+?\\])", r"\\\1", r) for r in pele_roots()))
 # Sources that are not Pele code although under those directories: AMReX's
-# generated build info (in GNUmake's tmp_build_dir, or CMake's build tree),
-# and the CEPTR-generated mechanisms, whose findings wait for the CEPTR
-# overhaul (the QSS ones also have unused variables and parameters, as in
-# .github/scripts/count_warnings.sh): drop that entry when CEPTR generates
-# code that passes. Mechanisms are not under PELE_DIRS, so this entry only
-# matters for a checkout under a directory named Source or Exec.
-NOT_PELE = r"/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$|/Mechanisms/"
+# generated build info (in GNUmake's tmp_build_dir, or CMake's build tree).
+NOT_PELE = r"/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$"
 
 # The same for the generated .clang-tidy, which editors and plain clang-tidy
-# runs read wherever the code is checked out, so not anchored: any Source or
-# Exec directory, except those of the third-party submodules and the
-# installed third-party libraries, and NOT_PELE.
-CONFIG_HEADER_FILTER = r"/(Source|Exec)/"
+# runs read wherever the code is checked out, so not anchored: any Source,
+# Exec or Mechanisms directory, except those of the third-party submodules
+# and the installed third-party libraries, and NOT_PELE.
+CONFIG_HEADER_FILTER = r"/(Source|Exec|Mechanisms)/"
 CONFIG_EXCLUDE_HEADER_FILTER = r"/Submodules/(amrex|sundials|AMReX-Hydro)/|/ThirdParty/|" + NOT_PELE
 
 
