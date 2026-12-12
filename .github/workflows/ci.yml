@@ -51,6 +51,11 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v7
+      # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own
+      - name: Set Up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: Support/ceptr/.python-version
       # AMReX alone, for its .clang-tidy: not SUNDIALS or AMReX's submodules.
       - name: Clone AMReX
         run: git submodule update --init --depth 1 Submodules/amrex
@@ -64,8 +69,13 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v7
+      # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own
+      - name: Set Up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: Support/ceptr/.python-version
       - name: Run the tests
-        run: pipx run pytest -q Support/testing
+        run: pipx run --python python3 pytest -q Support/testing
 
   # CEPTR's checks, as one group (ceptr.yml): ruff, then its tests on each
   # Python version and the conversion of two mechanisms.
@@ -100,12 +110,11 @@ jobs:
       # compiled, and run threaded);
       # and AppleClang on macOS (arm64), built only: macOS runners are slow
       # and few, and clang 2D runs the same tests. Jacobian checks what CEPTR
-      # generates: on gcc 2D its mechanism is regenerated first (with Python
-      # 3.11: CEPTR needs < 3.12).
+      # generates: on gcc 2D its mechanism is regenerated first.
       configs: >-
         [{"name": "gnu", "label": "gcc, 2D: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++",
-          "setup": ".github/scripts/regenerate_jacobian_mechanism.sh", "python": "3.11"},
+          "setup": ".github/scripts/regenerate_jacobian_mechanism.sh"},
          {"name": "llvm", "label": "clang, 2D: build and run",
           "cmake_args": "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"},
          {"name": "gnu-omp", "label": "gcc, 2D, MPI and OpenMP: build and run", "mpi": true,

@@ -18,40 +18,42 @@ jobs:
   # ruff needs none of CEPTR's dependencies, nor a Python matrix
   Lint:
     runs-on: ubuntu-latest
-    env:
-      # The ruff in pyproject.toml's dev dependencies
-      RUFF: ruff==0.17.6
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      # pipx is on the runner: no Python setup or install step
+      - uses: ./.github/actions/setup-uv
+      # The lint group holds only ruff, at the version in uv.lock
       - name: Formatting with ruff
-        run: pipx run ${RUFF} format --diff .
+        run: uv run --locked --only-group lint ruff format --diff .
       - name: Lint with ruff
-        run: pipx run ${RUFF} check .
+        run: uv run --locked --only-group lint ruff check .
 
   Tests:
-    name: Tests (Python ${{matrix.python-version}}, Poetry ${{matrix.poetry-version}})
+    name: Tests (Python ${{matrix.python-version}})
     needs: Lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11']
-        poetry-version: ['1.4.2']
+        python-version: ['3.13', '3.14']
     steps:
       - name: Clone
         uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-uv
         with:
           python-version: ${{matrix.python-version}}
-      - name: Install Poetry
-        run: pipx install poetry==${{matrix.poetry-version}}
-      - name: Install Dependencies using Poetry
-        run: poetry install
+      # The default install first: it must work without the plot extra
+      - name: Install dependencies
+        run: uv sync --locked
       - name: Run tests
-        run: poetry run pytest
+        run: uv run pytest
       - name: Convert air mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
+        run: uv run convert -f ${{github.workspace}}/Mechanisms/air/mechanism.yaml
       - name: Convert LiDryer mechanism
-        run: poetry run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
+        run: uv run convert -f ${{github.workspace}}/Mechanisms/LiDryer/mechanism.yaml
+      # Only the qssa -v test needs the plot extra: the others ran above.
+      # CEPTR_REQUIRE_PLOT makes it fail, not skip, if the extra lacks a package.
+      - name: Run tests with the plot extra
+        run: uv run --locked --extra plot pytest -k qssa_visualize
+        env:
+          CEPTR_REQUIRE_PLOT: 1
