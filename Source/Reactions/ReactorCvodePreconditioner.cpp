@@ -57,8 +57,9 @@ Precond(
         });
     *jcurPtr = SUNTRUE;
   }
-  cudaError_t cuda_status = cudaStreamSynchronize(stream);
-  AMREX_ASSERT(cuda_status == cudaSuccess);
+  // No wait: PSolve's QR solve and GMRES's vector operations follow on the
+  // same stream
+  AMREX_GPU_ERROR_CHECK();
   BL_PROFILE_VAR_STOP(fKernelComputeAJ);
 
   /*
@@ -79,8 +80,6 @@ Precond(
   AMREX_ASSERT(cuS_st == CUSOLVER_STATUS_SUCCESS);
   */
 
-  cuda_status = cudaDeviceSynchronize();
-  AMREX_ASSERT(cuda_status == cudaSuccess);
   return (0);
 }
 
@@ -115,12 +114,8 @@ PSolve(
     udata->buffer_qr);
   AMREX_ALWAYS_ASSERT(cuS_st == CUSOLVER_STATUS_SUCCESS);
 
-  cudaError_t cuda_status = cudaDeviceSynchronize();
-  AMREX_ASSERT(cuda_status == cudaSuccess);
-
-  N_VCopyFromDevice_Cuda(z);
-  N_VCopyFromDevice_Cuda(r);
-
+  // No wait and no copy to the host: GMRES uses z on the device, on the same
+  // stream as the solve
   return (0);
 }
 

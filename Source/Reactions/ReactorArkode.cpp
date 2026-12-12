@@ -256,6 +256,10 @@ ReactorArkode::react(
     box, ncells, rY_in, T_in, rEner_in, rEner_src_in, FC_in, yvec_d,
     user_data->rhoe_init, d_nfe, dt_react);
 
+  // Wait for the kernels above before freeing what they read
+#ifdef AMREX_USE_GPU
+  utils::syncReactStreams(stream);
+#endif
   N_VDestroy(y);
   ARKodeFree(&arkode_mem);
 
@@ -361,6 +365,10 @@ ReactorArkode::react(
     print_final_stats(arkode_mem);
   }
 
+  // Wait for the kernels above before freeing what they read
+#ifdef AMREX_USE_GPU
+  utils::syncReactStreams(stream);
+#endif
   N_VDestroy(y);
   ARKodeFree(&arkode_mem);
 

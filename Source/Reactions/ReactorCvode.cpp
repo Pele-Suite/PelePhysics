@@ -54,6 +54,9 @@ ReactorCvode::init(int reactor_type, int /*ncells*/)
   // Query CVODE options
   amrex::ParmParse ppcv("cvode");
   ppcv.query("max_order", m_cvode_maxorder);
+  if (m_cvode_maxorder < 1 || m_cvode_maxorder > 5) {
+    amrex::Abort("cvode.max_order must be between 1 and 5 (BDF)");
+  }
   ppcv.query("max_substeps", m_cvode_maxstep);
   ppcv.query("abort_on_failure", m_abort_on_failure);
   std::string linear_solve_type;
@@ -91,6 +94,17 @@ ReactorCvode::initCvode(
   const int ncells)
 {
   int flag = CVodeSetUserData(a_cvode_mem, static_cast<void*>(a_udata));
+  if (utils::check_flag(&flag, "CVodeSetUserData", 1) != 0) {
+    return (1);
+  }
+
+  // Set the maximum order before CVodeInit: CVodeInit allocates the
+  // qmax + 1 history vectors (zn), and a later CVodeSetMaxOrd lowers the
+  // order without freeing the vectors above it
+  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
+  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
+    return (1);
+  }
 
   // Call CVodeInit to initialize the integrator memory and specify the user's
   // right hand side function, the initial time, and initial dependent variable
@@ -242,10 +256,6 @@ ReactorCvode::initCvode(
   if (utils::check_flag(&flag, "CVodeSetMaxNumSteps", 1)) {
     return (1);
   }
-  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
-  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1)) {
-    return (1);
-  }
   if (a_LS != nullptr) {
     flag = CVodeSetJacEvalFrequency(a_cvode_mem, 100); // Max Jac age
     if (utils::check_flag(&flag, "CVodeSetJacEvalFrequency", 1) != 0) {
@@ -285,6 +295,12 @@ ReactorCvode::initCvode(
   // Set the pointer to user-defined data
   int flag = CVodeSetUserData(a_cvode_mem, a_udata);
   if (utils::check_flag(&flag, "CVodeSetUserData", 1) != 0) {
+    return (1);
+  }
+
+  // Before CVodeInit (see the GPU initCvode above)
+  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
+  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
     return (1);
   }
 
@@ -522,10 +538,6 @@ ReactorCvode::initCvode(
   }
   flag = CVodeSetMaxNumSteps(a_cvode_mem, m_cvode_maxstep); // Max substeps
   if (utils::check_flag(&flag, "CVodeSetMaxNumSteps", 1) != 0) {
-    return (1);
-  }
-  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder); // Max order
-  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
     return (1);
   }
   if (a_LS != nullptr) {
@@ -1381,6 +1393,9 @@ ReactorCvode::react(
     print_final_stats(cvode_mem, LS != nullptr);
   }
 
+  // Wait for the kernels above before freeing what they read
+  utils::syncReactStreams(stream);
+
 #else
   //----------------------------------------------------------
   // CPU Region
@@ -1574,10 +1589,7 @@ ReactorCvode::react(
   amrex::Gpu::streamSynchronize();
   allocUserData(udata, ncells, A, stream);
 
-  // Fill user_data
-  initCvode(y, A, udata, NLS, LS, cvode_mem, stream, time_start, ncells);
-
-  // Fill data
+  // Fill data: before initCvode, whose CVodeInit copies y as the initial state
   BL_PROFILE_VAR("Pele::ReactorCvode::react():ASyncCopy", AsyncCopy);
   amrex::Gpu::htod_memcpy_async(yvec_d, rY_in, sizeof(amrex::Real) * (neq_tot));
   amrex::Gpu::htod_memcpy_async(
@@ -1587,6 +1599,9 @@ ReactorCvode::react(
   amrex::Gpu::htod_memcpy_async(
     udata->rhoesrc_ext, rX_src_in, sizeof(amrex::Real) * ncells);
   BL_PROFILE_VAR_STOP(AsyncCopy);
+
+  // Fill user_data
+  initCvode(y, A, udata, NLS, LS, cvode_mem, stream, time_start, ncells);
 
 #ifdef AMREX_USE_OMP
   Gpu::Device::streamSynchronize();
@@ -1629,6 +1644,9 @@ ReactorCvode::react(
   if (udata->verbose > 1) {
     print_final_stats(cvode_mem, LS != nullptr);
   }
+
+  // Wait for the kernels above before freeing what they read
+  utils::syncReactStreams(stream);
 
   //----------------------------------------------------------
   // CPU Region

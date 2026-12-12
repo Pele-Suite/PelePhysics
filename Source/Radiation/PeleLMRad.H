@@ -16,6 +16,18 @@
 
 namespace PeleRad {
 
+// A ghost cell outside the domain in exactly one direction: where the
+// Marshak (Robin) boundary condition applies
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
+onRobinFace(
+  int i, int j, int k, amrex::Dim3 const& dlo, amrex::Dim3 const& dhi) noexcept
+{
+  int const nout = static_cast<int>(i < dlo.x || i > dhi.x) +
+                   static_cast<int>(j < dlo.y || j > dhi.y) +
+                   static_cast<int>(k < dlo.z || k > dhi.z);
+  return nout == 1;
+}
+
 class Radiation
 {
 private:
@@ -37,8 +49,6 @@ private:
   amrex::Vector<amrex::MultiFab> robin_b_;
   amrex::Vector<amrex::MultiFab> robin_f_;
 
-  amrex::Vector<amrex::MultiFab> absc_;
-
 #ifdef AMREX_USE_EB
   std::unique_ptr<POneMultiEB> rte_;
 #else
@@ -56,8 +66,8 @@ private:
   {
     int const nlev = numLevelsWithGrids(grids_);
     for (auto* mfs :
-         {&solution_, &rhs_, &acoef_, &bcoef_, &robin_a_, &robin_b_, &robin_f_,
-          &absc_}) {
+         {&solution_, &rhs_, &acoef_, &bcoef_, &robin_a_, &robin_b_,
+          &robin_f_}) {
       mfs->resize(nlev);
     }
     return nlev;
@@ -75,14 +85,8 @@ private:
     rhs_[ilev].define(ba, dm, 1, 0, info, fact);
     acoef_[ilev].define(ba, dm, 1, 0, info, fact);
     bcoef_[ilev].define(ba, dm, 1, ng, info, fact);
-    robin_a_[ilev].define(ba, dm, 1, ng, info, fact);
-    robin_b_[ilev].define(ba, dm, 1, ng, info, fact);
-    robin_f_[ilev].define(ba, dm, 1, ng, info, fact);
-    absc_[ilev].define(ba, dm, 1, 0, info, fact);
 
-    for (auto* mf :
-         {&solution_[ilev], &rhs_[ilev], &acoef_[ilev], &robin_a_[ilev],
-          &robin_b_[ilev], &robin_f_[ilev], &absc_[ilev]}) {
+    for (auto* mf : {&solution_[ilev], &rhs_[ilev], &acoef_[ilev]}) {
       mf->setVal(0.0, 0, 1, mf->nGrowVect());
     }
     bcoef_[ilev].setVal(1.0, 0, 1, ng);
@@ -173,13 +177,12 @@ public:
     auto const dlo = amrex::lbound(geom_[ilev].Domain());
     auto const dhi = amrex::ubound(geom_[ilev].Domain());
 
-    auto const& kappa = absc_[ilev].array(mfi);
+    // Absorption coefficient (1/cm) of this tile, read only below
+    amrex::FArrayBox kappafab(bx, 1, amrex::The_Async_Arena());
+    auto const& kappa = kappafab.array();
     auto const& rhsfab = rhs_[ilev].array(mfi);
     auto const& alphafab = acoef_[ilev].array(mfi);
     auto const& betafab = bcoef_[ilev].array(mfi);
-    auto const& robin_a_fab = robin_a_[ilev].array(mfi);
-    auto const& robin_b_fab = robin_b_[ilev].array(mfi);
-    auto const& robin_f_fab = robin_f_[ilev].array(mfi);
 
     amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
       RadProp::getRadPropGas(
@@ -214,17 +217,12 @@ public:
       }
 
       // Ghost cells outside the domain in exactly one direction carry the
-      // Marshak (Robin) condition. The others start from the adjacent cell's
-      // value: FillBoundary overwrites those next to other boxes and periodic
-      // images, and coarse/fine ghosts keep it.
-      int const nout = static_cast<int>(i < dlo.x || i > dhi.x) +
-                       static_cast<int>(j < dlo.y || j > dhi.y) +
-                       static_cast<int>(k < dlo.z || k > dhi.z);
-      if (nout == 1) {
+      // Marshak (Robin) condition, built from beta there in evaluateRad. The
+      // others start from the adjacent cell's value: FillBoundary overwrites
+      // those next to other boxes and periodic images, and coarse/fine ghosts
+      // keep it.
+      if (onRobinFace(i, j, k, dlo, dhi)) {
         betafab(i, j, k) = 1.0 / amrex::max<amrex::Real>(1.0, kappa_m);
-        robin_a_fab(i, j, k) = -1.0 / betafab(i, j, k);
-        robin_b_fab(i, j, k) = -2.0 / 3.0;
-        robin_f_fab(i, j, k) = 0.0;
       } else {
         betafab(i, j, k) = 1.0 / amrex::max<amrex::Real>(0.01, kappa_m);
       }
@@ -273,7 +271,39 @@ public:
       // extrapolated values: reset them.
       solution_[ilev].setBndry(0.0);
     }
+    // The Robin coefficients, needed only by the solve (the operator copies
+    // them): a = -1/beta, b = -2/3, f = 0 on the domain-face ghost cells,
+    // the only ones it reads
+    for (int ilev = 0; ilev < nlev; ++ilev) {
+      // Same layout as beta, which they are built from
+      auto const& beta_mf = bcoef_[ilev];
+      amrex::IntVect const ng = beta_mf.nGrowVect();
+      for (auto* mf : {&robin_a_[ilev], &robin_b_[ilev], &robin_f_[ilev]}) {
+        mf->define(
+          beta_mf.boxArray(), beta_mf.DistributionMap(), 1, ng, amrex::MFInfo(),
+          beta_mf.Factory());
+      }
+      auto const dlo = amrex::lbound(geom_[ilev].Domain());
+      auto const dhi = amrex::ubound(geom_[ilev].Domain());
+      auto const& beta = beta_mf.const_arrays();
+      auto const& ra = robin_a_[ilev].arrays();
+      auto const& rb = robin_b_[ilev].arrays();
+      auto const& rf = robin_f_[ilev].arrays();
+      amrex::ParallelFor(
+        robin_a_[ilev], ng,
+        [=] AMREX_GPU_DEVICE(int box_no, int i, int j, int k) noexcept {
+          ra[box_no](i, j, k) =
+            onRobinFace(i, j, k, dlo, dhi) ? -1.0 / beta[box_no](i, j, k) : 0.0;
+          rb[box_no](i, j, k) = -2.0 / 3.0;
+          rf[box_no](i, j, k) = 0.0;
+        });
+    }
     rte_->solve();
+    for (int ilev = 0; ilev < nlev; ++ilev) {
+      robin_a_[ilev].clear();
+      robin_b_[ilev].clear();
+      robin_f_[ilev].clear();
+    }
   }
 
   void calcRadSource(

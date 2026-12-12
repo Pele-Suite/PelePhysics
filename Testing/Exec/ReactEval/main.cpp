@@ -652,6 +652,10 @@ main(int argc, char* argv[])
           delete[] tmp_fc;
           delete[] tmp_mask;
 #ifdef AMREX_USE_GPU
+          // unflatten reads these on this box's stream: wait for it before
+          // freeing, or the next box, on another stream, can be given the
+          // same memory and overwrite it
+          amrex::Gpu::streamSynchronize();
           amrex::The_Device_Arena()->free(tmp_vect_d);
           amrex::The_Device_Arena()->free(tmp_src_vect_d);
           amrex::The_Device_Arena()->free(tmp_vect_energy_d);
