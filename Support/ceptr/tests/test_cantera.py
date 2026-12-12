@@ -566,10 +566,9 @@ def evaluate(name, case, workdir):
     cmd = [sys.executable, "-m", "ceptr", "-f", yaml]
     if case.plog:
         cmd += ["-p", str(case.plog)]
-        run(cmd)
+    run(cmd)
+    if case.plog:
         (mechdir,) = [d for d in mechdir.iterdir() if d.name.endswith("atm")]
-    else:
-        run(cmd)
     run(
         [
             "make",
