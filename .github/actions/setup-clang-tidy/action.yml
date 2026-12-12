@@ -9,6 +9,8 @@ description: >-
   <pelephysics-dir>/Support/clang-tidy/build.cmake; nothing is built). The job
   needs the actions: read permission for the databases. Shared by
   PelePhysics, PeleC and PeleLMeX (through their PelePhysics submodule).
+  Sets up PelePhysics' CI Python (Support/ceptr/.python-version), which
+  run-clang-tidy uses too.
 inputs:
   name:
     description: >-
@@ -26,6 +28,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # PelePhysics' CI Python (SPEC 0's oldest), not the runner's own
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version-file: ${{ github.action_path }}/../../../Support/ceptr/.python-version
     - name: Install clang-tidy and set up the database
       shell: bash
       env:

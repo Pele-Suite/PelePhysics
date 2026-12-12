@@ -1,9 +1,8 @@
 """Symbolic math for symbolic differentiation."""
 
 import re
-from collections import OrderedDict
+from collections import Counter, OrderedDict, defaultdict
 
-import pandas as pd
 import symengine as sme
 import sympy as smp
 
@@ -301,8 +300,7 @@ class SymbolicMath:
         common_expr_lhs = [orig[0][i][0] for i in range(n_cse)]
         common_expr_rhs = [orig[0][i][1] for i in range(n_cse)]
         final_expr = [orig[1][i] for i in range(n_exp)]
-        to_replace = []
-        replace_with = []
+        replacement = {}
         print(
             f"Starting expression reduction from {n_cse} expressions",
             end="...\n",
@@ -320,7 +318,6 @@ class SymbolicMath:
                         common_expr_rhs,
                         final_expr,
                     ) = self.reduce_expr_top_bottom_rec_count(
-                        orig,
                         count_lim,
                         common_expr_lhs,
                         common_expr_rhs,
@@ -339,7 +336,6 @@ class SymbolicMath:
                     common_expr_rhs,
                     final_expr,
                 ) = self.reduce_expr_top_bottom_rec_count(
-                    orig,
                     count_lim,
                     common_expr_lhs,
                     common_expr_rhs,
@@ -361,7 +357,6 @@ class SymbolicMath:
                             common_expr_rhs,
                             final_expr,
                         ) = self.reduce_expr_top_bottom(
-                            orig,
                             count_lim,
                             common_expr_lhs,
                             common_expr_rhs,
@@ -373,7 +368,6 @@ class SymbolicMath:
                             common_expr_rhs,
                             final_expr,
                         ) = self.reduce_expr_bottom_up(
-                            orig,
                             count_lim,
                             common_expr_lhs,
                             common_expr_rhs,
@@ -393,7 +387,6 @@ class SymbolicMath:
                         common_expr_rhs,
                         final_expr,
                     ) = self.reduce_expr_top_bottom(
-                        orig,
                         count_lim,
                         common_expr_lhs,
                         common_expr_rhs,
@@ -405,7 +398,6 @@ class SymbolicMath:
                         common_expr_rhs,
                         final_expr,
                     ) = self.reduce_expr_bottom_up(
-                        orig,
                         count_lim,
                         common_expr_lhs,
                         common_expr_rhs,
@@ -420,7 +412,6 @@ class SymbolicMath:
                 common_expr_rhs,
                 final_expr,
             ) = self.remove_single_symbol(
-                orig,
                 common_expr_lhs,
                 common_expr_rhs,
                 final_expr,
@@ -433,11 +424,8 @@ class SymbolicMath:
                 common_expr_lhs,
                 common_expr_rhs,
                 final_expr,
-                to_replace,
-                replace_with,
-            ) = self.recycle_cse_post(
-                orig, common_expr_lhs, common_expr_rhs, final_expr
-            )
+                replacement,
+            ) = self.recycle_cse_post(common_expr_lhs, common_expr_rhs, final_expr)
             print("Done!", flush=True)
         print("Done!", flush=True)
 
@@ -445,13 +433,11 @@ class SymbolicMath:
             common_expr_lhs,
             common_expr_rhs,
             final_expr,
-            to_replace,
-            replace_with,
+            replacement,
         )
 
     def remove_single_symbol(
         self,
-        orig,
         common_expr_lhs,
         common_expr_rhs,
         final_expr,
@@ -463,34 +449,23 @@ class SymbolicMath:
         after substitution.
         """
         replacements = []
-        common_expr_symbols = [rhs.free_symbols for rhs in common_expr_rhs]
-        final_expr_symbols = [expr.free_symbols for expr in final_expr]
+        # The expressions each symbol appears in, before any substitution
+        common_users = symbol_users(rhs.free_symbols for rhs in common_expr_rhs)
+        final_users = symbol_users(expr.free_symbols for expr in final_expr)
 
         # Replacement loop
         for i, (lhs, rhs) in enumerate(
             zip(common_expr_lhs, common_expr_rhs, strict=True)
         ):
-            op_count = sme.count_ops(rhs)
-            is_float = True
-            is_single_symbol = True
-            try:
-                number = float(rhs)
-                rhs = number
-            except RuntimeError:
-                is_float = False
-            if not is_float:
-                if op_count > 1 or len(rhs.free_symbols) > 1:
-                    is_single_symbol = False
-            if is_float or is_single_symbol:
+            number = as_float(rhs)
+            # A number, or a single symbol (possibly with one operation)
+            if number is not None or (
+                sme.count_ops(rhs) <= 1 and len(rhs.free_symbols) <= 1
+            ):
+                rhs = rhs if number is None else number
                 replacements.append(i)
-                ind = [j + i for j, s in enumerate(common_expr_symbols[i:]) if lhs in s]
-                for j in ind:
-                    common_expr_rhs[j] = common_expr_rhs[j].subs(lhs, rhs)
-                    # common_expr_symbols[j].remove(lhs)
-                ind = [j for j, s in enumerate(final_expr_symbols) if lhs in s]
-                for j in ind:
-                    final_expr[j] = final_expr[j].subs(lhs, rhs)
-                    # final_expr_symbols[j].remove(lhs)
+                substitute(common_expr_rhs, common_users, lhs, rhs, start=i)
+                substitute(final_expr, final_users, lhs, rhs)
 
         replacements.reverse()
         for rep in replacements:
@@ -503,7 +478,6 @@ class SymbolicMath:
 
     def reduce_expr_top_bottom_rec_count(
         self,
-        orig,
         count_lim,
         common_expr_lhs,
         common_expr_rhs,
@@ -516,8 +490,12 @@ class SymbolicMath:
         a number of operation < count_lim including operations of variables that use it
         """
         replacements = []
-        common_expr_symbols = [rhs.free_symbols for rhs in common_expr_rhs]
-        final_expr_symbols = [expr.free_symbols for expr in final_expr]
+        # How often each symbol appears in each expression, and the expressions
+        # each symbol appears in (possibly more: substitutions can remove it)
+        common_counts = [symbol_counts(rhs) for rhs in common_expr_rhs]
+        final_counts = [symbol_counts(expr) for expr in final_expr]
+        common_users = symbol_users(common_counts)
+        final_users = symbol_users(final_counts)
 
         # Replacement loop
         for i, (lhs, rhs) in enumerate(
@@ -525,32 +503,21 @@ class SymbolicMath:
         ):
             op_count = sme.count_ops(rhs)
             # count how many times the expression is used later
-            ind_rhs = [j + i for j, s in enumerate(common_expr_symbols[i:]) if lhs in s]
-            ind_final_expr = [j for j, s in enumerate(final_expr_symbols) if lhs in s]
-            rec_count = 0
-            for ind in ind_rhs:
-                rec_count += smp.sympify(common_expr_rhs[ind]).count(lhs)
-            # rec_count_cse = rec_count
-            for ind in ind_final_expr:
-                rec_count += smp.sympify(final_expr[ind]).count(lhs)
+            rec_count = sum(
+                common_counts[j][lhs] for j in common_users[lhs] if j >= i
+            ) + sum(final_counts[j][lhs] for j in final_users[lhs])
 
             total_op = (rec_count - 1) * op_count
-            is_float = True
-            try:
-                number = float(rhs)
-                rhs = number
-            except RuntimeError:
-                is_float = False
-            if total_op < count_lim or is_float:
+            number = as_float(rhs)
+            if total_op < count_lim or number is not None:
+                rhs = rhs if number is None else number
                 replacements.append(i)
-                ind = [j + i for j, s in enumerate(common_expr_symbols[i:]) if lhs in s]
-                for j in ind:
-                    common_expr_rhs[j] = common_expr_rhs[j].subs(lhs, rhs)
-                    common_expr_symbols[j].remove(lhs)
-                ind = [j for j, s in enumerate(final_expr_symbols) if lhs in s]
-                for j in ind:
-                    final_expr[j] = final_expr[j].subs(lhs, rhs)
-                    final_expr_symbols[j].remove(lhs)
+                for j in substitute(common_expr_rhs, common_users, lhs, rhs, start=i):
+                    update_symbol_counts(
+                        common_counts, common_users, j, common_expr_rhs[j]
+                    )
+                for j in substitute(final_expr, final_users, lhs, rhs):
+                    update_symbol_counts(final_counts, final_users, j, final_expr[j])
 
         replacements.reverse()
         for rep in replacements:
@@ -563,7 +530,6 @@ class SymbolicMath:
 
     def reduce_expr_top_bottom(
         self,
-        orig,
         count_lim,
         common_expr_lhs,
         common_expr_rhs,
@@ -576,30 +542,20 @@ class SymbolicMath:
         a number of operation < count_lim
         """
         replacements = []
-        common_expr_symbols = [rhs.free_symbols for rhs in common_expr_rhs]
-        final_expr_symbols = [expr.free_symbols for expr in final_expr]
+        # The expressions each symbol appears in, before any substitution
+        common_users = symbol_users(rhs.free_symbols for rhs in common_expr_rhs)
+        final_users = symbol_users(expr.free_symbols for expr in final_expr)
 
         # Replacement loop
         for i, (lhs, rhs) in enumerate(
             zip(common_expr_lhs, common_expr_rhs, strict=True)
         ):
-            op_count = sme.count_ops(rhs)
-            is_float = True
-            try:
-                number = float(rhs)
-                rhs = number
-            except RuntimeError:
-                is_float = False
-            if op_count < count_lim or is_float:
+            number = as_float(rhs)
+            if sme.count_ops(rhs) < count_lim or number is not None:
+                rhs = rhs if number is None else number
                 replacements.append(i)
-                ind = [j + i for j, s in enumerate(common_expr_symbols[i:]) if lhs in s]
-                for j in ind:
-                    common_expr_rhs[j] = common_expr_rhs[j].subs(lhs, rhs)
-                    common_expr_symbols[j].remove(lhs)
-                ind = [j for j, s in enumerate(final_expr_symbols) if lhs in s]
-                for j in ind:
-                    final_expr[j] = final_expr[j].subs(lhs, rhs)
-                    final_expr_symbols[j].remove(lhs)
+                substitute(common_expr_rhs, common_users, lhs, rhs, start=i)
+                substitute(final_expr, final_users, lhs, rhs)
 
         replacements.reverse()
         for rep in replacements:
@@ -612,7 +568,6 @@ class SymbolicMath:
 
     def reduce_expr_bottom_up(
         self,
-        orig,
         count_lim,
         common_expr_lhs,
         common_expr_rhs,
@@ -625,38 +580,26 @@ class SymbolicMath:
         a number of operation < count_lim
         """
         replacements = []
-        common_expr_symbols = [rhs.free_symbols for rhs in common_expr_rhs]
-        final_expr_symbols = [expr.free_symbols for expr in final_expr]
+        # The expressions each symbol appears in, kept up to date with the
+        # symbols that substitutions bring in
+        common_users = symbol_users(rhs.free_symbols for rhs in common_expr_rhs)
+        final_users = symbol_users(expr.free_symbols for expr in final_expr)
 
         # Replacement loop
         for i, (lhs, rhs) in reversed(
             list(enumerate(zip(common_expr_lhs, common_expr_rhs, strict=True)))
         ):
-            op_count = sme.count_ops(rhs)
-            is_float = True
-            try:
-                number = float(rhs)
-                rhs = number
-            except RuntimeError:
-                is_float = False
-            if op_count < count_lim or is_float:
+            number = as_float(rhs)
+            if sme.count_ops(rhs) < count_lim or number is not None:
+                new_symbols = rhs.free_symbols  # none for a number
+                rhs = rhs if number is None else number
                 replacements.append(i)
-                ind = [j + i for j, s in enumerate(common_expr_symbols[i:]) if lhs in s]
-                for j in ind:
-                    common_expr_rhs[j] = common_expr_rhs[j].subs(lhs, rhs)
-                    common_expr_symbols[j].remove(lhs)
-                    try:
-                        common_expr_symbols[j].update(rhs.free_symbols)
-                    except AttributeError:
-                        pass
-                ind = [j for j, s in enumerate(final_expr_symbols) if lhs in s]
-                for j in ind:
-                    final_expr[j] = final_expr[j].subs(lhs, rhs)
-                    final_expr_symbols[j].remove(lhs)
-                    try:
-                        final_expr_symbols[j].update(rhs.free_symbols)
-                    except AttributeError:
-                        pass
+                for j in substitute(common_expr_rhs, common_users, lhs, rhs, start=i):
+                    for symbol in new_symbols:
+                        common_users[symbol].add(j)
+                for j in substitute(final_expr, final_users, lhs, rhs):
+                    for symbol in new_symbols:
+                        final_users[symbol].add(j)
 
         for rep in replacements:
             del common_expr_lhs[rep]
@@ -668,70 +611,61 @@ class SymbolicMath:
 
     def recycle_cse_post(
         self,
-        orig,
         common_expr_lhs,
         common_expr_rhs,
         final_expr,
     ):
         """Recycle cse that are not used later."""
-        to_replace = []
-        replace_with = []
-
         n_cse = len(common_expr_lhs)
-        common_expr_symbols = [rhs.free_symbols for rhs in common_expr_rhs]
-        final_expr_symbols = [expr.free_symbols for expr in final_expr]
+        # The expressions each symbol appears in, before any substitution
+        common_users = symbol_users(rhs.free_symbols for rhs in common_expr_rhs)
+        final_users = symbol_users(expr.free_symbols for expr in final_expr)
+        # The symbol each recycled symbol is replaced with
+        replacement = {}
 
         # Figure out which symbols may be recycled
         for isymb, symb in enumerate(common_expr_lhs):
-            ind_final = [j for j, s in enumerate(final_expr_symbols) if symb in s]
-            if not ind_final:
-                ind_cse = [
-                    j + isymb
-                    for j, s in enumerate(common_expr_symbols[isymb:])
-                    if symb in s
-                ]
-                if ind_cse:
-                    # This is the symbol we would like to replace
-                    target_replace = ind_cse[-1]
+            if not final_users[symb]:
+                # This is the symbol we would like to replace: its last user
+                target_replace = max(
+                    (j for j in common_users[symb] if j >= isymb), default=None
+                )
+                if target_replace is not None:
                     # Make sure that we haven't replaced it already
                     while (
                         target_replace < n_cse
-                        and common_expr_lhs[target_replace] in to_replace
+                        and common_expr_lhs[target_replace] in replacement
                     ):
                         target_replace += 1
                     if target_replace < n_cse:
-                        to_replace.append(common_expr_lhs[target_replace])
                         # If the symbol we want to replace with is already replaced,
                         # Make sure we are consistent
-                        if symb in to_replace:
-                            ind = to_replace.index(symb)
-                            replace_with.append(replace_with[ind])
-                        else:
-                            replace_with.append(symb)
+                        replacement[common_expr_lhs[target_replace]] = replacement.get(
+                            symb, symb
+                        )
         # Use the recycling list to actually recycle
-        for isr, symb_replace in enumerate(to_replace):
-            ind_rhs = [
-                j for j, s in enumerate(common_expr_symbols) if symb_replace in s
-            ]
-            for ind in ind_rhs:
-                common_expr_rhs[ind] = common_expr_rhs[ind].subs(
-                    symb_replace, sme.symbols(replace_with[isr].name)
-                )
-            ind_exp = [j for j, s in enumerate(final_expr_symbols) if symb_replace in s]
-            for ind in ind_exp:
-                final_expr[ind] = final_expr[ind].subs(
-                    symb_replace, sme.symbols(replace_with[isr].name)
-                )
+        for symb_replace, symb_with in replacement.items():
+            new_symb = sme.symbols(symb_with.name)
+            substitute(common_expr_rhs, common_users, symb_replace, new_symb)
+            substitute(final_expr, final_users, symb_replace, new_symb)
 
-        print(f"Remaining expressions = {n_cse - len(to_replace)}", end="...")
+        print(f"Remaining expressions = {n_cse - len(replacement)}", end="...")
 
-        return (
-            common_expr_lhs,
-            common_expr_rhs,
-            final_expr,
-            to_replace,
-            replace_with,
-        )
+        return common_expr_lhs, common_expr_rhs, final_expr, replacement
+
+    def write_cse(self, cw, fstream, common_expr_lhs, common_expr_rhs, replacement):
+        """Write the common subexpressions, reusing the recycled variables."""
+        recycled = set(replacement.values())
+        for lhs, rhs in zip(common_expr_lhs, common_expr_rhs, strict=True):
+            right_cse = self.convert_to_cpp(rhs)
+            if lhs in replacement:
+                left_cse = self.convert_to_cpp(replacement[lhs])
+                if left_cse != right_cse:
+                    cw.writer(fstream, f"{left_cse} = {right_cse};")
+            else:
+                # A recycled variable is assigned again later
+                decl = "amrex::Real" if lhs in recycled else "const amrex::Real"
+                cw.writer(fstream, f"{decl} {self.convert_to_cpp(lhs)} = {right_cse};")
 
     def write_array_to_cpp(self, list_smp, array_str, cw, fstream, index_list=None):
         """Convert sympy array to C code compatible string."""
@@ -821,7 +755,7 @@ class SymbolicMath:
         cw.writer(fstream, cw.comment("Write chain rule terms..."))
 
         # Now write the chain rule terms
-        for _, item in species_info.scqss_df.iterrows():
+        for item in species_info.scqss_rows:
             for scnum in range(species_info.n_species):
                 start_string = f"""dscqss{item["number"]}dsc{scnum}"""
                 chain_string = []
@@ -883,33 +817,9 @@ class SymbolicMath:
             common_expr_lhs,
             common_expr_rhs,
             final_expr,
-            to_replace,
-            replace_with,
+            replacement,
         ) = self.reduce_expr(array_cse)
-        for cse_idx in range(len(common_expr_lhs)):
-            if common_expr_lhs[cse_idx] in to_replace:
-                ind = to_replace.index(common_expr_lhs[cse_idx])
-                left_cse = self.convert_to_cpp(replace_with[ind])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                if not left_cse == right_cse:
-                    cw.writer(
-                        fstream,
-                        f"{left_cse} = {right_cse};",
-                    )
-            elif common_expr_lhs[cse_idx] in replace_with:
-                left_cse = self.convert_to_cpp(common_expr_lhs[cse_idx])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                cw.writer(
-                    fstream,
-                    f"amrex::Real {left_cse} = {right_cse};",
-                )
-            else:
-                left_cse = self.convert_to_cpp(common_expr_lhs[cse_idx])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real {left_cse} = {right_cse};",
-                )
+        self.write_cse(cw, fstream, common_expr_lhs, common_expr_rhs, replacement)
 
         cw.writer(
             fstream,
@@ -951,7 +861,7 @@ class SymbolicMath:
         cw.writer(fstream, cw.comment("Write dscqss_dsc terms..."))
 
         # Now write the chain rule terms
-        for _, item in species_info.scqss_df.iterrows():
+        for item in species_info.scqss_rows:
             for scnum in range(species_info.n_species):
                 start_string = f"""dscqss{item["number"]}dsc{scnum}"""
                 chain_string = []
@@ -978,11 +888,13 @@ class SymbolicMath:
         # Now write the full jacobian expression
         cw.writer(fstream, cw.comment("Write the full Jacobian expression..."))
 
-        for idx, item in species_info.wdot_df.iterrows():
+        for item in species_info.wdot_rows:
+            idx = item["number"]
             for scnum in range(species_info.n_species):
                 start_string = f"""dwdot{idx}dsc{scnum}"""
                 chain_string = []
-                for scqssnum in species_info.scqss_df["number"]:
+                for scqss_item in species_info.scqss_rows:
+                    scqssnum = scqss_item["number"]
                     chain_string.append(
                         f"""dwdot{idx}dscqss{scqssnum} * """
                         f"""dscqss_dsc[{species_info.n_species * scqssnum + scnum}]"""
@@ -1005,36 +917,16 @@ class SymbolicMath:
         negatively affects readability.
         The memory efficiency makes the format useful for GPU.
         """
-        n_dscqssdscqss = len(self.dscqssdscqss)
-        n_dscqssdsc = len(self.dscqssdsc)
-        n_dwdotdscqss = len(self.dwdotdscqss)
-        n_dwdotdsc = len(self.dwdotdsc)
-
-        list_smp = (
-            list(self.dscqssdscqss.values())
-            + list(self.dscqssdsc.values())
-            + list(self.dwdotdscqss.values())
-            + list(self.dwdotdsc.values())
-        )
-
-        dscqssdscqss_tuples = list(self.dscqssdscqss.keys())
-        dscqssdsc_tuples = list(self.dscqssdsc.keys())
-        dwdotdscqss_tuples = list(self.dwdotdscqss.keys())
-        dwdotdsc_tuples = list(self.dwdotdsc.keys())
-        tuple_list = (
-            dscqssdscqss_tuples
-            + dscqssdsc_tuples
-            + dwdotdscqss_tuples
-            + dwdotdsc_tuples
-        )
-        # Create Pandas dataframe to store CSE information
-        term_type = (
-            ["dscqssdscqss"] * n_dscqssdscqss
-            + ["dscqssdsc"] * n_dscqssdsc
-            + ["dwdotdscqss"] * n_dwdotdscqss
-            + ["dwdotdsc"] * n_dwdotdsc
-        )
-        jac_df = pd.DataFrame({"tuples": tuple_list, "type": term_type})
+        terms = {
+            "dscqssdscqss": self.dscqssdscqss,
+            "dscqssdsc": self.dscqssdsc,
+            "dwdotdscqss": self.dwdotdscqss,
+            "dwdotdsc": self.dwdotdsc,
+        }
+        list_smp = [expr for exprs in terms.values() for expr in exprs.values()]
+        # Position of each (term type, indices) in the CSE arrays
+        term_keys = [(name, key) for name, exprs in terms.items() for key in exprs]
+        cse_positions = {term: pos for pos, term in enumerate(term_keys)}
 
         # Write common expressions
         print("Starting jacobian common subexpressions", end="...", flush=True)
@@ -1045,49 +937,23 @@ class SymbolicMath:
             common_expr_lhs,
             common_expr_rhs,
             final_expr,
-            to_replace,
-            replace_with,
+            replacement,
         ) = self.reduce_expr(array_cse)
-        for cse_idx in range(len(common_expr_lhs)):
-            if common_expr_lhs[cse_idx] in to_replace:
-                ind = to_replace.index(common_expr_lhs[cse_idx])
-                left_cse = self.convert_to_cpp(replace_with[ind])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                if not left_cse == right_cse:
-                    cw.writer(
-                        fstream,
-                        f"{left_cse} = {right_cse};",
-                    )
-            elif common_expr_lhs[cse_idx] in replace_with:
-                left_cse = self.convert_to_cpp(common_expr_lhs[cse_idx])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                cw.writer(
-                    fstream,
-                    f"amrex::Real {left_cse} = {right_cse};",
-                )
-            else:
-                left_cse = self.convert_to_cpp(common_expr_lhs[cse_idx])
-                right_cse = self.convert_to_cpp(common_expr_rhs[cse_idx])
-                cw.writer(
-                    fstream,
-                    f"const amrex::Real {left_cse} = {right_cse};",
-                )
+        self.write_cse(cw, fstream, common_expr_lhs, common_expr_rhs, replacement)
 
         # Compute dscqss_dsc strings from CSEs
         dscqss_dsc = [""] * (species_info.n_species * species_info.n_qssa_species)
 
-        for _, scqss_item in species_info.scqss_df.iterrows():
-            for _, sc_item in species_info.sc_df.iterrows():
+        for scqss_item in species_info.scqss_rows:
+            for sc_item in species_info.sc_rows:
                 dscqss_dsc_idx = (
                     species_info.n_species * scqss_item["number"] + sc_item["number"]
                 )
 
                 # Identify the CSE index of dscqssdsc term
-                dscqssdsc_cse_idx = self.get_cse_idx(
-                    jac_df,
-                    "dscqssdsc",
-                    (scqss_item["number"], sc_item["number"]),
-                )
+                dscqssdsc_cse_idx = cse_positions[
+                    ("dscqssdsc", (scqss_item["number"], sc_item["number"]))
+                ]
 
                 # Get the dscqssdsc CSE string to start
                 start_string = (
@@ -1099,11 +965,9 @@ class SymbolicMath:
                     scqssdepnum = self.syms_to_specnum(scqss_dep)
 
                     # Identify the CSE index of the dscqssdscqss term
-                    dscqssdscqss_cse_idx = self.get_cse_idx(
-                        jac_df,
-                        "dscqssdscqss",
-                        (scqss_item["number"], scqssdepnum),
-                    )
+                    dscqssdscqss_cse_idx = cse_positions[
+                        ("dscqssdscqss", (scqss_item["number"], scqssdepnum))
+                    ]
                     # Append the dscqssdscqss CSE to chain list
                     cse_string = self.convert_to_cpp(final_expr[dscqssdscqss_cse_idx])
                     dscqssdsc_string = dscqss_dsc[
@@ -1126,14 +990,12 @@ class SymbolicMath:
 
         # Now write the full jacobian expression
         cw.writer(fstream, cw.comment("Write the full Jacobian expression..."))
-        for _, wdot_item in species_info.wdot_df.iterrows():
-            for _, sc_item in species_info.sc_df.iterrows():
+        for wdot_item in species_info.wdot_rows:
+            for sc_item in species_info.sc_rows:
                 # Find the CSE index for dwdotdsc
-                dwdotdsc_cse_idx = self.get_cse_idx(
-                    jac_df,
-                    "dwdotdsc",
-                    (wdot_item["number"], sc_item["number"]),
-                )
+                dwdotdsc_cse_idx = cse_positions[
+                    ("dwdotdsc", (wdot_item["number"], sc_item["number"]))
+                ]
 
                 # Get the dwdotdsc CSE string to start
                 start_string = (
@@ -1145,9 +1007,9 @@ class SymbolicMath:
                     scqssnum = self.syms_to_specnum(scqss)
 
                     # Find the CSE index for dwdotdscqss
-                    dwdotdscqss_cse_idx = self.get_cse_idx(
-                        jac_df, "dwdotdscqss", (wdot_item["number"], scqssnum)
-                    )
+                    dwdotdscqss_cse_idx = cse_positions[
+                        ("dwdotdscqss", (wdot_item["number"], scqssnum))
+                    ]
                     # Append the dwdotdscqss * dscqssdsc term to the chain lise
                     cse_string = self.convert_to_cpp(final_expr[dwdotdscqss_cse_idx])
                     dscqssdsc_string = dscqss_dsc[
@@ -1199,13 +1061,6 @@ class SymbolicMath:
                     f"{array_str}[{str(index_list[i])}] = {cpp_str};",
                 )
 
-    def get_cse_idx(self, df, type_name, tuple_val):
-        """Extract id of common expression from the symengine array."""
-        tmp_df = df[df.type == type_name]
-        cse_idx = tmp_df.index[tmp_df.tuples == tuple_val].tolist()[0]
-
-        return cse_idx
-
     def compute_spec_dependencies(self, sym_smp):
         """Routine to compute the sc and sc_qss dependencies."""
         free_symb = sym_smp.free_symbols
@@ -1223,8 +1078,8 @@ class SymbolicMath:
 
     def compute_dscqss_dscqss(self, species_info):
         """Routine that computes the dscqss i / dscqss j."""
-        # Loop over the species info dataframe and compute dependencies
-        for _, item in species_info.scqss_df.iterrows():
+        # Loop over the species info rows and compute dependencies
+        for item in species_info.scqss_rows:
             # Loop over the dependencies of scqss
             for scqss in item["scqss_dep"]:
                 scqssnum = self.syms_to_specnum(scqss)
@@ -1233,18 +1088,10 @@ class SymbolicMath:
                     sme.symbols(f"sc_qss[{scqssnum}]"),
                 )
 
-            # # Loop over the dependencies of scqss
-            # for scqssnum in species_info.scqss_df["number"]:
-            #     # scqssnum = self.syms_to_specnum(scqss)
-            #     self.dscqssdscqss[(item["number"], scqssnum)] = sme.diff(
-            #         self.sc_qss_smp[item["number"]],
-            #         sme.symbols(f"sc_qss[{scqssnum}]"),
-            #     )
-
     def compute_dscqss_dsc(self, species_info):
         """Routine that computes the dscqss i / dsc j."""
-        # Loop over the species info dataframe and compute all dsc derivatives
-        for _, item in species_info.scqss_df.iterrows():
+        # Loop over the species info rows and compute all dsc derivatives
+        for item in species_info.scqss_rows:
             # Loop over all sc terms
             for scnum in range(species_info.n_species):
                 self.dscqssdsc[(item["number"], scnum)] = sme.diff(
@@ -1264,7 +1111,7 @@ class SymbolicMath:
     def compute_dwdot_dsc(self, species_info):
         """Routine that computes the dwdot i / dsc j."""
         # Loop over all wdots and sc terms
-        for wdot_idx, _ in species_info.wdot_df.iterrows():
+        for wdot_idx in range(species_info.n_species):
             # Loop over all sc terms
             for sc_idx in range(species_info.n_species):
                 self.dwdotdsc[(wdot_idx, sc_idx)] = sme.diff(
@@ -1274,10 +1121,10 @@ class SymbolicMath:
     def compute_dwdot_dscqss(self, species_info):
         """Routine that computes the dwdot i / dscqss j."""
         # Loop over all wdots and sc terms
-        for wdot_idx, _ in species_info.wdot_df.iterrows():
+        for wdot_idx in range(species_info.n_species):
             # Loop over all scqss terms
-            for scqss in species_info.scqss_df["name"]:
-                scqssnum = self.syms_to_specnum(scqss)
+            for scqss_item in species_info.scqss_rows:
+                scqssnum = scqss_item["number"]
                 self.dwdotdscqss[(wdot_idx, scqssnum)] = sme.diff(
                     self.wdot_smp[wdot_idx], sme.symbols(f"sc_qss[{scqssnum}]")
                 )
@@ -1287,8 +1134,8 @@ class SymbolicMath:
         # Create intermediate vectors
         dscqss_dsc = [0.0] * (species_info.n_species * species_info.n_qssa_species)
 
-        for _, scqss_item in species_info.scqss_df.iterrows():
-            for _, sc_item in species_info.sc_df.iterrows():
+        for scqss_item in species_info.scqss_rows:
+            for sc_item in species_info.sc_rows:
                 dscqss_dsc_idx = (
                     species_info.n_species * scqss_item["number"] + sc_item["number"]
                 )
@@ -1307,12 +1154,14 @@ class SymbolicMath:
                 ]
 
         # Loop over all wdots and sc terms
-        for wdot_idx, _ in species_info.wdot_df.iterrows():
+        for wdot_idx in range(species_info.n_species):
             # Loop over all sc terms
-            for sc_idx, sc_item in species_info.sc_df.iterrows():
+            for sc_item in species_info.sc_rows:
+                sc_idx = sc_item["number"]
                 self.jacobian[(wdot_idx, sc_idx)] = 0.0
 
-                for scqssnum in species_info.scqss_df["number"]:
+                for scqss_item in species_info.scqss_rows:
+                    scqssnum = scqss_item["number"]
                     self.jacobian[(wdot_idx, sc_idx)] += (
                         self.dwdotdscqss[(wdot_idx, scqssnum)]
                         * dscqss_dsc[
@@ -1322,3 +1171,64 @@ class SymbolicMath:
 
                 # add in the non-chain derivative term
                 self.jacobian[(wdot_idx, sc_idx)] += self.dwdotdsc[(wdot_idx, sc_idx)]
+
+
+def symbol_counts(expr):
+    """Count the occurrences of each symbol in a symengine expression.
+
+    Each symbol counts once per leaf of the expression tree, as sympy's
+    Basic.count does, without converting the expression to sympy.
+    """
+    counts = Counter()
+    if not isinstance(expr, sme.Basic):
+        return counts
+    stack = [expr]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, sme.Symbol):
+            counts[node] += 1
+        else:
+            stack.extend(node.args)
+    return counts
+
+
+def symbol_users(symbol_sets):
+    """Map each symbol to the indices of the expressions it appears in.
+
+    symbol_sets gives the symbols of each expression in turn (free symbols,
+    or the symbol counts).
+    """
+    users = defaultdict(set)
+    for j, symbols in enumerate(symbol_sets):
+        for symbol in symbols:
+            users[symbol].add(j)
+    return users
+
+
+def substitute(exprs, users, lhs, rhs, start=0):
+    """Substitute lhs in the expressions (from index start) that use it.
+
+    Returns the indices of those expressions, in order.
+    """
+    updated = sorted(j for j in users[lhs] if j >= start)
+    for j in updated:
+        exprs[j] = exprs[j].subs(lhs, rhs)
+    return updated
+
+
+def as_float(expr):
+    """Return the value of a numeric expression, or None if it has symbols."""
+    # float() on a symbolic expression fails, but slowly: check first
+    if expr.free_symbols:
+        return None
+    try:
+        return float(expr)
+    except RuntimeError:
+        return None
+
+
+def update_symbol_counts(counts, users, j, expr):
+    """Recount the symbols of expression j after a substitution."""
+    counts[j] = symbol_counts(expr)
+    for symbol in counts[j]:
+        users[symbol].add(j)

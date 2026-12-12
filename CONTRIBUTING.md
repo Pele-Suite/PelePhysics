@@ -60,7 +60,7 @@ If you want to fix a bug, make a small pull request that only fixes a bug.
 
 Source code files can be automatically formatted to adhere to the appropriate formatting rules using ``clang-format``, at the version pinned in `Support/ceptr/pyproject.toml` (other versions format some code differently from CI). To format all files, use the commands:
 ~~~
-v=$(sed -n 's/^clang-format = "==\(.*\)"$/\1/p' Support/ceptr/pyproject.toml)
+v=$(sed -n 's/^ *"clang-format==\([^"]*\)",\{0,1\}$/\1/p' Support/ceptr/pyproject.toml)
 git ls-files -z -- 'Source/*.[Hh]' 'Source/*.cpp' 'Testing/*.[Hh]' 'Testing/*.cpp' 'Mechanisms/*.[Hh]' 'Mechanisms/*.cpp' | xargs -0 pipx run clang-format==${v} -i
 ~~~
 
