@@ -409,16 +409,15 @@ getEdgeNode(
 
   const amrex::Real v1 = a_data(a_iv1, 0);
   const amrex::Real v2 = a_data(a_iv2, 0);
-  // Same snapping logic as PeleAnalysis' VI_doIt
+  // Same snapping logic as PeleAnalysis' VI_doIt: the node is at v1 when v1
+  // is on the iso-value or the edge is flat, at v2 when v2 is on it
   amrex::Real mu = 0.0;
-  if (std::abs(a_isoVal - v1) < isoEps) {
-    mu = 0.0;
-  } else if (std::abs(a_isoVal - v2) < isoEps) {
-    mu = 1.0;
-  } else if (std::abs(v1 - v2) < isoEps) {
-    mu = 0.0;
-  } else {
-    mu = (a_isoVal - v1) / (v2 - v1);
+  if (std::abs(a_isoVal - v1) >= isoEps) {
+    if (std::abs(a_isoVal - v2) < isoEps) {
+      mu = 1.0;
+    } else if (std::abs(v1 - v2) >= isoEps) {
+      mu = (a_isoVal - v1) / (v2 - v1);
+    }
   }
 
   const int nNodeComp = AMREX_SPACEDIM + a_nFields;
@@ -875,7 +874,7 @@ DiagIsosurface::writeXDMF(
   auto floatItem = [&](std::size_t a_dims) {
     xmf << "        <DataItem Format=\"Binary\" DataType=\"Float\" "
            "Precision=\""
-        << sizeof(amrex::Real) << "\" Endian=\"Native\" Seek=\"" << seek
+        << sizeof(amrex::Real) << R"(" Endian="Native" Seek=")" << seek
         << "\" Dimensions=\"" << a_dims << "\">" << binName << "</DataItem>\n";
     seek += sizeof(amrex::Real) * a_dims;
   };
@@ -886,9 +885,9 @@ DiagIsosurface::writeXDMF(
          "xmlns:xi=\"http://www.w3.org/2001/XInclude\">\n";
   xmf << "  <Domain>\n";
   xmf << "    <Grid Name=\"isoSurface\">\n";
-  xmf << "      <Information Name=\"Variable\" Value=\"" << m_isoFieldName
+  xmf << R"(      <Information Name="Variable" Value=")" << m_isoFieldName
       << "\"/>\n";
-  xmf << "      <Information Name=\"IsoValue\" Value=\"" << m_isoValue
+  xmf << R"(      <Information Name="IsoValue" Value=")" << m_isoValue
       << "\"/>\n";
   xmf << "      <Time Value=\"" << a_time << "\"/>\n";
 #if AMREX_SPACEDIM == 2
@@ -896,7 +895,7 @@ DiagIsosurface::writeXDMF(
          "NumberOfElements=\""
       << nElts << "\">\n";
 #else
-  xmf << "      <Topology TopologyType=\"Triangle\" NumberOfElements=\""
+  xmf << R"(      <Topology TopologyType="Triangle" NumberOfElements=")"
       << nElts << "\">\n";
 #endif
   xmf << "        <DataItem Format=\"Binary\" DataType=\"Int\" "
