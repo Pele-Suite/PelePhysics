@@ -109,80 +109,6 @@ struct TurbFileGeom
   {
     return map.x_phys_from_xi(d, xi, map_xi_lo[d], map_xi_hi[d]);
   }
-};
-
-/**
- * \brief Device-callable view of the plane chunk of one turbulence file at
- *        one through-plane position: the interpolation of the file.
- *
- * Obtained from TurbInflow::file_sampler() right before use: it points at the
- * plane chunk currently loaded in memory and holds the through-plane weights
- * for the requested position.  Trivially copyable, so it can be captured by
- * value in a kernel or a boundary-fill functor.
- *
- * It is only valid until that file's planes are next loaded: any later
- * file_sampler() call on the same TurbParm may reload them, and a sampler
- * kept across it then reads the new planes with its old weights, which
- * gives wrong values without any error.  Get the sampler, launch the
- * kernels that use it, and get a new one for the next position; on the
- * host, TurbInflow::sampler_is_current() tells whether one is still valid.
- */
-struct TurbFileSampler : TurbFileGeom
-{
-  amrex::Array4<const amrex::Real> sd;
-
-  // Through-plane stencil: planes k0, k0+1, k0+2 with weights cz
-  int k0 = 0;
-  amrex::GpuArray<amrex::Real, 3> cz = {{0.0, 0.0, 0.0}};
-
-  //! TurbParm::chunk_generation of the chunk this sampler points at
-  int generation = -1;
-
-  //! Transverse interpolation stencil of one position, shared by all the
-  //! components sampled there
-  struct Stencil
-  {
-    amrex::GpuArray<int, 2> i0{};
-    amrex::GpuArray<amrex::GpuArray<amrex::Real, 3>, 2> c{};
-  };
-
-  /**
-   * \brief Locate a position given in file coordinates (see
-   *        file_coordinate()).
-   *
-   * Returns false when it lies outside the file (and the file is not tiled
-   * there), so that the caller can fall back to its own boundary value.
-   */
-  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool locate_file(
-    const amrex::Real xf1, const amrex::Real xf2, Stencil& st) const noexcept
-  {
-    const amrex::GpuArray<amrex::Real, 2> xf = {xf1, xf2};
-    for (int d = 0; d < 2; ++d) {
-      const amrex::Real from_lo = xf[d] - pboxlo[d];
-      const bool inside = (from_lo >= 0.0 && from_lo < pboxsize[d]) ||
-                          (tile_periodic && periodicity[d] != 0);
-      if (!inside) {
-        return false;
-      }
-      if (
-        (from_lo < 0.5 * dx[d] || from_lo > pboxsize[d] - dx[d]) &&
-        (periodicity[d] == 0) && !extrap_nonperiodic) {
-        amrex::Error(
-          "TurbInflow interp stencil touches ghost cell for nonperiodic "
-          "direction and extrap_nonperiodic option not used");
-      }
-      // From the first cell center (ghost cell, 1/2 dx outside of pbox)
-      amrex::Real ff = from_lo * dxinv[d] + 0.5;
-      int i0 = static_cast<int>(std::floor(ff));
-      ff -= static_cast<amrex::Real>(i0);
-      if (tile_periodic) {
-        i0 = (i0 % npboxcells[d] + npboxcells[d]) % npboxcells[d];
-      }
-      st.i0[d] = i0;
-      stencil_weights(ff, lininterp, st.c[d]);
-    }
-    return true;
-  }
 
   //! Coordinate in the file of a position (already scaled to file units)
   //! along transverse direction \p d: the identity for a file that is uniform
@@ -229,6 +155,113 @@ struct TurbFileSampler : TurbFileGeom
       xi = pboxlo[d] + (idx_round - 0.5) * dx[d];
     }
     return xi;
+  }
+
+  //! Whether a position at distance \p from_lo from pboxlo along \p d (file
+  //! coordinates) is covered by the file, tiled or not
+  [[nodiscard]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
+  covers(const int d, const amrex::Real from_lo) const noexcept
+  {
+    return (from_lo >= 0.0 && from_lo < pboxsize[d]) ||
+           (tile_periodic && periodicity[d] != 0);
+  }
+
+  //! First file point \p i0 of the three-point stencil along \p d of a
+  //! covered position at distance \p from_lo from pboxlo, and its fractional
+  //! offset \p f from that point
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+  stencil_index(const int d, const amrex::Real from_lo, int& i0, amrex::Real& f)
+    const noexcept
+  {
+    // From the first cell center (ghost cell, 1/2 dx outside of pbox)
+    f = from_lo * dxinv[d] + 0.5;
+    i0 = static_cast<int>(std::floor(f));
+    f -= static_cast<amrex::Real>(i0);
+    if (tile_periodic) {
+      i0 = (i0 % npboxcells[d] + npboxcells[d]) % npboxcells[d];
+    }
+  }
+};
+
+/**
+ * \brief Device-callable view of the plane chunk of one turbulence file at
+ *        one through-plane position: the interpolation of the file.
+ *
+ * Obtained from TurbInflow::file_sampler() right before use: it points at the
+ * plane chunk currently loaded in memory and holds the through-plane weights
+ * for the requested position.  Trivially copyable, so it can be captured by
+ * value in a kernel or a boundary-fill functor.
+ *
+ * It is only valid until that file's planes are next loaded: any later
+ * file_sampler() call on the same TurbParm may reload them, and a sampler
+ * kept across it then reads the new planes with its old weights, which
+ * gives wrong values without any error.  Get the sampler, launch the
+ * kernels that use it, and get a new one for the next position; on the
+ * host, TurbInflow::sampler_is_current() tells whether one is still valid.
+ *
+ * It covers only the part of the file loaded on this rank, around the
+ * positions sampled since the planes were last moved, and the positions it
+ * was obtained for.  Locating any other position aborts.
+ */
+struct TurbFileSampler : TurbFileGeom
+{
+  amrex::Array4<const amrex::Real> sd;
+
+  // Through-plane stencil: planes k0, k0+1, k0+2 with weights cz
+  int k0 = 0;
+  amrex::GpuArray<amrex::Real, 3> cz = {{0.0, 0.0, 0.0}};
+
+  //! TurbParm::chunk_generation of the chunk this sampler points at
+  int generation = -1;
+
+  //! Transverse interpolation stencil of one position, shared by all the
+  //! components sampled there
+  struct Stencil
+  {
+    amrex::GpuArray<int, 2> i0{};
+    amrex::GpuArray<amrex::GpuArray<amrex::Real, 3>, 2> c{};
+  };
+
+  /**
+   * \brief Locate a position given in file coordinates (see
+   *        file_coordinate()).
+   *
+   * Returns false when it lies outside the file (and the file is not tiled
+   * there), so that the caller can fall back to its own boundary value.
+   * Aborts when it lies in the file but outside the part of it loaded on
+   * this rank.
+   */
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool locate_file(
+    const amrex::Real xf1, const amrex::Real xf2, Stencil& st) const noexcept
+  {
+    const amrex::GpuArray<amrex::Real, 2> xf = {xf1, xf2};
+    for (int d = 0; d < 2; ++d) {
+      const amrex::Real from_lo = xf[d] - pboxlo[d];
+      if (!covers(d, from_lo)) {
+        return false;
+      }
+      if (
+        (from_lo < 0.5 * dx[d] || from_lo > pboxsize[d] - dx[d]) &&
+        (periodicity[d] == 0) && !extrap_nonperiodic) {
+        amrex::Error(
+          "TurbInflow interp stencil touches ghost cell for nonperiodic "
+          "direction and extrap_nonperiodic option not used");
+      }
+      amrex::Real ff = 0.0;
+      stencil_index(d, from_lo, st.i0[d], ff);
+      stencil_weights(ff, lininterp, st.c[d]);
+    }
+    // The chunk holds only the part of the file this rank samples: reading
+    // outside it would give garbage
+    if (
+      !sd.contains(st.i0[0], st.i0[1], k0) ||
+      !sd.contains(st.i0[0] + 2, st.i0[1] + 2, k0)) {
+      amrex::Error(
+        "TurbInflow: sampled position outside the part of the turbulence "
+        "file loaded on this rank (not among the positions the sampler was "
+        "obtained for)");
+    }
+    return true;
   }
 
   //! Value of chunk component \p n at a located position
@@ -285,8 +318,15 @@ struct TurbParm
 
   int ncomp = 0;   // Number of components in the file
   int nplane = 32; // Number of turb planes stored at once in memory
-  // Currently loaded chunk of turb data; shared only for make_plane_chunk()
+  // Currently loaded chunk of turb data: nplane planes of the transverse
+  // window of the file this rank samples, indexed like the file, so (i, j) is
+  // file point (i, j) whatever the window.  Shared so that a sampler being
+  // used while another thread grows the window keeps its chunk alive.
   std::shared_ptr<amrex::FArrayBox> sdata;
+  // Transverse file window (k = 0) of the points sampled since the chunk
+  // last moved in the through-plane direction, empty if none: the window of
+  // the next move
+  amrex::Box used;
   int izlo = -1;              // Currently loaded low plane
   int izhi = -1;              // Currently loaded high plane
   amrex::Real szlo = -1.0e12; // Position of the current chunk low plane
@@ -488,28 +528,42 @@ private:
   static std::shared_ptr<amrex::FArrayBox>
   make_plane_chunk(const amrex::Box& bx, int ncomp);
 
-  //! Load the chunk of planes around \p z, which for a time_periodic file
-  //! must already be wrapped into the file's period (prepare_planes() does
-  //! so).
-  static void read_turb_planes(TurbParm& a_tp, amrex::Real z);
+  //! Set the planes of the chunk (izlo..izhi) around \p z, already wrapped
+  //! into the file's period for a time_periodic file
+  static void set_planes(TurbParm& a_tp, amrex::Real z);
+
+  //! Read planes izlo..izhi of transverse file window \p win (k = 0) into
+  //! the chunk, reallocating it if the window changed
+  static void read_turb_planes(TurbParm& a_tp, const amrex::Box& win);
+
+  //! Transverse file window (k = 0) of the stencils of the positions with
+  //! file coordinates \p xf, \p yf (every combination), or an empty Box when
+  //! none of them is in the file
+  static amrex::Box sampled_window(
+    const TurbFileGeom& g,
+    const amrex::Vector<amrex::Real>& xf,
+    const amrex::Vector<amrex::Real>& yf);
 
   //! Through-plane sampling position of \p a_tp at \p time: the plane time
   //! for time-plane files, else the convected distance (file units).
   static amrex::Real sampling_position(const TurbParm& a_tp, amrex::Real time);
 
-  //! Make sure the planes around \p z are loaded and return the
-  //! through-plane stencil (planes k0..k0+2 of sdata, weights cz).
-  static void prepare_planes(
+  /**
+   * \brief Load the planes around through-plane position \p z and return
+   *        the sampler of \p a_tp's file there.
+   *
+   * The chunk covers transverse window \p need (k = 0, may be empty) as well
+   * as what was sampled since the planes last moved.
+   * \p keep holds the chunk the sampler points at: hold it while the
+   * sampler is in use.  Host only; the sampler is used on the device and is
+   * invalidated by the next reload of \p a_tp's planes (see
+   * TurbFileSampler).
+   */
+  static TurbFileSampler file_sampler(
     TurbParm& a_tp,
     amrex::Real z,
-    amrex::GpuArray<amrex::Real, 3>& cz,
-    int& k0);
-
-  //! Load the planes around through-plane position \p z and return the
-  //! sampler of \p a_tp's file there.  Host only; used on the device.  The
-  //! sampler is invalidated by the next reload of \p a_tp's planes (see
-  //! TurbFileSampler).
-  static TurbFileSampler file_sampler(TurbParm& a_tp, amrex::Real z);
+    const amrex::Box& need,
+    std::shared_ptr<const amrex::FArrayBox>& keep);
 
   //! Smallest and largest physical transverse spacing of \p a_tp's file in
   //! case units, per transverse direction.

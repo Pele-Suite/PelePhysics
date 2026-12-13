@@ -1,9 +1,12 @@
 #include <turbinflow.H>
+#include <AMReX_GpuContainers.H>
 
 #include <algorithm>
-#include <cstring>
+#include <climits>
+#include <cmath>
 #include <fstream>
 #include <limits>
+#include <vector>
 
 namespace pele::physics::turbinflow {
 
@@ -257,6 +260,21 @@ wrap_plane_time(const TurbParm& a_tp, const amrex::Real z)
   return t_start + from_start - std::floor(from_start / period) * period;
 }
 
+// File coordinates along transverse direction d of g's file of the
+// positions x (case units): scaled to file units and, for a mesh-mapped
+// file, inverted through the file's map into the precursor's Xi coordinate,
+// which is what indexes the file
+amrex::Vector<amrex::Real>
+file_coordinates(
+  const TurbFileGeom& g, const int d, const amrex::Vector<amrex::Real>& x)
+{
+  amrex::Vector<amrex::Real> xf(x.size());
+  for (int i = 0; i < static_cast<int>(x.size()); ++i) {
+    xf[i] = g.file_coordinate(d, x[i] * g.scale_loc);
+  }
+  return xf;
+}
+
 // Source of TurbParm::chunk_generation: one counter for all files and all
 // init() calls, so that a sampler never matches a chunk it did not come from
 int last_chunk_generation = 0;
@@ -371,31 +389,203 @@ TurbInflow::init(amrex::Geometry const& /*geom*/)
   }
 }
 
+namespace {
+// Chunks alive or freed since amrex::Finalize last ran.  The window of a
+// chunk changes with the boxes a rank fills, so chunks come and go: one
+// Finalize hook frees them all, rather than one hook per chunk.
+std::vector<std::weak_ptr<amrex::FArrayBox>> live_chunks;
+bool finalize_hook_set = false;
+
+// Bounding box of two boxes, either of which may be empty
+amrex::Box
+box_union(const amrex::Box& a, const amrex::Box& b)
+{
+  if (!a.ok()) {
+    return b;
+  }
+  if (!b.ok()) {
+    return a;
+  }
+  return amrex::minBox(a, b);
+}
+} // namespace
+
 std::shared_ptr<amrex::FArrayBox>
 TurbInflow::make_plane_chunk(const amrex::Box& bx, const int ncomp)
 {
-  auto fab =
-    std::make_shared<amrex::FArrayBox>(bx, ncomp, amrex::The_Async_Arena());
-  // Runs before the arenas are torn down.  A weak reference, so that the
-  // hook neither keeps the chunk alive nor touches it once its owner has
-  // freed or replaced it.
-  amrex::ExecOnFinalize([w = std::weak_ptr<amrex::FArrayBox>(fab)]() {
-    if (auto f = w.lock()) {
-      f->clear();
-    }
-  });
+  // The_Arena, not The_Async_Arena: a chunk is only freed after a
+  // Gpu::synchronize() (read_turb_planes(), file_sampler()), so it can go
+  // back to the pool at once, before the chunk replacing it is allocated
+  auto fab = std::make_shared<amrex::FArrayBox>(bx, ncomp, amrex::The_Arena());
+  // Weak references: the hook neither keeps a chunk alive nor touches one
+  // its owner has freed or replaced.  It runs before the arenas are torn
+  // down.
+  live_chunks.erase(
+    std::remove_if(
+      live_chunks.begin(), live_chunks.end(),
+      [](const auto& w) { return w.expired(); }),
+    live_chunks.end());
+  live_chunks.emplace_back(fab);
+  if (!finalize_hook_set) {
+    finalize_hook_set = true;
+    amrex::ExecOnFinalize([]() {
+      for (auto& w : live_chunks) {
+        if (auto f = w.lock()) {
+          f->clear();
+        }
+      }
+      live_chunks.clear();
+      finalize_hook_set = false;
+    });
+  }
   return fab;
 }
 
 TurbFileSampler
-TurbInflow::file_sampler(TurbParm& a_tp, const amrex::Real z)
+TurbInflow::file_sampler(
+  TurbParm& a_tp,
+  amrex::Real z,
+  const amrex::Box& need,
+  std::shared_ptr<const amrex::FArrayBox>& keep)
 {
   TurbFileSampler s;
   static_cast<TurbFileGeom&>(s) = a_tp.geom;
-  prepare_planes(a_tp, z, s.cz, s.k0);
-  s.sd = a_tp.sdata->const_array();
-  s.generation = a_tp.chunk_generation;
+  // Wrapped once, here, so that the chunk loaded and the stencil computed
+  // below use the same z
+  z = wrap_plane_time(a_tp, z);
+
+  // add_turb runs inside boundary fills, which OpenMP threads call
+  // concurrently (one per tile).  Every thread of a fill samples at the same
+  // z: the first one moves the chunk there while the others wait.  Their
+  // windows may differ, so a thread may grow the chunk while another samples
+  // it: a grown chunk is a new one, and the other thread's keep holds the old
+  // one alive.  (Threads only share a fill on CPU: AMReX does not tile
+  // across OpenMP threads in GPU builds, where kernels outlive the call.)
+#ifdef AMREX_USE_OMP
+#pragma omp critical(turbinflow_read_planes)
+#endif
+  {
+    a_tp.used = box_union(a_tp.used, need);
+    const amrex::Box want = a_tp.used;
+    if ((z < a_tp.szlo) || (z >= a_tp.szhi)) {
+      if (a_tp.verbose > 1) {
+        amrex::Print() << "Reading new data because "
+                       << (a_tp.istimeplanes ? "t" : "z") << " = " << z
+                       << " is outside the range [" << a_tp.szlo << ", "
+                       << a_tp.szhi << ")" << std::endl;
+      }
+      // Move in z, keeping the window of what was sampled over the last
+      // chunk (which may shrink it) and starting a new record
+      set_planes(a_tp, z);
+      if (want.ok()) {
+        read_turb_planes(a_tp, want);
+      } else {
+        // Nothing to sample here any more: free the chunk, which no longer
+        // holds these planes anyway, once the kernels reading it are done
+        amrex::Gpu::synchronize();
+        a_tp.sdata.reset();
+      }
+      a_tp.used = need;
+    } else if (want.ok()) {
+      // Same planes, wider window: the planes, and so the stencil weights,
+      // do not change
+      amrex::Box have;
+      if (a_tp.sdata) {
+        have = a_tp.sdata->box();
+        have.setRange(AMREX_SPACEDIM - 1, 0);
+      }
+      if (!have.contains(want)) {
+        read_turb_planes(a_tp, box_union(have, want));
+      }
+    }
+
+    // Through-plane stencil: planes k0..k0+2 of the chunk
+    if (a_tp.istimeplanes) {
+      AMREX_ALWAYS_ASSERT(
+        z >= a_tp.planeTimes[a_tp.izlo] && z <= a_tp.planeTimes[a_tp.izhi]);
+      int k0 = 1;
+      for (; k0 < a_tp.nplane - 2 && a_tp.planeTimes[a_tp.izlo + k0] <= z;
+           ++k0) {
+      } // Stop when first plane later than time=z, then go back one
+      k0 -= 1;
+      const auto& t0 = a_tp.planeTimes[a_tp.izlo + k0];
+      const auto& t1 = a_tp.planeTimes[a_tp.izlo + k0 + 1];
+      const auto& t2 = a_tp.planeTimes[a_tp.izlo + k0 + 2];
+      AMREX_ALWAYS_ASSERT(z >= t0 && z <= t2);
+      s.k0 = k0;
+      s.cz[0] = (z - t1) * (z - t2) / ((t0 - t1) * (t0 - t2));
+      s.cz[1] = (z - t0) * (z - t2) / ((t1 - t0) * (t1 - t2));
+      s.cz[2] = (z - t0) * (z - t1) / ((t2 - t0) * (t2 - t1));
+    } else {
+      // How many dz away from the chunk's first plane
+      const amrex::Real zz = (z - a_tp.szlo) * a_tp.dzinv;
+      s.k0 = static_cast<int>(std::floor(zz));
+      stencil_weights(
+        zz - static_cast<amrex::Real>(s.k0), a_tp.geom.lininterp, s.cz);
+    }
+
+    keep = a_tp.sdata;
+    if (keep) {
+      s.sd = keep->const_array();
+    }
+    s.generation = a_tp.chunk_generation;
+  }
   return s;
+}
+
+amrex::Box
+TurbInflow::sampled_window(
+  const TurbFileGeom& g,
+  const amrex::Vector<amrex::Real>& xf,
+  const amrex::Vector<amrex::Real>& yf)
+{
+  // A position is in the file when both its coordinates are, so the window
+  // is the product of the per-direction ranges.  The stencils are found as
+  // on the device (TurbFileSampler::locate_file()), but there a coordinate
+  // may round the other way (FMA contraction), which this allows for: the
+  // index by one either way, a position on the edge of the file in or out,
+  // and, in a tiled file, an index at one end of the period wrapped to the
+  // other.
+  amrex::IntVect lo(0);
+  amrex::IntVect hi(0);
+  for (int d = 0; d < 2; ++d) {
+    const auto& xd = (d == 0) ? xf : yf;
+    const int n = g.npboxcells[d];
+    const amrex::Real tol = 1.0e-8 * g.dx[d];
+    int imin = INT_MAX;
+    int imax = INT_MIN;
+    for (const amrex::Real x : xd) {
+      const amrex::Real from_lo = x - g.pboxlo[d];
+      int i0 = 0;
+      if (g.covers(d, from_lo)) {
+        amrex::Real f = 0.0;
+        g.stencil_index(d, from_lo, i0, f);
+      } else if (std::abs(from_lo) < tol) {
+        i0 = 0;
+      } else if (std::abs(from_lo - g.pboxsize[d]) < tol) {
+        i0 = n;
+      } else {
+        continue;
+      }
+      imin = amrex::min(imin, i0);
+      imax = amrex::max(imax, i0);
+    }
+    if (imin > imax) {
+      return {};
+    }
+    // The stencil is i0..i0+2; the file has points 0..npboxcells+2
+    lo[d] = amrex::max(imin - 1, 0);
+    hi[d] = amrex::min(imax + 3, n + 2);
+    if (g.tile_periodic) {
+      if (imin == 0) {
+        hi[d] = n + 2;
+      }
+      if (imax >= n - 1) {
+        lo[d] = 0;
+      }
+    }
+  }
+  return {lo, hi};
 }
 
 amrex::Real
@@ -551,34 +741,22 @@ TurbInflow::file_map(
 }
 
 namespace {
-// Add scale times file components [0, ncomp) of s, at the given case-unit
-// positions, to the components [0, ncomp) of dst over its box.  dst is a
-// plane in the file's orientation (its first two directions are the file's
-// transverse ones); x_phys and y_phys hold the positions of its cells along
-// them.  Cells outside the file are left untouched.  (Free functions rather
-// than private members: nvcc does not allow extended device lambdas in
+// Add scale times file components [0, ncomp) of s, at the given positions,
+// to the components [0, ncomp) of dst over its box.  dst is a plane in the
+// file's orientation (its first two directions are the file's transverse
+// ones); x and y hold the file coordinates (file_coordinates()) of its cells
+// along them.  Cells outside the file are left untouched.  (Free functions
+// rather than private members: nvcc does not allow extended device lambdas in
 // private member functions.)
 void
 sample_plane(
   const TurbFileSampler& s,
-  const amrex::Vector<amrex::Real>& x_phys,
-  const amrex::Vector<amrex::Real>& y_phys,
+  const amrex::Vector<amrex::Real>& x,
+  const amrex::Vector<amrex::Real>& y,
   amrex::FArrayBox& dst,
   const int ncomp,
   const amrex::Real scale)
 {
-  // File coordinates of the positions: scaled to file units and, for a
-  // mesh-mapped file, inverted through the file's map into the precursor's
-  // Xi coordinate, which is what indexes the file.
-  amrex::Vector<amrex::Real> x(x_phys.size());
-  amrex::Vector<amrex::Real> y(y_phys.size());
-  for (int i = 0; i < static_cast<int>(x.size()); ++i) {
-    x[i] = s.file_coordinate(0, x_phys[i] * s.scale_loc);
-  }
-  for (int j = 0; j < static_cast<int>(y.size()); ++j) {
-    y[j] = s.file_coordinate(1, y_phys[j] * s.scale_loc);
-  }
-
   // Freed by a stream callback once the kernel below is done with them, so
   // no synchronization is needed before they go out of scope.  The kernel
   // reads the plane chunk asynchronously: read_turb_planes() synchronizes
@@ -713,8 +891,15 @@ TurbInflow::add_turb(
     const amrex::Real velScale = (side == amrex::Orientation::high)
                                    ? -tpn.turb_scale_vel
                                    : tpn.turb_scale_vel;
+    const auto xf = file_coordinates(tpn.geom, 0, x_phys);
+    const auto yf = file_coordinates(tpn.geom, 1, y_phys);
+    const amrex::Box need = sampled_window(tpn.geom, xf, yf);
+    if (!need.ok()) {
+      continue; // bx is outside this file
+    }
+    std::shared_ptr<const amrex::FArrayBox> keep;
     sample_plane(
-      file_sampler(tpn, sampling_position(tpn, time)), x_phys, y_phys, v,
+      file_sampler(tpn, sampling_position(tpn, time), need, keep), xf, yf, v,
       AMREX_SPACEDIM, velScale);
   }
 
@@ -723,12 +908,12 @@ TurbInflow::add_turb(
 }
 
 void
-TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
+TurbInflow::set_planes(TurbParm& a_tp, const amrex::Real z)
 {
   if (a_tp.istimeplanes) {
     if (z < a_tp.planeTimes[0] || z >= a_tp.planeTimes[a_tp.kmax - 2]) {
       amrex::Error(
-        "TurbInflow::read_turb_planes(): Requested time (" + std::to_string(z) +
+        "TurbInflow::set_planes(): Requested time (" + std::to_string(z) +
         ") is outside bounds of turbulence data [" +
         std::to_string(a_tp.planeTimes[0]) + ", " +
         std::to_string(a_tp.planeTimes[a_tp.kmax - 2]) +
@@ -753,42 +938,51 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
                 a_tp.dz; // need one plane forward in time for interpolating
   }
   if (a_tp.verbose > 1) {
-    amrex::Print() << "read_turb_planes filling " << a_tp.izlo << " to "
-                   << a_tp.izhi << std::endl
+    amrex::Print() << "TurbInflow: planes " << a_tp.izlo << " to " << a_tp.izhi
+                   << std::endl
                    << " --> now have interp data for range [" << a_tp.szlo
                    << ", " << a_tp.szhi << ") with current "
                    << (a_tp.istimeplanes ? "t" : "z") << " = " << z
                    << std::endl;
   }
+}
+
+void
+TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Box& win)
+{
+  // Kernels launched by earlier add_turb() calls may still be reading the
+  // chunk, possibly on other streams (callers loop over boxes inside an
+  // MFIter, which switches streams); let them finish before overwriting it.
+  amrex::Gpu::synchronize();
+
+  // Allocated by the first read, so ranks that never fill this inflow face
+  // never hold one, and again whenever the window changes
+  amrex::Box cbx = win;
+  cbx.setRange(AMREX_SPACEDIM - 1, 0, a_tp.nplane);
+  if (!a_tp.sdata || a_tp.sdata->box() != cbx) {
+    // Its data is not reused: free the old chunk first, unless a sampler
+    // still in use on another thread holds it
+    a_tp.sdata.reset();
+    a_tp.sdata = make_plane_chunk(cbx, a_tp.ncomp);
+  }
+  amrex::FArrayBox& chunk = *a_tp.sdata;
 
   // DAT holds kmax planes of component 0, then kmax planes of component 1,
-  // and so on; a_tp.offset gives where each starts.  Read in that order, so
-  // the reads are nearly sequential.
+  // and so on; a_tp.offset gives where each starts.  Each plane is read
+  // whole into one reused pinned buffer, and its window goes straight into
+  // the chunk, where it is one contiguous (plane, component) slice.
   const std::string turb_data = a_tp.m_turb_file + "/DAT";
   std::ifstream ifs(turb_data.c_str(), std::ios::binary);
   if (!ifs.is_open()) {
     amrex::Abort("Unable to open input file " + turb_data);
   }
-  // Allocated by the first read: ranks that never fill this inflow face
-  // never hold one
-  if (!a_tp.sdata) {
-    const amrex::Box sbx(
-      amrex::IntVect(AMREX_D_DECL(0, 0, 0)),
-      amrex::IntVect(AMREX_D_DECL(
-        a_tp.geom.npboxcells[0] + 2, a_tp.geom.npboxcells[1] + 2,
-        a_tp.nplane - 1)));
-    a_tp.sdata = make_plane_chunk(sbx, a_tp.ncomp);
-  }
-  // Kernels launched by earlier add_turb() calls may still be reading the
-  // chunk, possibly on other streams (callers loop over boxes inside an
-  // MFIter, which switches streams); let them finish before overwriting it.
-  amrex::Gpu::synchronize();
-  // A file plane has the layout of one contiguous (plane, component) slice
-  // of the chunk: copy it straight there from one reused pinned buffer.
-  amrex::Box pbx = a_tp.sdata->box();
-  pbx.setRange(AMREX_SPACEDIM - 1, 0);
-  const auto plane_pts = static_cast<std::size_t>(pbx.numPts());
+  const amrex::IntVect npts(
+    AMREX_D_DECL(a_tp.geom.npboxcells[0] + 3, a_tp.geom.npboxcells[1] + 3, 1));
+  const auto slice_pts = static_cast<std::size_t>(win.numPts());
   amrex::FArrayBox tmp(amrex::The_Pinned_Arena());
+#ifdef AMREX_USE_GPU
+  amrex::Gpu::PinnedVector<amrex::Real> slice(slice_pts);
+#endif
   for (int n = 0; n < a_tp.ncomp; ++n) {
     for (int iplane = 0; iplane < a_tp.nplane; ++iplane) {
       int k = a_tp.izlo + iplane;
@@ -804,76 +998,30 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
           "TurbInflow::read_turb_planes(): seekg() failed in " + turb_data);
       }
       tmp.readFrom(ifs);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        tmp.box().length(0) == npts[0] && tmp.box().length(1) == npts[1] &&
+          tmp.box().length(2) == 1 && tmp.nComp() == 1,
+        "TurbInflow: a plane in " + turb_data + " does not match its HDR");
       if (a_tp.verbose > 2) {
         amrex::Print() << "   for d = " << n << " and k = " << k
                        << ": minval = " << tmp.min<amrex::RunOn::Host>(0)
                        << ", maxval = " << tmp.max<amrex::RunOn::Host>(0)
                        << std::endl;
       }
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        tmp.box().size() == pbx.size() && tmp.nComp() == 1,
-        "TurbInflow: plane FAB does not match the chunk layout");
-      amrex::Real* dst = a_tp.sdata->dataPtr(n) + (iplane * plane_pts);
+      // File point (i, j) of the plane is tmp's point smallEnd + (i, j)
+      const amrex::Box src_win = amrex::shift(win, tmp.box().smallEnd());
+      amrex::Real* dst = chunk.dataPtr(n) + (iplane * slice_pts);
 #ifdef AMREX_USE_GPU
-      // Blocking: tmp is reused for the next plane
+      tmp.copyToMem<amrex::RunOn::Host>(src_win, 0, 1, slice.data());
+      // Blocking: tmp and slice are reused for the next plane
       amrex::Gpu::htod_memcpy(
-        dst, tmp.dataPtr(), plane_pts * sizeof(amrex::Real));
+        dst, slice.data(), slice_pts * sizeof(amrex::Real));
 #else
-      std::memcpy(dst, tmp.dataPtr(), plane_pts * sizeof(amrex::Real));
+      tmp.copyToMem<amrex::RunOn::Host>(src_win, 0, 1, dst);
 #endif
     }
   }
   a_tp.chunk_generation = ++last_chunk_generation;
-}
-
-void
-TurbInflow::prepare_planes(
-  TurbParm& a_tp, amrex::Real z, amrex::GpuArray<amrex::Real, 3>& cz, int& k0)
-{
-  // Wrapped once, here, so that the chunk loaded and the stencil computed
-  // below use the same z
-  z = wrap_plane_time(a_tp, z);
-
-  // add_turb runs inside boundary fills, which OpenMP threads call
-  // concurrently (one per tile): one thread (re)loads the chunk -- and
-  // allocates it on the first read -- while the others wait, then find it
-  // loaded. Every thread of a fill samples at the same z.
-#ifdef AMREX_USE_OMP
-#pragma omp critical(turbinflow_read_planes)
-#endif
-  {
-    if ((z < a_tp.szlo) || (z >= a_tp.szhi)) {
-      if (a_tp.verbose > 1) {
-        amrex::Print() << "Reading new data because "
-                       << (a_tp.istimeplanes ? "t" : "z") << " = " << z
-                       << " is outside the range [" << a_tp.szlo << ", "
-                       << a_tp.szhi << ")" << std::endl;
-      }
-      read_turb_planes(a_tp, z);
-    }
-  }
-
-  k0 = -1;
-  if (a_tp.istimeplanes) {
-    AMREX_ALWAYS_ASSERT(
-      z >= a_tp.planeTimes[a_tp.izlo] && z <= a_tp.planeTimes[a_tp.izhi]);
-    for (k0 = 1; k0 < a_tp.nplane - 2 && a_tp.planeTimes[a_tp.izlo + k0] <= z;
-         ++k0) {
-    } // Stop when first plane later than time=z, then go back one
-    k0 -= 1;
-    const auto& t0 = a_tp.planeTimes[a_tp.izlo + k0];
-    const auto& t1 = a_tp.planeTimes[a_tp.izlo + k0 + 1];
-    const auto& t2 = a_tp.planeTimes[a_tp.izlo + k0 + 2];
-    AMREX_ALWAYS_ASSERT(z >= t0 && z <= t2);
-    cz[0] = (z - t1) * (z - t2) / ((t0 - t1) * (t0 - t2));
-    cz[1] = (z - t0) * (z - t2) / ((t1 - t0) * (t1 - t2));
-    cz[2] = (z - t0) * (z - t1) / ((t2 - t0) * (t2 - t1));
-  } else {
-    // How many dz away from the chunk's first plane
-    amrex::Real zz = (z - a_tp.szlo) * a_tp.dzinv;
-    k0 = static_cast<int>(std::floor(zz));
-    stencil_weights(zz - static_cast<amrex::Real>(k0), a_tp.geom.lininterp, cz);
-  }
 }
 
 } // namespace pele::physics::turbinflow

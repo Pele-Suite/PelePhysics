@@ -68,7 +68,9 @@ Turbulent Inflows
 
 PelePhysics supports the capability of the flow solvers to have spatially and temporally varying inflow conditions based on precomputed planes of
 turbulence data (3 components of velocity fluctuations). To reduce memory requirements, a fixed number of planes in the third dimension are read
-at a time and then replaced when exhausted. This number of planes can be specified at runtime to balance I/O and memory requirements. Multiple
+at a time and then replaced when exhausted. This number of planes can be specified at runtime to balance I/O and memory requirements. Each MPI
+rank holds only the part of those planes around the boundary cells it fills, so a rank whose boxes cover a small patch of a large inflow face
+stores a correspondingly small part of the data, and a rank that fills no part of the face stores none. Multiple
 turbulent inflow patches can be applied on any domain boundary or on multiple domain boundaries. If multiple patches overlap on the same face, the
 data from each overlapping patch are superimposed and added together.
 
@@ -147,6 +149,10 @@ first order extrapolation), by default an error is raised if the TurbInflow util
 error can be disabled with the ``extrap_nonperiodic`` option. In general, for nonperiodic directions, it is recommended to generate an inflow
 that matches the grid from the finest level of the simulation using the inflow. The figure below demonstrates the structure of the turb
 inflow plane data and interpolation approaches for periodic and nonperiodic tangential directions.
+
+Each rank loads the part of the planes that the stencils of its boundary cells touch. When ``add_turb`` is asked to fill a box outside that part,
+for example the first fill after a regrid, it loads a larger part, which costs one more read of the planes. The part held shrinks again when the
+planes are next replaced, to what was sampled since the previous replacement.
 
 .. note:: The TurbInflow capability was not designed with embedded boundaries in mind. It can be applied for simulations using EB, but care should
           be take. Inflows should not be generated from simulations where EBs intersect the inflow plane.
