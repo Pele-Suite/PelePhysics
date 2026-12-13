@@ -172,7 +172,6 @@ turbinflow_from_diag_frame_planes(std::ofstream& ifsd, std::ofstream& ifsh)
   // (d * nf + k) * plane_bytes.
   const std::streamoff dat0 = ifsd.tellp();
   std::streamoff plane_bytes = -1;
-  Vector<std::streamoff> offsets(static_cast<long>(nvar) * nf);
   for (int k = 0; k < nf; ++k) {
     std::cout << "Loading frame " << k << " ... " << std::endl;
     pele::physics::pltfilemanager::PltFileManager pltfile(ifiles[k]);
@@ -189,9 +188,7 @@ turbinflow_from_diag_frame_planes(std::ofstream& ifsd, std::ofstream& ifsh)
       }
       AMREX_ALWAYS_ASSERT(
         static_cast<std::streamoff>(plane.size()) == plane_bytes);
-      const long i = static_cast<long>(d) * nf + k;
-      offsets[i] = dat0 + i * plane_bytes;
-      ifsd.seekp(offsets[i]);
+      ifsd.seekp(dat0 + (static_cast<long>(d) * nf + k) * plane_bytes);
       ifsd.write(plane.data(), static_cast<std::streamsize>(plane.size()));
     }
     std::cout << "done" << std::endl;
@@ -201,8 +198,8 @@ turbinflow_from_diag_frame_planes(std::ofstream& ifsd, std::ofstream& ifsh)
   }
 
   // Plane offsets of the velocity, then the plane times
-  for (int i = 0; i < AMREX_SPACEDIM * nf; ++i) {
-    ifsh << offsets[i] << '\n';
+  for (long i = 0; i < static_cast<long>(AMREX_SPACEDIM) * nf; ++i) {
+    ifsh << dat0 + i * plane_bytes << '\n';
   }
   for (int k = 0; k < nf; ++k) {
     ifsh << std::setprecision(17) << fileTimes[k] << std::endl;
@@ -214,9 +211,9 @@ turbinflow_from_diag_frame_planes(std::ofstream& ifsd, std::ofstream& ifsh)
   // Optional scalar fields, whose plane offsets end the SCALARS_V1 trailer
   if (!scalars.empty()) {
     write_scalars_header(ifsh, scalars);
-    for (long i = static_cast<long>(AMREX_SPACEDIM) * nf; i < offsets.size();
-         ++i) {
-      ifsh << offsets[i] << '\n';
+    for (long i = static_cast<long>(AMREX_SPACEDIM) * nf;
+         i < static_cast<long>(nvar) * nf; ++i) {
+      ifsh << dat0 + i * plane_bytes << '\n';
     }
   }
 }

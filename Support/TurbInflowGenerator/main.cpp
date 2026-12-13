@@ -44,6 +44,15 @@ main(int argc, char* argv[])
     if (farg == "-h" || farg == "--help")
       print_usage(argc, argv);
 
+    InputType itype;
+    pp.get("type", itype);
+    // A turb_box holds only the velocity; stop before the output is opened
+    if (itype == InputType::turb_box && pp.contains("scalars")) {
+      amrex::Abort(
+        "scalars: type = turb_box has no scalar fields; use periodic_plt or "
+        "diag_frame_planes");
+    }
+
     std::string ofile;
     pp.get("ofile", ofile);
     std::string TurbDir = ofile;
@@ -66,19 +75,11 @@ main(int argc, char* argv[])
     if (!ifsd.good())
       FileOpenFailed(Dat);
 
-    InputType itype;
-    pp.get("type", itype);
     if (itype == InputType::diag_frame_planes) {
       turbinflow_from_diag_frame_planes(ifsd, ifsh);
     } else if (itype == InputType::periodic_plt) {
       turbinflow_from_periodic_plt(ifsd, ifsh);
     } else {
-      // A turb_box holds only the velocity
-      if (pp.contains("scalars")) {
-        amrex::Abort(
-          "scalars: type = turb_box has no scalar fields; use periodic_plt or "
-          "diag_frame_planes");
-      }
       turbinflow_from_turb_box(ifsd, ifsh);
     }
   }

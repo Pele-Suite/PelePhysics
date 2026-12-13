@@ -1,4 +1,7 @@
 #include "main.H"
+// Relative, as turbinflow.H includes MeshMap: the generator's builds do not
+// list TurbInflow among their include directories
+#include "../../Source/Utility/TurbInflow/turbinflow.H"
 
 #include <algorithm>
 
@@ -88,9 +91,7 @@ requested_scalars()
       names.begin() + s) {
       amrex::Abort("scalars: " + names[s] + " is requested twice");
     }
-    if (
-      names[s] == "MESHMAP_V1" || names[s] == "MESHMAP_V2" ||
-      names[s] == "SCALARS_V1") {
+    if (pele::physics::turbinflow::is_trailer_keyword(names[s])) {
       amrex::Abort("scalars: " + names[s] + " is an HDR trailer keyword");
     }
   }

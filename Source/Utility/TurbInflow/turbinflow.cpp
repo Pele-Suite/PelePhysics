@@ -120,14 +120,6 @@ read_meshmap_trailer(
   }
 }
 
-// Keywords that start an HDR trailer
-bool
-is_trailer_keyword(const std::string& token)
-{
-  return token == "MESHMAP_V1" || token == "MESHMAP_V2" ||
-         token == "SCALARS_V1";
-}
-
 // Read the body of the SCALARS_V1 trailer
 void
 read_scalars_trailer(
@@ -138,17 +130,19 @@ read_scalars_trailer(
 {
   std::string where = "TurbInflow::init(): SCALARS_V1 trailer in ";
   where += turb_header;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(a_tp.nscal == 0, where + " is duplicated");
-  is >> a_tp.nscal;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    !is.fail() && a_tp.nscal > 0, where + " is malformed");
-  a_tp.scal_names.resize(a_tp.nscal);
-  for (int s = 0; s < a_tp.nscal; ++s) {
+    a_tp.scal_names.empty(), where + " is duplicated");
+  const std::string truncated =
+    where + " is truncated (expected nscal names and nscal*kmax offsets)";
+  int nscal = 0;
+  is >> nscal;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+    !is.fail() && nscal > 0, where + " is malformed");
+  a_tp.scal_names.resize(nscal);
+  for (int s = 0; s < nscal; ++s) {
     std::string& sname = a_tp.scal_names[s];
     is >> sname;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !is.fail(),
-      where + " is truncated (expected nscal names and nscal*kmax offsets)");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!is.fail(), truncated);
     // A keyword here means a short name list running into the next trailer
     if (is_trailer_keyword(sname)) {
       std::string msg = where;
@@ -169,15 +163,13 @@ read_scalars_trailer(
   }
   // The scalars' offsets follow the velocity ones in a_tp.offset
   const auto nvel = static_cast<long>(a_tp.offset.size());
-  a_tp.offset.resize(nvel + static_cast<long>(a_tp.nscal) * a_tp.kmax);
+  a_tp.offset.resize(nvel + static_cast<long>(nscal) * a_tp.kmax);
   for (long i = nvel; i < static_cast<long>(a_tp.offset.size()); ++i) {
     is >> a_tp.offset[i];
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    !is.fail(),
-    where + " is truncated (expected nscal names and nscal*kmax offsets)");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!is.fail(), truncated);
   if (a_tp.verbose > 0) {
-    amrex::Print() << "   " << name << " carries " << a_tp.nscal
+    amrex::Print() << "   " << name << " carries " << nscal
                    << " scalar field(s):";
     for (const auto& sname : a_tp.scal_names) {
       amrex::Print() << " " << sname;
@@ -352,6 +344,20 @@ file_coordinates(
   return xf;
 }
 
+bool
+on_face(
+  const TurbParm& tpn, const int dir, const amrex::Orientation::Side& side)
+{
+  return tpn.dir == dir && tpn.side == side;
+}
+
+// Whether tpn's plane chunk holds scalar fields: init() drops those it was
+// not asked to load
+bool
+scalars_loaded(const TurbParm& tpn)
+{
+  return !tpn.scal_names.empty();
+}
 } // namespace
 
 void
@@ -442,11 +448,16 @@ TurbInflow::init(amrex::Geometry const& /*geom*/, const bool load_scalars)
     read_header(t, name);
     // The chunk holds the velocity components, then the scalars if asked
     // for
-    t.ncomp = AMREX_SPACEDIM + (load_scalars ? t.nscal : 0);
-    if (t.nscal > 0 && !load_scalars && t.verbose > 0) {
-      amrex::Print() << "   " << name << ": its scalar fields are not loaded "
-                     << "(the solver did not ask for them)\n";
+    if (!load_scalars && !t.scal_names.empty()) {
+      // Not asked for: forget them, so that only the velocity is read
+      if (t.verbose > 0) {
+        amrex::Print() << "   " << name << ": its scalar fields are not "
+                       << "loaded (the solver did not ask for them)\n";
+      }
+      t.scal_names.clear();
+      t.offset.resize(static_cast<long>(AMREX_SPACEDIM) * t.kmax);
     }
+    t.ncomp = AMREX_SPACEDIM + static_cast<int>(t.scal_names.size());
 
     place_file(t, name, turb_center, has_turb_center);
 
@@ -476,10 +487,9 @@ TurbInflow::init(amrex::Geometry const& /*geom*/, const bool load_scalars)
   // scalars may still be summed for their velocity.
   for (int a = 0; a < n_tp; ++a) {
     for (int b = a + 1; b < n_tp; ++b) {
-      const bool both_scalars =
-        tp[a].ncomp > AMREX_SPACEDIM && tp[b].ncomp > AMREX_SPACEDIM;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !both_scalars || tp[a].dir != tp[b].dir || tp[a].side != tp[b].side,
+        !scalars_loaded(tp[a]) || !scalars_loaded(tp[b]) ||
+          !on_face(tp[b], tp[a].dir, tp[a].side),
         "TurbInflow::init(): turbinflows " + names[a] + " and " + names[b] +
           " both carry scalar fields on the same face");
     }
@@ -704,19 +714,19 @@ TurbInflow::sampling_position(const TurbParm& a_tp, const amrex::Real time)
 }
 
 namespace {
-bool
-on_face(
-  const TurbParm& tpn, const int dir, const amrex::Orientation::Side& side)
+// The file of the (dir, side) face that carries loaded scalars, or nullptr
+// (see scalar_file()); const or not as tp is
+template <typename V>
+auto
+scalar_tp(V& tp, const int dir, const amrex::Orientation::Side& side)
+  -> decltype(tp.data())
 {
-  return tpn.dir == dir && tpn.side == side;
-}
-
-// Whether the plane chunk of tpn holds its scalar fields: the file carries
-// some, and init() was asked to load them
-bool
-scalars_loaded(const TurbParm& tpn)
-{
-  return tpn.ncomp > AMREX_SPACEDIM;
+  for (auto& tpn : tp) {
+    if (on_face(tpn, dir, side) && scalars_loaded(tpn)) {
+      return &tpn;
+    }
+  }
+  return nullptr;
 }
 } // namespace
 
@@ -768,7 +778,7 @@ amrex::Vector<std::string>
 TurbInflow::scalar_names(
   const int dir, const amrex::Orientation::Side& side) const
 {
-  const TurbParm* tpn = scalar_turbparm(dir, side);
+  const TurbParm* tpn = scalar_tp(tp, dir, side);
   return (tpn != nullptr) ? tpn->scal_names : amrex::Vector<std::string>{};
 }
 
@@ -782,14 +792,17 @@ TurbInflow::scalar_sampler(
   std::shared_ptr<const amrex::FArrayBox>& keep)
 {
   AMREX_ALWAYS_ASSERT(turbinflow_initialized);
-  // Non-const: sampling moves the file's planes
-  auto* tpn = const_cast<TurbParm*>(scalar_turbparm(dir, side));
+  TurbParm* tpn = scalar_tp(tp, dir, side); // sampling moves its planes
   if (tpn == nullptr) {
     return TurbFileSampler{};
   }
   const amrex::Box need = sampled_window(
     tpn->geom, file_coordinates(tpn->geom, 0, x_phys),
     file_coordinates(tpn->geom, 1, y_phys));
+  if (!need.ok()) {
+    return TurbFileSampler{}; // the positions are outside the file, as in
+                              // add_turb()
+  }
   return file_sampler(*tpn, sampling_position(*tpn, time), need, keep);
 }
 

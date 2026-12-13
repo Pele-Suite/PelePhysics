@@ -204,6 +204,17 @@ velocity_error(
   return err;
 }
 
+// Cell centres of bx along direction d (0 or 1), shifted by shift
+amrex::Vector<amrex::Real>
+centres(const amrex::Box& bx, const int d, const amrex::Real shift = 0.0)
+{
+  amrex::Vector<amrex::Real> c(bx.length(d));
+  for (int i = 0; i < c.size(); ++i) {
+    c[i] = cc(bx.smallEnd(d) + i) + shift;
+  }
+  return c;
+}
+
 // Scalars from scalar_sampler() over bx at plane time t, x shifted by
 // x_shift; -1e30 where locate() fails
 void
@@ -214,14 +225,8 @@ sample_scalars(
   const amrex::Real x_shift,
   amrex::FArrayBox& out)
 {
-  amrex::Vector<amrex::Real> x(bx.length(0));
-  amrex::Vector<amrex::Real> y(bx.length(1));
-  for (int i = 0; i < x.size(); ++i) {
-    x[i] = cc(bx.smallEnd(0) + i) + x_shift;
-  }
-  for (int j = 0; j < y.size(); ++j) {
-    y[j] = cc(bx.smallEnd(1) + j);
-  }
+  const auto x = centres(bx, 0, x_shift);
+  const auto y = centres(bx, 1);
   std::shared_ptr<const amrex::FArrayBox> keep;
   const TurbFileSampler s = ti.scalar_sampler(2, LOW, t, x, y, keep);
   amrex::Gpu::DeviceVector<amrex::Real> xd(x.size());
@@ -352,14 +357,8 @@ main(int argc, char* argv[])
       const amrex::Real shift = 0.3 / N;
       amrex::FArrayBox sc(bx, NSCAL, amrex::The_Async_Arena());
       sample_scalars(ti, bx, plane_time(1), shift, sc);
-      amrex::Vector<amrex::Real> x(bx.length(0));
-      amrex::Vector<amrex::Real> y(bx.length(1));
-      for (int i = 0; i < x.size(); ++i) {
-        x[i] = cc(bx.smallEnd(0) + i) + shift;
-      }
-      for (int j = 0; j < y.size(); ++j) {
-        y[j] = cc(bx.smallEnd(1) + j);
-      }
+      const auto x = centres(bx, 0, shift);
+      const auto y = centres(bx, 1);
       amrex::FArrayBox vel(bx, NVEL, amrex::The_Async_Arena());
       vel.setVal<amrex::RunOn::Device>(0.0);
       ti.add_turb(bx, vel, 0, f.geom.Domain(), x, y, plane_time(1), 2, LOW);

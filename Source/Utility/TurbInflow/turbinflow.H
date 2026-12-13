@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <string_view>
 
 // Relative to this header so that a build which lists TurbInflow but not
 // Source/Utility/MeshMap among its include directories still compiles.
@@ -57,6 +58,15 @@
 namespace pele::physics::turbinflow {
 
 AMREX_ENUM(TurbInterpType, linear, quadratic);
+
+//! Whether \p token starts an HDR trailer.  The TurbInflowGenerator uses it
+//! too, so that it cannot write a scalar name the reader would take for one.
+inline bool
+is_trailer_keyword(const std::string_view token)
+{
+  return token == "MESHMAP_V1" || token == "MESHMAP_V2" ||
+         token == "SCALARS_V1";
+}
 
 //! Weights of the three-point stencil at fractional offset \p f from its
 //! first point: linear (the third weight is then 0) or quadratic Lagrange
@@ -399,8 +409,7 @@ struct TurbParm
     0.0; // Enable to offset the location in the turb file
 
   // Number of components held in the plane chunk: the AMREX_SPACEDIM
-  // velocity components, followed by the nscal scalars if init() was asked
-  // to load them
+  // velocity components, followed by the scalars (scal_names)
   int ncomp = 0;
   int nplane = 32; // Number of turb planes stored at once in memory
   // Currently loaded chunk of turb data: nplane planes of the transverse
@@ -436,8 +445,8 @@ struct TurbParm
   // components are the velocity ones and then the scalars
   amrex::Vector<long> offset;
 
-  // Optional scalar fields of the file (SCALARS_V1 trailer of HDR)
-  int nscal = 0;
+  // Scalar fields of the file (SCALARS_V1 trailer of HDR) that init()
+  // loads: empty if the file has none or init() was not asked for them
   amrex::Vector<std::string> scal_names;
 };
 
@@ -634,7 +643,8 @@ public:
    * and \p keep cover and for how long.
    *
    * Host only.  A default TurbFileSampler, which locates nothing and has
-   * nscal 0, when the face has no scalar data or init() did not load it.
+   * nscal 0, when the face has no scalar data, init() did not load it, or
+   * the positions are all outside the file.
    */
   TurbFileSampler scalar_sampler(
     const int dir,
@@ -710,14 +720,6 @@ private:
   //! File \p ifile of the (\p dir, \p side) face (see n_files()), or nullptr.
   const TurbParm* find_turbparm(
     const int dir, const amrex::Orientation::Side& side, const int ifile) const;
-
-  //! The file of the (\p dir, \p side) face that carries scalar fields, or
-  //! nullptr (see scalar_file()).
-  const TurbParm*
-  scalar_turbparm(const int dir, const amrex::Orientation::Side& side) const
-  {
-    return find_turbparm(dir, side, scalar_file(dir, side));
-  }
 
   amrex::Vector<TurbParm> tp;
   bool turbinflow_initialized = false;
