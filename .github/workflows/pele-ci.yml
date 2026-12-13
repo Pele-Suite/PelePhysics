@@ -36,9 +36,13 @@ on:
       gpu:
         description: >-
           The GPU builds, as JSON: a list of {backend, name, label,
-          cmake_args}, with backend cuda, hip or sycl; name (unique, for its
-          cache, e.g. cuda-eb), label (its job's name, e.g. "CUDA, EB") and
-          cmake_args optional.
+          cmake_args, target}, with backend cuda, hip or sycl; name (unique,
+          for its cache, e.g. cuda-eb), label (its job's name, e.g. "CUDA,
+          EB"), cmake_args and target (what it builds instead of
+          build-target) optional. A build too long for one job can be split
+          into parts, one entry each, of the same backend and cmake_args,
+          with the targets that between them build it and their own names
+          (e.g. cuda-1, cuda-2), so that each part keeps its own cache.
         type: string
         default: >-
           [{"backend": "cuda", "label": "CUDA"}, {"backend": "hip", "label": "HIP"},
@@ -62,7 +66,6 @@ defaults:
 
 env:
   PP: ${{ inputs.pelephysics-path }}
-  BUILD_TARGET: ${{ inputs.build-target }}
 
 jobs:
   # The submodule's commit against the workflow's: the workflow comes from
@@ -91,7 +94,7 @@ jobs:
           fi
 
   GPU:
-    name: "GPU (${{ matrix.label || matrix.backend }}: compile${{ inputs.build-target && format(' {0}', inputs.build-target) || '' }})"
+    name: "GPU (${{ matrix.label || matrix.backend }}: compile${{ (matrix.target || inputs.build-target) && format(' {0}', matrix.target || inputs.build-target) || '' }})"
     runs-on: ubuntu-24.04
     strategy:
       # One backend failing (e.g. a mirror hiccup) should not cancel the
@@ -163,11 +166,14 @@ jobs:
             "${backend[@]}" "${extra[@]}"
       - name: Build
         id: build
-        run: cmake --build build --parallel $(nproc) ${BUILD_TARGET:+--target ${BUILD_TARGET}}
+        env:
+          TARGET: ${{ matrix.target || inputs.build-target }}
+        run: cmake --build build --parallel $(nproc) ${TARGET:+--target ${TARGET}}
       # What it compiled, by area, where the build lists it (PelePhysics'
-      # pele-covering-set.txt), once it built
+      # pele-covering-set.txt), once it built. Not for an entry with its own
+      # target (a part): the list is the whole build-target's.
       - name: Build Summary
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && hashFiles('build/pele-covering-set.txt') != '' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !matrix.target && hashFiles('build/pele-covering-set.txt') != '' }}
         env:
           LABEL: ${{ matrix.label || matrix.backend }}
         run: |
