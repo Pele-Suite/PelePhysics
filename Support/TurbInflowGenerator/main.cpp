@@ -73,6 +73,12 @@ main(int argc, char* argv[])
     } else if (itype == InputType::periodic_plt) {
       turbinflow_from_periodic_plt(ifsd, ifsh);
     } else {
+      // A turb_box holds only the velocity
+      if (pp.contains("scalars")) {
+        amrex::Abort(
+          "scalars: type = turb_box has no scalar fields; use periodic_plt or "
+          "diag_frame_planes");
+      }
       turbinflow_from_turb_box(ifsd, ifsh);
     }
   }

@@ -60,13 +60,16 @@ write_meshmap_trailer(
 
 Vector<int>
 find_plt_vars(
-  const Vector<std::string>& names, const Vector<std::string>& varlist)
+  const Vector<std::string>& names,
+  const Vector<std::string>& varlist,
+  const std::string& pltfile)
 {
   Vector<int> idx(names.size());
   for (int i = 0; i < names.size(); ++i) {
     const auto it = std::find(varlist.begin(), varlist.end(), names[i]);
     if (it == varlist.end()) {
-      amrex::Abort("Requested variable " + names[i] + " not found in plt file");
+      amrex::Abort(
+        "Requested variable " + names[i] + " not found in plt file " + pltfile);
     }
     idx[i] = static_cast<int>(it - varlist.begin());
   }

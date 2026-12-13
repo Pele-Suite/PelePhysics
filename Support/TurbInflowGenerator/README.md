@@ -26,7 +26,9 @@ the input file
     scalars = temp Y(O2) Y(N2)
 
 or `scalars="temp Y(O2) Y(N2)"` on the command line.  Do not quote the list
-in an input file: there the quoted string is read as one name.
+in an input file: there the quoted string is read as one name.  The names
+are checked in every input plt file before anything is written.  `turb_box`
+has no scalar fields and stops if `scalars` is given.
 
 The example below described how to use it for synthetic turbulence data.
 

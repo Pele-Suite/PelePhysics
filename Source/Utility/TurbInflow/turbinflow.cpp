@@ -146,6 +146,9 @@ read_scalars_trailer(
   for (int s = 0; s < a_tp.nscal; ++s) {
     std::string& sname = a_tp.scal_names[s];
     is >> sname;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !is.fail(),
+      where + " is truncated (expected nscal names and nscal*kmax offsets)");
     // A keyword here means a short name list running into the next trailer
     if (is_trailer_keyword(sname)) {
       std::string msg = where;
@@ -356,14 +359,17 @@ TurbInflow::init(amrex::Geometry const& /*geom*/, const bool load_scalars)
 {
   amrex::ParmParse ppr;
 
+  // Start from fresh files: a TurbParm kept from an earlier init() would
+  // carry its header (scalars included) and its planes over, and with no
+  // turbinflows now there is nothing to sample
+  tp.clear();
+  turbinflow_initialized = false;
+
   const int n_tp = ppr.countval("turbinflows");
   if (n_tp > 0) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       AMREX_SPACEDIM == 3, "TurbInflow::init(): TurbInflows are only supported "
                            "for 3 dimensional simulations for now");
-    // Start from fresh files: a TurbParm kept from an earlier init() would
-    // carry its header (scalars included) and its planes over
-    tp.clear();
     tp.resize(n_tp);
   }
 
@@ -437,6 +443,10 @@ TurbInflow::init(amrex::Geometry const& /*geom*/, const bool load_scalars)
     // The chunk holds the velocity components, then the scalars if asked
     // for
     t.ncomp = AMREX_SPACEDIM + (load_scalars ? t.nscal : 0);
+    if (t.nscal > 0 && !load_scalars && t.verbose > 0) {
+      amrex::Print() << "   " << name << ": its scalar fields are not loaded "
+                     << "(the solver did not ask for them)\n";
+    }
 
     place_file(t, name, turb_center, has_turb_center);
 
@@ -700,6 +710,14 @@ on_face(
 {
   return tpn.dir == dir && tpn.side == side;
 }
+
+// Whether the plane chunk of tpn holds its scalar fields: the file carries
+// some, and init() was asked to load them
+bool
+scalars_loaded(const TurbParm& tpn)
+{
+  return tpn.ncomp > AMREX_SPACEDIM;
+}
 } // namespace
 
 int
@@ -727,8 +745,7 @@ TurbInflow::find_turbparm(
 bool
 TurbInflow::has_scalars() const
 {
-  return std::any_of(
-    tp.begin(), tp.end(), [](const TurbParm& tpn) { return tpn.nscal > 0; });
+  return std::any_of(tp.begin(), tp.end(), scalars_loaded);
 }
 
 int
@@ -738,7 +755,7 @@ TurbInflow::scalar_file(
   int i = 0;
   for (const auto& tpn : tp) {
     if (on_face(tpn, dir, side)) {
-      if (tpn.nscal > 0) {
+      if (scalars_loaded(tpn)) {
         return i;
       }
       ++i;
@@ -770,10 +787,6 @@ TurbInflow::scalar_sampler(
   if (tpn == nullptr) {
     return TurbFileSampler{};
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    tpn->ncomp == AMREX_SPACEDIM + tpn->nscal,
-    "TurbInflow::scalar_sampler(): the scalar fields of " + tpn->m_turb_file +
-      " were not loaded; pass load_scalars = true to TurbInflow::init()");
   const amrex::Box need = sampled_window(
     tpn->geom, file_coordinates(tpn->geom, 0, x_phys),
     file_coordinates(tpn->geom, 1, y_phys));

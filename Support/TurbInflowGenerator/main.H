@@ -36,13 +36,15 @@ void write_meshmap_trailer(
   const amrex::IntVect& dim_map);
 
 /**
- * Plotfile components of the variables \p names, in that order.  Aborts,
- * naming the first one missing from \p varlist, so that a bad input stops
- * the generator before it writes anything.
+ * Plotfile components of the variables \p names, in that order, in the plt
+ * file \p pltfile whose variable list is \p varlist.  Aborts, naming the
+ * first one missing and the file, so that a bad input stops the generator
+ * before it writes anything.
  */
 amrex::Vector<int> find_plt_vars(
   const amrex::Vector<std::string>& names,
-  const amrex::Vector<std::string>& varlist);
+  const amrex::Vector<std::string>& varlist,
+  const std::string& pltfile);
 
 /**
  * Names of the scalar fields to store next to the velocity, from the input

@@ -124,8 +124,9 @@ For ``periodic_plt`` and ``diag_frame_planes``, scalar fields of the input plt f
   scalars = temp Y(O2) Y(N2)
 
 (a quoted list, ``scalars = "temp Y(O2) Y(N2)"``, is read as a single name). On the command line the shell quotes are needed to pass
-the list as one argument: ``scalars="temp Y(O2) Y(N2)"``. All the names are checked against the plt variables before anything is
-written. The scalars are stored after the velocity data and declared by a ``SCALARS_V1`` trailer in ``HDR`` (see
+the list as one argument: ``scalars="temp Y(O2) Y(N2)"``. All the names are checked against the variables of every input plt file
+before anything is written; for ``diag_frame_planes`` the frames' variable lists may differ in order. ``turb_box`` has no scalar
+fields and stops if ``scalars`` is given. The scalars are stored after the velocity data and declared by a ``SCALARS_V1`` trailer in ``HDR`` (see
 :ref:`Scalar fields <sec_turbinflow_scalars>`); readers that predate it ignore them, and the velocity data are the same as without
 ``scalars``. ``Testing/Exec/TurbInflow`` runs this mode, scalars included, on a plotfile of known fields and reads the file back with
 TurbInflow.

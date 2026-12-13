@@ -120,7 +120,6 @@ turbinflow_from_diag_frame_planes(std::ofstream& ifsd, std::ofstream& ifsh)
   Box domain;
   RealBox probDomain;
   int coord_sys;
-  amrex::Vector<std::string> varlist;
   {
     pele::physics::pltfilemanager::PltFileManager firstfile(ifiles[0]);
     int Nlevels = firstfile.getNlev();
@@ -128,12 +127,17 @@ turbinflow_from_diag_frame_planes(std::ofstream& ifsd, std::ofstream& ifsh)
     domain = firstfile.getGeom(save_level).Domain();
     probDomain = firstfile.getGeom(save_level).ProbDomain();
     coord_sys = firstfile.getGeom(save_level).CoordInt();
-    varlist = firstfile.getVariableList();
   }
 
-  // Find the variables we need in the plt file, before writing anything
-  const auto varidx = find_plt_vars(varnames, varlist);
-  const int nvar = static_cast<int>(varidx.size());
+  // Find the variables we need in every plt file, before writing anything:
+  // the frames' variable lists may differ (a restarted precursor), so each
+  // frame gets its own indices.  Opening a plt file reads only its headers.
+  Vector<Vector<int>> varidx(nf);
+  for (int k = 0; k < nf; ++k) {
+    pele::physics::pltfilemanager::PltFileManager pltfile(ifiles[k]);
+    varidx[k] = find_plt_vars(varnames, pltfile.getVariableList(), ifiles[k]);
+  }
+  const int nvar = static_cast<int>(varnames.size());
 
   //
   // Write the first part of the header.
@@ -176,10 +180,10 @@ turbinflow_from_diag_frame_planes(std::ofstream& ifsd, std::ofstream& ifsh)
     int Nlevels = pltfile.getNlev();
     AMREX_ALWAYS_ASSERT(save_level >= 0 && save_level < Nlevels);
     const MultiFab frame = fill_frame(
-      pltfile, save_level, varidx, domain, probDomain, coord_sys, perio);
+      pltfile, save_level, varidx[k], domain, probDomain, coord_sys, perio);
     for (int d = 0; d < nvar; ++d) {
-      const std::string plane =
-        frame_plane(frame, d, varidx[d], k, domain, bg, dim_map, periodicity);
+      const std::string plane = frame_plane(
+        frame, d, varidx[k][d], k, domain, bg, dim_map, periodicity);
       if (plane_bytes < 0) {
         plane_bytes = static_cast<std::streamoff>(plane.size());
       }

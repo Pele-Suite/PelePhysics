@@ -594,12 +594,14 @@ public:
 
   bool is_initialized() const { return turbinflow_initialized; }
 
-  //! Whether any turbulence file carries scalar fields.
+  //! Whether any turbulence file carries scalar fields that init() loaded
+  //! (load_scalars).  False for every face without load_scalars.
   bool has_scalars() const;
 
   /**
    * \brief Index, in [0, n_files()), of the turbulence file of the
-   *        (\p dir, \p side) face that carries scalar fields, or -1 if none.
+   *        (\p dir, \p side) face that carries scalar fields loaded by
+   *        init() (load_scalars), or -1 if none.
    *
    * At most one file per face may carry scalars (checked in init()).  Pass
    * it as the \p ifile argument of file_map(), file_transverse_dx() and
@@ -613,7 +615,8 @@ public:
    * \brief Names of the scalar fields of the (\p dir, \p side) face, in
    *        sampler order (TurbFileSampler::scalar() index).
    *
-   * Empty when the face has no file carrying scalars.
+   * Empty when the face has no file carrying scalars, or init() did not
+   * load them.
    */
   amrex::Vector<std::string>
   scalar_names(const int dir, const amrex::Orientation::Side& side) const;
@@ -628,11 +631,10 @@ public:
    * share them), for the transverse positions \p x_phys and \p y_phys of
    * the box about to be filled (case units, along transverseDirs(dir, ...),
    * every combination of them).  See TurbFileSampler for what the sampler
-   * and \p keep cover and for how long.  Aborts if the face has scalars but
-   * init() was not asked to load them.
+   * and \p keep cover and for how long.
    *
    * Host only.  A default TurbFileSampler, which locates nothing and has
-   * nscal 0, when the face has no scalar data.
+   * nscal 0, when the face has no scalar data or init() did not load it.
    */
   TurbFileSampler scalar_sampler(
     const int dir,

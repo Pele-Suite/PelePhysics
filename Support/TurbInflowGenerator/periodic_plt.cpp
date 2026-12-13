@@ -107,7 +107,7 @@ turbinflow_from_periodic_plt(std::ofstream& ifsd, std::ofstream& ifsh)
   const auto& varlist = pltfile.getVariableList();
 
   // Find the variables we need in the plt file, before writing anything
-  const auto varidx = find_plt_vars(varnames, varlist);
+  const auto varidx = find_plt_vars(varnames, varlist, ifile);
 
   // Construct dim_map from turbinflow plane dims to plt file dims
   IntVect dim_map;

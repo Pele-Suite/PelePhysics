@@ -14,9 +14,10 @@
 // - between file points across a sharp front, the scalar stays within its
 //   stencil's values where the velocity's quadratic interpolation of the
 //   same front overshoots;
+// - without load_scalars the scalar accessors report none, and init()
+//   again with no turbinflows leaves no file;
 // - two files on a face sum their velocities, and init() refuses two files
-//   carrying scalars on a face, scalar_sampler() without load_scalars, and a
-//   file naming a scalar twice.
+//   carrying scalars on a face and a file naming a scalar twice.
 
 #include <AMReX.H>
 #include <AMReX_FArrayBox.H>
@@ -162,8 +163,8 @@ max_diff(const amrex::FArrayBox& a, const amrex::FArrayBox& b, const int ncomp)
   return m;
 }
 
-// The plotfile's fields [c0, c0 + ncomp) at the case's cell centres of bx,
-// shifted by dx_shift along x, at plotfile height z
+// scale times the plotfile's fields [c0, c0 + ncomp) at the cell centres of
+// e's box, at plotfile height z
 void
 expected(
   amrex::FArrayBox& e,
@@ -398,13 +399,22 @@ main(int argc, char* argv[])
       check(
         velocity_error(ti, f, dm, 3) <= tol,
         "add_turb() gives the same velocity");
+      std::shared_ptr<const amrex::FArrayBox> keep;
+      const amrex::Vector<amrex::Real> x{cc(0)};
       check(
-        throws([&] {
-          std::shared_ptr<const amrex::FArrayBox> keep;
-          const amrex::Vector<amrex::Real> x{cc(0)};
-          ti.scalar_sampler(2, LOW, plane_time(3), x, x, keep);
-        }),
-        "scalar_sampler() refuses a face whose scalars were not loaded");
+        !ti.has_scalars() && ti.scalar_file(2, LOW) == -1 &&
+          ti.scalar_names(2, LOW).empty() &&
+          ti.scalar_sampler(2, LOW, plane_time(3), x, x, keep).nscal == 0,
+        "the scalar accessors report none");
+
+      // init() again, with no turbinflows, leaves no file
+      amrex::ParmParse ppr;
+      ppr.remove("turbinflows");
+      ti.init(f.geom);
+      check(
+        !ti.is_initialized() && ti.n_files(2, LOW) == 0,
+        "init() with no turbinflows leaves no file");
+      ppr.addarr("turbinflows", amrex::Vector<std::string>{"gen"});
     }
 
     {
