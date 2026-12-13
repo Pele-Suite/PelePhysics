@@ -565,6 +565,65 @@ discussed in PeleC milestone reports. An example call to the filtering operation
 
 The user must ensure that the correct number of grow cells is present in the Fab or MultiFab.
 
+.. _sec_filter:
+
+Filter
+======
+
+The ``Filter`` class (``Source/Utility/Filter``) applies an explicit discrete filter to cell-centered data, typically to
+compute filtered quantities for LES. A filter is built from its type and its filter-to-grid ratio ``fgr``, the filter width
+in cells (default: a box filter with ``fgr = 2``): ::
+
+   Filter les_filter(box, 2);
+   const int ng = les_filter.get_filter_ngrow();
+
+The types are given by the ``filter_types`` enumeration:
+
+.. table:: Filter types
+   :align: center
+
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+   | Value | Name                              | Weights                                                           |
+   +=======+===================================+===================================================================+
+   | 0     | ``no_filter``                     | the identity (``fgr`` is set to 1)                                |
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+   | 1     | ``box``                           | top hat over ``fgr`` cells, half weights at the two ends;         |
+   |       |                                   | ``fgr`` even or 1                                                 |
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+   | 2     | ``gaussian``                      | Gaussian of width ``fgr`` over ``fgr + 1`` cells, normalized;     |
+   |       |                                   | ``fgr`` even                                                      |
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+   | 3, 4  | ``box_3pt_approx``,               | 3- and 5-point polynomial truncations of the box filter           |
+   |       | ``box_5pt_approx``                |                                                                   |
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+   | 5, 6  | ``box_3pt_optimized_approx``,     | 3- and 5-point optimized approximations of the box filter,        |
+   |       | ``box_5pt_optimized_approx``      | tabulated for ``fgr`` from 1 to 10 (otherwise the box weights)    |
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+   | 7, 8  | ``gaussian_3pt_approx``,          | 3- and 5-point polynomial truncations of the Gaussian filter      |
+   |       | ``gaussian_5pt_approx``           | (the 3-point one is the same as the box filter's)                 |
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+   | 9, 10 | ``gaussian_3pt_optimized_approx``,| 3- and 5-point optimized approximations of the Gaussian filter,   |
+   |       | ``gaussian_5pt_optimized_approx`` | tabulated for ``fgr`` from 1 to 10                                |
+   +-------+-----------------------------------+-------------------------------------------------------------------+
+
+The approximations and their weights are those of Sagaut and Grohens, *Discrete filters for large eddy simulation*, International
+Journal for Numerical Methods in Fluids 31 (1999). The filter is applied as the product of the one-dimensional weights in each direction, over
+a stencil of ``get_filter_ngrow()`` cells on each side.
+
+``apply_filter`` filters a ``MultiFab`` or an ``FArrayBox`` into another: ::
+
+   // All components of in into out, in the valid cells and the ghost cells of out
+   les_filter.apply_filter(in, out);
+   // ncnt components, starting from nstart, of the FAB in into out, in box
+   les_filter.apply_filter(box, in_fab, out_fab, nstart, ncnt);
+
+For a ``MultiFab``, the output is computed in its valid cells and all of its ghost cells, which are overwritten. The input
+must therefore have at least ``get_filter_ngrow()`` more ghost cells than the output, filled by the calling code. For an
+``FArrayBox``, the output is computed in the given box, and the input must cover it grown by ``get_filter_ngrow()`` cells.
+The filter has no input file options of its own. In PeleC, ``pelec.les_filter_type`` and ``pelec.les_filter_fgr`` select the
+explicit filter, and ``pelec.les_test_filter_type`` and ``pelec.les_test_filter_fgr`` the test filter of the dynamic LES
+models, by the values in the table above (see PeleC's LES documentation).
+
 .. _sec_blackboxfunction:
 
 BlackBoxFunction
