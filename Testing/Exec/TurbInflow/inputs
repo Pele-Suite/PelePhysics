@@ -1,0 +1,26 @@
+# Run once with test.generate = 1 (one rank), which writes the plotfile
+# ifile and the turbulence file test.turb_dir, then on any number of ranks
+# with test.turb_dir pointing at that file.
+test.generate = 0
+test.turb_dir = TurbGen
+
+# TurbInflowGenerator, periodic_plt mode
+ifile       = tiplt
+normal      = 2
+periodicity = 1 1 1
+scalars     = temp front
+
+# The file on the case's z-low face, its points and planes on the case's
+# cell centres (turb_file is test.turb_dir)
+turbinflows = gen
+turbinflow.gen.dir            = 2
+turbinflow.gen.side           = low
+turbinflow.gen.turb_scale_loc = 1.0
+turbinflow.gen.turb_scale_vel = 1.0
+turbinflow.gen.turb_center    = 0.5 0.5
+turbinflow.gen.turb_conv_vel  = 1.0
+turbinflow.gen.turb_nplane    = 6
+
+# The refusals are checked as exceptions
+amrex.throw_exception = 1
+amrex.signal_handling = 0

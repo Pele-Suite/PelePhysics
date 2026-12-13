@@ -127,7 +127,8 @@ For ``periodic_plt`` and ``diag_frame_planes``, scalar fields of the input plt f
 the list as one argument: ``scalars="temp Y(O2) Y(N2)"``. All the names are checked against the plt variables before anything is
 written. The scalars are stored after the velocity data and declared by a ``SCALARS_V1`` trailer in ``HDR`` (see
 :ref:`Scalar fields <sec_turbinflow_scalars>`); readers that predate it ignore them, and the velocity data are the same as without
-``scalars``.
+``scalars``. ``Testing/Exec/TurbInflow`` runs this mode, scalars included, on a plotfile of known fields and reads the file back with
+TurbInflow.
 
 MechanismPAH
 ============
