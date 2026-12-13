@@ -1,4 +1,5 @@
 #include "ReactorCvodeCustomLinSolver.H"
+#include <AMReX_GpuLaunch.H>
 
 namespace pele::physics::reactions::cvode {
 
@@ -173,7 +174,7 @@ SUNLinSol_sparse_custom(
   }
 
   // Check that it is a CSR matrix
-  if (SUNSparseMatrix_SparseType(a_A) != CSR_MAT) {
+  if (SUNSparseMatrix_SparseType(a_A) != SUN_CSR_MAT) {
     return (nullptr);
   }
 

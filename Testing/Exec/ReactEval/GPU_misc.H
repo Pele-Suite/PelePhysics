@@ -37,7 +37,6 @@ initialize_data(
   amrex::GpuArray<amrex::Real, NUM_SPECIES> Y;
 
   amrex::Real y = plo[1] + (j + 0.5) * dx[1];
-  // amrex::Real x = plo[0] + (i+0.5)*dx[0];
   amrex::Real pi = 3.1415926535897932;
   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> L;
   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> P;
@@ -56,18 +55,18 @@ initialize_data(
 
   auto eos = pele::physics::PhysicsType::eos();
 
-  eos.X2Y(&X[0], &Y[0]);
+  eos.X2Y(X.data(), Y.data());
 
   // T
   temp = Temp_lo + (Temp_hi - Temp_lo) * y / L[1] +
          dTemp * std::sin(2.0 * pi * y / P[1]);
   if (energy_type == 1) {
     // get rho and E
-    eos.PYT2RE(pressure, &Y[0], temp, density, energy);
+    eos.PYT2RE(pressure, Y.data(), temp, density, energy);
   } else {
     // get rho and H
-    eos.PYT2R(pressure, &Y[0], temp, density);
-    eos.TY2H(temp, &Y[0], energy);
+    eos.PYT2R(pressure, Y.data(), temp, density);
+    eos.TY2H(temp, Y.data(), energy);
   }
   // Fill vect
   for (int n = 0; n < NUM_SPECIES; n++) {

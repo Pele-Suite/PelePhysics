@@ -13,7 +13,7 @@ public:
 
   // Constructor for assigning parameters directly
   SprayJet(
-    const std::string& jet_name,
+    std::string jet_name,
     const amrex::Geometry& geom,
     const amrex::RealVect jet_cent,
     const amrex::RealVect jet_norm,
@@ -31,14 +31,19 @@ public:
     const amrex::Real hollow_spread = 0.);
 
   // Constructor where parameters are set from input file
-  SprayJet(const std::string& jet_name, const amrex::Geometry& geom);
+  SprayJet(std::string jet_name, const amrex::Geometry& geom);
 
   void readROI(
-    const std::string roi_file,
+    const std::string& roi_file,
     const amrex::Real rho_part,
     const amrex::Real cd);
 
   virtual ~SprayJet() = default;
+  // Owns its droplet distribution (m_dropDist)
+  SprayJet(const SprayJet&) = delete;
+  SprayJet& operator=(const SprayJet&) = delete;
+  SprayJet(SprayJet&&) = default;
+  SprayJet& operator=(SprayJet&&) = default;
 
   const amrex::RealVect& jet_norm() const { return m_norm; }
   const amrex::RealVect& jet_cent() const { return m_cent; }
@@ -308,29 +313,27 @@ public:
     return val1 + (val2 - val1) * invt;
   }
 
-  void transform_to_new_cs(amrex::Real vec[AMREX_SPACEDIM])
+  // Rotate vec (e.g. a velocity) into the user coordinate system
+  void rotate_to_new_cs(amrex::Real vec[AMREX_SPACEDIM]) const
   {
-    amrex::Real x, y, z;
-    if (AMREX_SPACEDIM == 2) {
-      x = vec[0];
-      y = vec[1];
-      vec[0] =
-        m_translation[0] + (m_trans_matrix[0] * x + m_trans_matrix[1] * y);
-      vec[1] =
-        m_translation[1] + (m_trans_matrix[2] * x + m_trans_matrix[3] * y);
-    } else if (AMREX_SPACEDIM == 3) {
-      x = vec[0];
-      y = vec[1];
-      z = vec[2];
-      vec[0] =
-        m_translation[0] +
-        (m_trans_matrix[0] * x + m_trans_matrix[1] * y + m_trans_matrix[2] * z);
-      vec[1] =
-        m_translation[1] +
-        (m_trans_matrix[3] * x + m_trans_matrix[4] * y + m_trans_matrix[5] * z);
-      vec[2] =
-        m_translation[2] +
-        (m_trans_matrix[6] * x + m_trans_matrix[7] * y + m_trans_matrix[8] * z);
+    amrex::Real old[AMREX_SPACEDIM];
+    for (int i = 0; i < AMREX_SPACEDIM; ++i) {
+      old[i] = vec[i];
+    }
+    for (int i = 0; i < AMREX_SPACEDIM; ++i) {
+      vec[i] = 0.;
+      for (int j = 0; j < AMREX_SPACEDIM; ++j) {
+        vec[i] += m_trans_matrix[i * AMREX_SPACEDIM + j] * old[j];
+      }
+    }
+  }
+
+  // Rotate and translate the position vec into the user coordinate system
+  void transform_to_new_cs(amrex::Real vec[AMREX_SPACEDIM]) const
+  {
+    rotate_to_new_cs(vec);
+    for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
+      vec[dir] += m_translation[dir];
     }
   }
 
@@ -353,7 +356,7 @@ public:
   amrex::Real m_totalInjMass = 0.;
   amrex::Real m_totalInjTime = 0.;
 
-  bool m_use_Fluentdpmfile;
+  bool m_use_Fluentdpmfile = false;
   bool m_rstrt_Fltdpmsim_from_nonFltDPMChckPointFile = false;
   std::string m_FluentDPMFile;
   long int m_dpm_num_of_time_instants = 0;

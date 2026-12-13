@@ -48,7 +48,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
     pp.query("v", verbose);
     if (verbose > 0) {
       amrex::Print() << "Loading tabulated data from file: " << tablefile
-                     << std::endl;
+                     << "\n";
     }
     parm_in->m_h_parm.bbmodel = BlackBoxModel::TABLE;
     read_table(tablefile, parm_in->m_h_parm);
@@ -73,8 +73,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
   {
     std::ifstream fi(tablefile, std::ios::binary | std::ios::in);
     if (!fi.is_open()) {
-      // AMREX ABORT
-      std::cout << ("Unable to open input file " + tablefile) << std::endl;
+      amrex::Abort("Unable to open input file " + tablefile);
     }
     fi.seekg(0, std::ios::beg);
 
@@ -144,8 +143,8 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
 
   static void print(const TabulatedFunctionData& m_h_tf_data)
   {
-    amrex::Print() << "TABULATED FUNCTION" << std::endl;
-    amrex::Print() << "Ndim: " << m_h_tf_data.Ndim << std::endl;
+    amrex::Print() << "TABULATED FUNCTION\n";
+    amrex::Print() << "Ndim: " << m_h_tf_data.Ndim << "\n";
     amrex::Print() << "Nxi : ";
     for (int ii = 0; ii < m_h_tf_data.Ndim; ii++) {
       std::string dimname(
@@ -153,20 +152,20 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
       amrex::Print() << amrex::trim(dimname) << " "
                      << m_h_tf_data.dimLengths[ii] << " | ";
     }
-    amrex::Print() << std::endl;
-    amrex::Print() << "Nv: " << m_h_tf_data.Nvar << std::endl;
-    amrex::Print() << "Grids: " << std::endl;
+    amrex::Print() << "\n";
+    amrex::Print() << "Nv: " << m_h_tf_data.Nvar << "\n";
+    amrex::Print() << "Grids: \n";
     int start = 0;
     for (int ii = 0; ii < m_h_tf_data.Ndim; ii++) {
       for (int jj = start; jj < start + m_h_tf_data.dimLengths[ii]; jj++) {
         amrex::Print() << m_h_tf_data.grids[jj] << " ";
       }
       start += m_h_tf_data.dimLengths[ii];
-      amrex::Print() << std::endl << std::endl;
+      amrex::Print() << "\n\n";
     }
-    amrex::Print() << "Model name: " << m_h_tf_data.model_name << std::endl;
+    amrex::Print() << "Model name: " << m_h_tf_data.model_name << "\n";
 
-    amrex::Print() << "Index | Variable | Min | Max" << std::endl;
+    amrex::Print() << "Index | Variable | Min | Max\n";
     for (int ii = 0; ii < m_h_tf_data.Nvar; ii++) {
       std::string varname(
         &m_h_tf_data.varnames[ii * m_h_tf_data.len_str], m_h_tf_data.len_str);
@@ -176,7 +175,7 @@ struct InitParm<TabulatedFunctionData, BlackBoxFunctionData>
       amrex::Real* min_entry = std::min_element(dat_beg, dat_end);
       amrex::Real* max_entry = std::max_element(dat_beg, dat_end);
       amrex::Print() << ii << " | " << amrex::trim(varname) << " | "
-                     << *min_entry << " | " << *max_entry << std::endl;
+                     << *min_entry << " | " << *max_entry << "\n";
     }
   }
 };
@@ -374,8 +373,8 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   TabulatedFunction(const TabulatedFunctionData* tf_data_in)
+    : tf_data(tf_data_in)
   {
-    tf_data = tf_data_in;
     AMREX_ALWAYS_ASSERT(
       TableDim == tf_data->Ndim ||
       (TableDim == 0 && tf_data->Ndim <= MAXD_TABLE));
@@ -480,18 +479,24 @@ private:
     amrex::Real dxinv[])
   {
     int start = 0;
-    for (int dim = 0; dim < tf_data->Ndim; dim++) {
+    // The constructor checks that Ndim is TableDim, when that is set
+    const int ndim = TableDim != 0 ? TableDim : tf_data->Ndim;
+    for (int dim = 0; dim < ndim; dim++) {
       int dimLen = tf_data->dimLengths[dim];
       // Find index to left of data
       // May be able to improve performance, e.g. with fixed grid spacing
 
+      // interpdata holds Ndim values: the Manifold EOS's arrays have
+      // MANIFOLD_DIM, which EosParams checks against the table's Ndim
+      // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
+      const amrex::Real val = interpdata[dim];
 #ifndef AMREX_USE_GPU
       auto* beg = &tf_data->grids[start];
       int idx = static_cast<int>(
-        std::lower_bound(beg + 1, beg + dimLen - 1, interpdata[dim]) - beg - 1);
+        std::lower_bound(beg + 1, beg + dimLen - 1, val) - beg - 1);
 #else
       int idx = 0;
-      utilities::locate(&tf_data->grids[start], dimLen, interpdata[dim], idx);
+      utilities::locate(&tf_data->grids[start], dimLen, val, idx);
 #endif
 
       idx = amrex::min<int>(
@@ -502,7 +507,7 @@ private:
       amrex::Real dx_inv =
         1.0 / (tf_data->grids[idx + 1] - tf_data->grids[idx]);
       dxinv[dim] = dx_inv;
-      amrex::Real alpha = (tf_data->grids[idx + 1] - interpdata[dim]) * dx_inv;
+      amrex::Real alpha = (tf_data->grids[idx + 1] - val) * dx_inv;
       alphas[dim] = amrex::min<amrex::Real>(
         amrex::max<amrex::Real>(alpha, amrex::Real(0.0)), amrex::Real(1.0));
       start += dimLen;

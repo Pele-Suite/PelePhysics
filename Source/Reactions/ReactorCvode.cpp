@@ -1,8 +1,34 @@
 #include "ReactorCvode.H"
 
 #include <iostream>
+#include <iomanip>
 
 namespace pele::physics::reactions {
+
+#ifndef AMREX_USE_GPU
+namespace {
+// Prints the 0/1 pattern of a (NUM_SPECIES+1)^2 CSR matrix whose row
+// pointers and column indices count from a_base, and returns its number of
+// nonzeros
+int
+printCSRPattern(const int* a_rowCount, const int* a_colIdx, const int a_base)
+{
+  int counter = 0;
+  for (int i = 0; i < NUM_SPECIES + 1; i++) {
+    std::vector<int> row(NUM_SPECIES + 1, 0);
+    for (int k = a_rowCount[i] - a_base; k < a_rowCount[i + 1] - a_base; k++) {
+      row[a_colIdx[k] - a_base] = 1;
+      counter++;
+    }
+    for (const int v : row) {
+      std::cout << v << " ";
+    }
+    std::cout << "\n";
+  }
+  return counter;
+}
+} // namespace
+#endif
 
 int
 ReactorCvode::init(int reactor_type, int /*ncells*/)
@@ -28,7 +54,11 @@ ReactorCvode::init(int reactor_type, int /*ncells*/)
   // Query CVODE options
   amrex::ParmParse ppcv("cvode");
   ppcv.query("max_order", m_cvode_maxorder);
+  if (m_cvode_maxorder < 1 || m_cvode_maxorder > 5) {
+    amrex::Abort("cvode.max_order must be between 1 and 5 (BDF)");
+  }
   ppcv.query("max_substeps", m_cvode_maxstep);
+  ppcv.query("abort_on_failure", m_abort_on_failure);
   std::string linear_solve_type;
   ppcv.query("solve_type", linear_solve_type);
   std::string precondJFNK_type;
@@ -64,6 +94,17 @@ ReactorCvode::initCvode(
   const int ncells)
 {
   int flag = CVodeSetUserData(a_cvode_mem, static_cast<void*>(a_udata));
+  if (utils::check_flag(&flag, "CVodeSetUserData", 1) != 0) {
+    return (1);
+  }
+
+  // Set the maximum order before CVodeInit: CVodeInit allocates the
+  // qmax + 1 history vectors (zn), and a later CVodeSetMaxOrd lowers the
+  // order without freeing the vectors above it
+  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
+  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
+    return (1);
+  }
 
   // Call CVodeInit to initialize the integrator memory and specify the user's
   // right hand side function, the initial time, and initial dependent variable
@@ -78,8 +119,9 @@ ReactorCvode::initCvode(
 #ifdef PELE_CVODE_FORCE_YCORDER
     a_NLS = SUNNonlinSol_FixedPoint(
       a_y, max_fp_accel, *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0)) {
+    if (
+      utils::check_flag(
+        static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0)) {
       return (1);
     }
 
@@ -95,8 +137,9 @@ ReactorCvode::initCvode(
     a_LS = SUNLinSol_cuSolverSp_batchQR(
       a_y, a_A, a_udata->cusolverHandle,
       *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_LS), "SUNLinSol_cuSolverSp_batchQR", 0)) {
+    if (
+      utils::check_flag(
+        static_cast<void*>(a_LS), "SUNLinSol_cuSolverSp_batchQR", 0)) {
       return (1);
     }
     flag = CVodeSetLinearSolver(a_cvode_mem, a_LS, a_A);
@@ -111,8 +154,9 @@ ReactorCvode::initCvode(
 #if defined(AMREX_USE_CUDA) && defined(PELE_CVODE_FORCE_YCORDER)
     a_LS = cvode::SUNLinSol_dense_custom(
       a_y, a_A, stream, *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_LS), "SUNLinSol_dense_custom", 0)) {
+    if (
+      utils::check_flag(
+        static_cast<void*>(a_LS), "SUNLinSol_dense_custom", 0)) {
       return (1);
     }
     flag = CVodeSetLinearSolver(a_cvode_mem, a_LS, a_A);
@@ -131,8 +175,8 @@ ReactorCvode::initCvode(
 #if defined(PELE_USE_MAGMA) && defined(PELE_CVODE_FORCE_YCORDER)
     a_LS =
       SUNLinSol_MagmaDense(a_y, a_A, *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(
-          static_cast<void*>(a_LS), "SUNLinSol_MagmaDense", 0)) {
+    if (
+      utils::check_flag(static_cast<void*>(a_LS), "SUNLinSol_MagmaDense", 0)) {
       return (1);
     }
     flag = CVodeSetLinearSolver(a_cvode_mem, a_LS, a_A);
@@ -212,10 +256,6 @@ ReactorCvode::initCvode(
   if (utils::check_flag(&flag, "CVodeSetMaxNumSteps", 1)) {
     return (1);
   }
-  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
-  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1)) {
-    return (1);
-  }
   if (a_LS != nullptr) {
     flag = CVodeSetJacEvalFrequency(a_cvode_mem, 100); // Max Jac age
     if (utils::check_flag(&flag, "CVodeSetJacEvalFrequency", 1) != 0) {
@@ -258,6 +298,12 @@ ReactorCvode::initCvode(
     return (1);
   }
 
+  // Before CVodeInit (see the GPU initCvode above)
+  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder);
+  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
+    return (1);
+  }
+
   // Call CVodeInit to initialize the integrator memory and specify the user's
   // right hand side function, the initial time, and initial dependent variable
   // vector a_y.
@@ -271,14 +317,16 @@ ReactorCvode::initCvode(
 #ifdef PELE_CVODE_FORCE_YCORDER
     a_NLS = SUNNonlinSol_FixedPoint(
       a_y, max_fp_accel, *amrex::sundials::The_Sundials_Context());
-    if (static_cast<bool>(utils::check_flag(
-          static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0))) {
+    if (
+      static_cast<bool>(utils::check_flag(
+        static_cast<void*>(a_NLS), "SUNNonlinSol_FixedPoint", 0))) {
       return (1);
     }
 
     flag = CVodeSetNonlinearSolver(a_cvode_mem, a_NLS);
-    if (static_cast<bool>(
-          utils::check_flag(&flag, "CVodeSetNonlinearSolver", 1))) {
+    if (
+      static_cast<bool>(
+        utils::check_flag(&flag, "CVodeSetNonlinearSolver", 1))) {
       return (1);
     }
 #else
@@ -315,7 +363,7 @@ ReactorCvode::initCvode(
 #if defined(PELE_USE_KLU) && defined(PELE_CVODE_FORCE_YCORDER)
     // Create sparse SUNMatrix for use in linear solves
     a_A = SUNSparseMatrix(
-      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, CSC_MAT,
+      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, SUN_CSC_MAT,
       *amrex::sundials::The_Sundials_Context());
     if (utils::check_flag(static_cast<void*>(a_A), "SUNSparseMatrix", 0))
       return (1);
@@ -336,11 +384,11 @@ ReactorCvode::initCvode(
 
   } else if (a_udata->solve_type == cvode::customDirect) {
 #ifdef PELE_CVODE_FORCE_YCORDER
-    // Create dense SUNMatrix for use in linear solves
+    // Create sparse SUNMatrix for use in linear solves
     a_A = SUNSparseMatrix(
-      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, CSR_MAT,
+      neq_tot, neq_tot, (a_udata->NNZ) * a_udata->ncells, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
-    if (utils::check_flag(static_cast<void*>(a_A), "SUNDenseMatrix", 0) != 0) {
+    if (utils::check_flag(static_cast<void*>(a_A), "SUNSparseMatrix", 0) != 0) {
       return (1);
     }
 
@@ -488,12 +536,8 @@ ReactorCvode::initCvode(
   if (utils::check_flag(&flag, "CVodeSetMaxErrTestFails", 1) != 0) {
     return (1);
   }
-  flag = CVodeSetMaxNumSteps(a_cvode_mem, 10000); // Max substeps
+  flag = CVodeSetMaxNumSteps(a_cvode_mem, m_cvode_maxstep); // Max substeps
   if (utils::check_flag(&flag, "CVodeSetMaxNumSteps", 1) != 0) {
-    return (1);
-  }
-  flag = CVodeSetMaxOrd(a_cvode_mem, m_cvode_maxorder); // Max order
-  if (utils::check_flag(&flag, "CVodeSetMaxOrd", 1) != 0) {
     return (1);
   }
   if (a_LS != nullptr) {
@@ -823,32 +867,14 @@ ReactorCvode::checkCvodeOptions(
                    << " % fill-in pattern\n";
     SUNMatrix PS;
     PS = SUNSparseMatrix(
-      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, CSR_MAT,
+      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     auto* rowCount = static_cast<int*>(SUNSparseMatrix_IndexPointers(PS));
     auto* colIdx = static_cast<int*>(SUNSparseMatrix_IndexValues(PS));
     SPARSITY_PREPROC_CSR(colIdx, rowCount, &HP, 1, 0);
     amrex::Print()
       << "\n\n *** Treating CHEM Jac (CSR symbolic analysis)*** \n\n";
-    int counter = 0;
-    for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + rowCount[i], nbVals * sizeof(int));
-      int idx = 0;
-      for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx]) && (nbVals > 0)) {
-          std::cout << 1 << " ";
-          idx = idx + 1;
-          counter = counter + 1;
-        } else {
-          std::cout << 0 << " ";
-        }
-      }
-      delete[] idx_arr;
-      std::cout << std::endl;
-    }
+    int counter = printCSRPattern(rowCount, colIdx, 0);
     amrex::Print() << " There was " << counter
                    << " non zero elems (compared to the " << nJdata
                    << " we need) \n";
@@ -863,32 +889,14 @@ ReactorCvode::checkCvodeOptions(
                         100.0
                    << " % fill-in pattern\n";
     PS = SUNSparseMatrix(
-      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, CSR_MAT,
+      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     rowCount = static_cast<int*>(SUNSparseMatrix_IndexPointers(PS));
     colIdx = static_cast<int*>(SUNSparseMatrix_IndexValues(PS));
     SPARSITY_PREPROC_SYST_CSR(colIdx, rowCount, &HP, 1, 1);
     amrex::Print()
       << "\n\n *** Treating SYST Jac (CSR symbolic analysis)*** \n\n";
-    counter = 0;
-    for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + (rowCount[i] - 1), nbVals * sizeof(int));
-      int idx = 0;
-      for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx] - 1) && ((nbVals - idx) > 0)) {
-          std::cout << 1 << " ";
-          idx = idx + 1;
-          counter = counter + 1;
-        } else {
-          std::cout << 0 << " ";
-        }
-      }
-      delete[] idx_arr;
-      std::cout << std::endl;
-    }
+    counter = printCSRPattern(rowCount, colIdx, 1);
     amrex::Print() << " There was " << counter
                    << " non zero elems (compared to the " << nJdata
                    << " we need) \n";
@@ -903,32 +911,14 @@ ReactorCvode::checkCvodeOptions(
            100.0
       << " % fill-in pattern\n";
     PS = SUNSparseMatrix(
-      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, CSR_MAT,
+      (NUM_SPECIES + 1), (NUM_SPECIES + 1), nJdata, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     rowCount = static_cast<int*>(SUNSparseMatrix_IndexPointers(PS));
     colIdx = static_cast<int*>(SUNSparseMatrix_IndexValues(PS));
     SPARSITY_PREPROC_SYST_SIMPLIFIED_CSR(colIdx, rowCount, &HP, 1);
     amrex::Print() << "\n\n *** Treating simplified SYST Jac (CSR symbolic "
                       "analysis)*** \n\n";
-    counter = 0;
-    for (int i = 0; i < NUM_SPECIES + 1; i++) {
-      int nbVals = rowCount[i + 1] - rowCount[i];
-      int* idx_arr = new int[nbVals];
-      std::fill_n(idx_arr, nbVals, -1);
-      std::memcpy(idx_arr, colIdx + (rowCount[i] - 1), nbVals * sizeof(int));
-      int idx = 0;
-      for (int j = 0; j < NUM_SPECIES + 1; j++) {
-        if ((j == idx_arr[idx] - 1) && ((nbVals - idx) > 0)) {
-          std::cout << 1 << " ";
-          idx = idx + 1;
-          counter = counter + 1;
-        } else {
-          std::cout << 0 << " ";
-        }
-      }
-      delete[] idx_arr;
-      std::cout << std::endl;
-    }
+    counter = printCSRPattern(rowCount, colIdx, 1);
     amrex::Print() << " There was " << counter
                    << " non zero elems (compared to the " << nJdata
                    << " we need) \n";
@@ -1078,7 +1068,7 @@ ReactorCvode::allocUserData(
     (udata->PS) = new SUNMatrix[1];
     (udata->PS)[0] = SUNSparseMatrix(
       (NUM_SPECIES + 1) * udata->ncells, (NUM_SPECIES + 1) * udata->ncells,
-      udata->NNZ * udata->ncells, CSC_MAT,
+      udata->NNZ * udata->ncells, SUN_CSC_MAT,
       *amrex::sundials::The_Sundials_Context());
     udata->colPtrs[0] =
       static_cast<int*>(SUNSparseMatrix_IndexPointers((udata->PS)[0]));
@@ -1094,7 +1084,7 @@ ReactorCvode::allocUserData(
     // Build the SUNmatrix as CSR sparse and fill ptrs to row/Vals
     udata->PSc = SUNSparseMatrix(
       (NUM_SPECIES + 1) * udata->ncells, (NUM_SPECIES + 1) * udata->ncells,
-      udata->NNZ * udata->ncells, CSR_MAT,
+      udata->NNZ * udata->ncells, SUN_CSR_MAT,
       *amrex::sundials::The_Sundials_Context());
     udata->rowPtrs_c =
       static_cast<int*>(SUNSparseMatrix_IndexPointers(udata->PSc));
@@ -1163,21 +1153,25 @@ ReactorCvode::allocUserData(
     AMREX_ASSERT(cusolver_status == CUSOLVER_STATUS_SUCCESS);
 
     // allocate working space
-    cusolver_status = cusolverSpDcsrqrBufferInfoBatched(
+    cusolver_status = csrqrBufferInfoBatched(
       udata->cusolverHandle,
       NUM_SPECIES + 1, // size per subsystem
       NUM_SPECIES + 1, // size per subsystem
       udata->NNZ, udata->descrA, udata->csr_val_d, udata->csr_row_count_h,
       udata->csr_col_index_h, a_ncells, udata->info, &internalDataInBytes,
       &workspaceInBytes);
-    AMREX_ASSERT(cusolver_status == CUSOLVER_STATUS_SUCCESS);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      cusolver_status == CUSOLVER_STATUS_SUCCESS,
+      "allocUserData: cuSolver csrqrBufferInfoBatched failed");
     // amrex::Print() << " BufferInfo workspaceInBytes " << workspaceInBytes
     // <<
     // "\n";
 
     cudaError_t cudaStat1 =
       cudaMalloc((void**)&(udata->buffer_qr), workspaceInBytes);
-    AMREX_ASSERT(cudaStat1 == cudaSuccess);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      cudaStat1 == cudaSuccess,
+      "allocUserData: cudaMalloc of cuSolver QR workspace failed");
 #else
     amrex::Abort("cuSparse_simplified_AJacobian is only available with CUDA");
 #endif
@@ -1222,7 +1216,7 @@ ReactorCvode::allocUserData(
     udata->JSPSmat = new amrex::Real*[udata->ncells];
     for (int i = 0; i < udata->ncells; ++i) {
       (udata->PS)[i] = SUNSparseMatrix(
-        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, CSC_MAT,
+        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, SUN_CSC_MAT,
         *amrex::sundials::The_Sundials_Context());
       udata->colPtrs[i] = (int*)SUNSparseMatrix_IndexPointers((udata->PS)[i]);
       udata->rowVals[i] = (int*)SUNSparseMatrix_IndexValues((udata->PS)[i]);
@@ -1249,7 +1243,7 @@ ReactorCvode::allocUserData(
     SPARSITY_INFO_SYST_SIMPLIFIED(&(udata->NNZ), &HP);
     for (int i = 0; i < udata->ncells; ++i) {
       (udata->PS)[i] = SUNSparseMatrix(
-        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, CSR_MAT,
+        NUM_SPECIES + 1, NUM_SPECIES + 1, udata->NNZ, SUN_CSR_MAT,
         *amrex::sundials::The_Sundials_Context());
       udata->rowPtrs[i] =
         static_cast<int*>(SUNSparseMatrix_IndexPointers((udata->PS)[i]));
@@ -1346,10 +1340,23 @@ ReactorCvode::react(
 
   // Actual CVODE solve
   BL_PROFILE_VAR("Pele::ReactorCvode::react():CVode", AroundCVODE);
+  // CVODE does not set the returned time on every error path
+  CvodeActual_time_final = time_start;
   int flag =
     CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
-  if (utils::check_flag(&flag, "CVode", 1)) {
-    return (1);
+  // The whole batch is integrated as one system: a failure flags every cell
+  const bool batch_failed = cvode::is_failure(flag);
+  if (batch_failed) {
+    if (m_abort_on_failure) {
+      utils::check_flag(&flag, "CVode", 1); // aborts
+      return (1);
+    }
+    amrex::AllPrint() << "ReactorCvode: CVODE failed with flag " << flag
+                      << " on rank " << amrex::ParallelDescriptor::MyProc()
+                      << " for a batch of " << ncells
+                      << " cells; continuing with the state reached at t = "
+                      << CvodeActual_time_final
+                      << " (cvode.abort_on_failure = 0)\n";
   }
   BL_PROFILE_VAR_STOP(AroundCVODE);
 
@@ -1366,16 +1373,28 @@ ReactorCvode::react(
   // Get workload estimate
   long int nfe;
   flag = CVodeGetNumRhsEvals(cvode_mem, &nfe);
+  // A failed integration is marked with a negative function count,
+  // -(nfe + 1), so that the caller can detect it
+  if (batch_failed) {
+    nfe = -nfe - 1;
+  }
 
   amrex::Gpu::DeviceVector<long int> v_nfe(ncells, nfe);
   long int* d_nfe = v_nfe.data();
+  // After a failure, only apply the energy source over the interval actually
+  // integrated, consistent with the species (as on the CPU path)
+  const amrex::Real dt_unflatten =
+    batch_failed ? CvodeActual_time_final - time_start : dt_react;
   unflatten(
     box, ncells, rY_in, T_in, rEner_in, rEner_src_in, FC_in, yvec_d,
-    udata->rhoe_init, d_nfe, dt_react);
+    udata->rhoe_init, d_nfe, dt_unflatten);
 
   if (udata->verbose > 1) {
     print_final_stats(cvode_mem, LS != nullptr);
   }
+
+  // Wait for the kernels above before freeing what they read
+  utils::syncReactStreams(stream);
 
 #else
   //----------------------------------------------------------
@@ -1403,6 +1422,7 @@ ReactorCvode::react(
 
   const auto captured_reactor_type = m_reactor_type;
   const auto captured_clean_init_massfrac = m_clean_init_massfrac;
+  const auto* const self = this;
   ParallelFor(
     box, [=, &CvodeActual_time_final] AMREX_GPU_DEVICE(
            int i, int j, int k) noexcept {
@@ -1415,14 +1435,29 @@ ReactorCvode::react(
           rEner_src_in, yvec_d, udata->rYsrc_ext, udata->rhoe_init,
           udata->rhoesrc_ext);
 
+        // Initial temperature from the EOS, for diagnostics on failure
+        const amrex::Real T_init = yvec_d[NUM_SPECIES];
+
         // ReInit CVODE is faster
         CVodeReInit(cvode_mem, time_start, y);
 
+        // CVODE does not set the returned time on every error path
+        CvodeActual_time_final = time_start;
+
         BL_PROFILE_VAR("Pele::ReactorCvode::react():CVode", AroundCVODE);
-        CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
+        const int flag =
+          CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
         BL_PROFILE_VAR_STOP(AroundCVODE);
 
-        amrex::Real actual_dt = CvodeActual_time_final - time_start;
+        const bool failed = cvode::is_failure(flag);
+        if (failed) {
+          self->report_cell_failure(
+            cvode_mem, flag, amrex::IntVect(AMREX_D_DECL(i, j, k)), time_start,
+            time_final, T_init, yvec_d, rY_in, rYsrc_in, T_in, rEner_in,
+            rEner_src_in);
+        }
+
+        const amrex::Real actual_dt = CvodeActual_time_final - time_start;
 
         // Get estimate of how hard the integration process was
         long int nfe = 0;
@@ -1436,7 +1471,16 @@ ReactorCvode::react(
         utils::box_unflatten<Ordering>(
           icell, i, j, k, ncells, captured_reactor_type,
           captured_clean_init_massfrac, rY_in, T_in, rEner_in, rEner_src_in,
-          FC_in, yvec_d, udata->rhoe_init, nfe_tot, dt_react);
+          FC_in, yvec_d, udata->rhoe_init, nfe_tot,
+          // After a failure, only apply the energy source over the interval
+          // actually integrated, consistent with the species
+          failed ? actual_dt : dt_react);
+        // A failed integration (cvode.abort_on_failure = 0) is marked with a
+        // negative function count, -(nfe + 1), so that the caller can detect
+        // it
+        if (failed) {
+          FC_in(i, j, k, 0) = -static_cast<amrex::Real>(nfe_tot) - 1.0;
+        }
 
         // cppcheck-suppress knownConditionTrueFalse
         if ((udata->verbose > 3) && (omp_thread == 0)) {
@@ -1545,10 +1589,7 @@ ReactorCvode::react(
   amrex::Gpu::streamSynchronize();
   allocUserData(udata, ncells, A, stream);
 
-  // Fill user_data
-  initCvode(y, A, udata, NLS, LS, cvode_mem, stream, time_start, ncells);
-
-  // Fill data
+  // Fill data: before initCvode, whose CVodeInit copies y as the initial state
   BL_PROFILE_VAR("Pele::ReactorCvode::react():ASyncCopy", AsyncCopy);
   amrex::Gpu::htod_memcpy_async(yvec_d, rY_in, sizeof(amrex::Real) * (neq_tot));
   amrex::Gpu::htod_memcpy_async(
@@ -1558,6 +1599,9 @@ ReactorCvode::react(
   amrex::Gpu::htod_memcpy_async(
     udata->rhoesrc_ext, rX_src_in, sizeof(amrex::Real) * ncells);
   BL_PROFILE_VAR_STOP(AsyncCopy);
+
+  // Fill user_data
+  initCvode(y, A, udata, NLS, LS, cvode_mem, stream, time_start, ncells);
 
 #ifdef AMREX_USE_OMP
   Gpu::Device::streamSynchronize();
@@ -1572,7 +1616,7 @@ ReactorCvode::react(
   BL_PROFILE_VAR("Pele::ReactorCvode::react():CVode", AroundCVODE);
   int flag =
     CVode(cvode_mem, time_final, y, &CvodeActual_time_final, CV_NORMAL);
-  if (utils::check_flag(&flag, "CVode", 1))
+  if (cvode::is_failure(flag) && utils::check_flag(&flag, "CVode", 1))
     return (1);
   BL_PROFILE_VAR_STOP(AroundCVODE);
 
@@ -1600,6 +1644,9 @@ ReactorCvode::react(
   if (udata->verbose > 1) {
     print_final_stats(cvode_mem, LS != nullptr);
   }
+
+  // Wait for the kernels above before freeing what they read
+  utils::syncReactStreams(stream);
 
   //----------------------------------------------------------
   // CPU Region
@@ -1638,7 +1685,7 @@ ReactorCvode::react(
   // ONE STEP MODE FOR DEBUGGING
   // flag = CVode(cvode_mem, time_final, y, &CvodeActual_time_final,
   // CV_ONE_STEP);
-  if (utils::check_flag(&flag, "CVode", 1) != 0) {
+  if (cvode::is_failure(flag) && utils::check_flag(&flag, "CVode", 1) != 0) {
     return (1);
   }
   BL_PROFILE_VAR_STOP(AroundCVODE);
@@ -1763,6 +1810,8 @@ ReactorCvode::freeUserData(CVODEUserData* data_wk)
     AMREX_ASSERT(cusolver_status == CUSOLVER_STATUS_SUCCESS);
     cusolver_status = cusolverSpDestroyCsrqrInfo(data_wk->info);
     AMREX_ASSERT(cusolver_status == CUSOLVER_STATUS_SUCCESS);
+    cusparseStatus_t cusparse_status = cusparseDestroyMatDescr(data_wk->descrA);
+    AMREX_ASSERT(cusparse_status == CUSPARSE_STATUS_SUCCESS);
     cudaFree(data_wk->buffer_qr);
 #endif
   }
@@ -1834,6 +1883,87 @@ ReactorCvode::freeUserData(CVODEUserData* data_wk)
 void
 ReactorCvode::close()
 {
+}
+
+void
+ReactorCvode::report_cell_failure(
+  void* cvode_mem,
+  int flag,
+  const amrex::IntVect& iv,
+  amrex::Real time_start,
+  amrex::Real time_final,
+  amrex::Real T_init,
+  const amrex::Real* y_fail,
+  amrex::Array4<const amrex::Real> const& rY_in,
+  amrex::Array4<const amrex::Real> const& rYsrc_in,
+  amrex::Array4<const amrex::Real> const& T_in,
+  amrex::Array4<const amrex::Real> const& rEner_in,
+  amrex::Array4<const amrex::Real> const& rEner_src_in) const
+{
+  long int nst = 0, nfe = 0, nsetups = 0, netf = 0;
+  int qlast = 0, qcur = 0;
+  sunrealtype h0 = 0.0, hlast = 0.0, hcur = 0.0, tcur = 0.0;
+  CVodeGetIntegratorStats(
+    cvode_mem, &nst, &nfe, &nsetups, &netf, &qlast, &qcur, &h0, &hlast, &hcur,
+    &tcur);
+  char* flag_name = CVodeGetReturnFlagName(flag);
+
+  {
+    // Printed when it goes out of scope, so before any abort below
+    amrex::AllPrint os;
+    os.SetPrecision(10);
+    os << "ReactorCvode: CVODE failed with flag " << flag << " (" << flag_name
+       << ") on rank " << amrex::ParallelDescriptor::MyProc();
+#ifdef AMREX_USE_OMP
+    os << ", thread " << omp_get_thread_num();
+#endif
+    os << ", cell " << iv << "\n";
+    os << "  integrated from t = " << time_start << " to t = " << tcur
+       << " of t_final = " << time_final << " (dt = " << time_final - time_start
+       << ")\n";
+    os << "  nsteps = " << nst << ", nerrtestfails = " << netf
+       << ", order = " << qcur << ", last h = " << hlast
+       << ", current h = " << hcur << "\n";
+
+    if (!m_abort_on_failure) {
+      os << "  continuing with the state reached at t = " << tcur
+         << " (cvode.abort_on_failure = 0)\n";
+    } else {
+      amrex::Vector<std::string> kname;
+      pele::physics::eos::speciesNames<pele::physics::PhysicsType::eos_type>(
+        kname, m_h_eosparm);
+
+      amrex::Real rho = 0.0;
+      auto eos = pele::physics::PhysicsType::eos();
+      eos.RY2R(rY_in.cellData(iv[0], iv[1], AMREX_D_PICK(0, 0, iv[2])), rho);
+      const amrex::Real rho_inv = 1.0 / rho;
+
+      os << "  reactor_type = " << m_reactor_type
+         << ", clean_init_massfrac = " << m_clean_init_massfrac << "\n";
+      os << "  input:  rho = " << rho << ", T_in = " << T_in(iv)
+         << ", T(rho,e/h,Y) = " << T_init << "\n";
+      os << "          rhoE/rhoH = " << rEner_in(iv)
+         << ", rhoE/rhoH src = " << rEner_src_in(iv) << "\n";
+      os << "  failed state T = " << y_fail[NUM_SPECIES] << "\n";
+      os << "  " << std::left << std::setw(16) << "species" << std::right
+         << std::setw(18) << "rhoY_in" << std::setw(18) << "Y_in"
+         << std::setw(18) << "rhoY_src" << std::setw(18) << "rhoY_failed"
+         << "\n";
+      for (int n = 0; n < NUM_SPECIES; ++n) {
+        os << "  " << std::left << std::setw(16) << kname[n] << std::right
+           << std::setw(18) << rY_in(iv, n) << std::setw(18)
+           << rY_in(iv, n) * rho_inv << std::setw(18) << rYsrc_in(iv, n)
+           << std::setw(18) << y_fail[n] << "\n";
+      }
+    }
+  }
+  free(flag_name); // NOLINT(cppcoreguidelines-no-malloc)
+
+  if (m_abort_on_failure) {
+    amrex::Abort(
+      "ReactorCvode: CVODE integration failed (set cvode.abort_on_failure = 0 "
+      "to continue with the partially integrated state)");
+  }
 }
 
 void

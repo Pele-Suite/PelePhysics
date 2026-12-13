@@ -1,0 +1,49 @@
+# The Pele changes to AMReX's clang-tidy checks (Submodules/amrex/.clang-tidy),
+# for PelePhysics, PeleC and PeleLMeX. `pele_clang_tidy.py config` appends
+# them, in order, to AMReX's Checks in the generated .clang-tidy at the root
+# of PelePhysics: a later entry wins, and a leading '-' turns a check off.
+# One per line; '#' starts a comment. Regenerate .clang-tidy after editing
+# this file; CI fails while it is out of date.
+#
+# AMReX's own choices hold unless listed here, so an AMReX submodule update
+# can change the checks (and needs .clang-tidy regenerated). The counts are
+# the findings in PeleC, PeleLMeX and PelePhysics with clang-tidy 21, when
+# added.
+
+# --- AMReX's checks that Pele turns off ---
+
+# Pele declares value parameters const, as in the definition (657 findings)
+-readability-avoid-const-params-in-decls
+# Literal constants, as in the generated mechanisms, rather than std::numbers
+# in device code (46, 33 of them in mechanisms)
+-modernize-use-std-numbers
+# The PeleLMeX functors keep references to their data (34)
+-cppcoreguidelines-avoid-const-or-ref-data-members
+# Pele does not mark return values [[nodiscard]] (98)
+-modernize-use-nodiscard
+# Both see one definition at a time. Many of their findings are functions
+# that every case implements against one declaration (PeleLMeX's
+# readProbParm and freeProbParm, the spray injectParticles), where one case
+# happens not to use `this` or not to write a member and the others do; and
+# make-member-function-const only sees direct member writes, so it also
+# asks for const on functions that change what the object owns through a
+# pointer or an AMReX handle (cleanupSootModel deletes the soot model).
+# PeleLMeX already turned both off. (convert-member-functions-to-static 15,
+# make-member-function-const 13)
+-readability-convert-member-functions-to-static
+-readability-make-member-function-const
+
+# --- Checks AMReX turns off that Pele keeps (few findings: they hold the
+# style the Pele code already follows) ---
+
+bugprone-branch-clone
+bugprone-casting-through-void
+bugprone-multi-level-implicit-pointer-conversion
+readability-avoid-unconditional-preprocessor-if
+readability-else-after-return
+readability-implicit-bool-conversion
+readability-named-parameter
+readability-qualified-auto
+readability-redundant-casting
+readability-redundant-member-init
+readability-simplify-boolean-expr

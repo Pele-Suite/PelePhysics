@@ -64,6 +64,11 @@ public:
   TurbForcing() = default;
 
   ~TurbForcing() = default;
+  // Owns the forcing data (m_tfp.m_forcedata)
+  TurbForcing(const TurbForcing&) = delete;
+  TurbForcing& operator=(const TurbForcing&) = delete;
+  TurbForcing(TurbForcing&&) = delete;
+  TurbForcing& operator=(TurbForcing&&) = delete;
 
   // initialises the parameters
   void init(amrex::GeometryData const& geomdata);

@@ -1,0 +1,188 @@
+name: Pele-CodeQL
+
+# CodeQL over the C++ PelePhysics, PeleC and PeleLMeX build, which each code
+# calls with its own configurations and build target. Kept apart from
+# Pele-CI so that a code can leave it out of its CI-Status (report-only, as
+# PelePhysics does):
+#
+#   CodeQL:
+#     needs: Detect-Changes
+#     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+#     permissions:
+#       actions: read
+#       contents: read
+#       security-events: write
+#     uses: Pele-Suite/PelePhysics/.github/workflows/pele-codeql.yml@<sha>
+#     with:
+#       codeql-exclude: -**/Submodules/PelePhysics/**
+#
+# <sha> is the commit of the code's PelePhysics submodule, as for Pele-CI.
+on:
+  workflow_call:
+    inputs:
+      pelephysics-path:
+        description: "PelePhysics in the caller's checkout, with its submodules: '.' for PelePhysics itself"
+        type: string
+        default: Submodules/PelePhysics
+      cmake-args:
+        description: "CMake arguments of every build here (e.g. -DPELE_EXCLUDE_BUILD_IN_CI=ON), split as a shell would: quote a list value ('-DX=80;90')"
+        type: string
+        default: ''
+      build-target:
+        description: "What CodeQL's build builds: a CMake target, or '' for all"
+        type: string
+        default: ''
+      configs:
+        description: >-
+          The configurations CodeQL checks, as JSON: a list of {name, label,
+          cmake_args, target, part}, name its results' category, label its
+          job's name (e.g. "3D EB"), target what it builds instead of
+          build-target. A configuration too big for one job can be split
+          into parts, one entry each, of the same name and cmake_args, with
+          the targets that between them build it and a part number (1, 2...):
+          Lint-codeql-parts uploads the parts' results together.
+        type: string
+        default: '[{"name": "default", "label": "default"}]'
+      codeql-exclude:
+        description: >-
+          More paths to leave out of CodeQL's results, one filter-sarif
+          pattern per line (e.g. -**/Submodules/PelePhysics/**).
+        type: string
+        default: ''
+
+# Run steps with bash -eo pipefail, so a failing command stops the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  PP: ${{ inputs.pelephysics-path }}
+
+jobs:
+  # CodeQL over what build-target builds, except the submodules' compiled
+  # sources (built before CodeQL starts) and PelePhysics' Mechanisms.
+  Lint-codeql:
+    name: Lint-codeql (${{ matrix.label || matrix.name }}${{ (matrix.target || inputs.build-target) && format(', {0}', matrix.target || inputs.build-target) || '' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.configs) }}
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Link PelePhysics
+        run: ln -sfn "${PP}" .pele-ci
+      # For the submodules only: CodeQL's build disables it below. A split
+      # configuration's parts build the same, so share one cache, saved by
+      # the first.
+      - name: Set Up Ccache
+        uses: ./.pele-ci/.github/actions/setup-ccache
+        with:
+          key: ccache-${{ github.workflow }}-Lint-codeql-${{ matrix.name }}
+          save: ${{ github.ref == 'refs/heads/development' && (matrix.part || 1) == 1 }}
+      # -O0: the optimisation costs compile time and adds nothing to what
+      # CodeQL extracts
+      - name: Configure
+        env:
+          MATRIX_ARGS: ${{ matrix.cmake_args }}
+          ARGS: ${{ inputs.cmake-args }}
+        run: |
+          eval "extra=(${ARGS} ${MATRIX_ARGS})"
+          # Makefiles: the prebuild below reads their target list
+          cmake -B build -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_FLAGS_RELEASE='-O0 -DNDEBUG' \
+            -DCMAKE_CXX_FLAGS_RELEASE='-O0 -DNDEBUG' -DPELE_ENABLE_MPI=OFF \
+            "${extra[@]}"
+      # Before CodeQL starts, so not analysed: the submodules' code. For
+      # PelePhysics, AMReX and SUNDIALS (pele-third-party); for a code, also
+      # the PelePhysics libraries (PelePhysicsLib-*, which build the SUNDIALS
+      # they link), AMReX-Hydro and PelePhysics' tests (*.exe, e.g.
+      # Radiation's): a code's own targets must not end in .exe.
+      - name: Prebuild the submodules
+        run: |
+          targets=(pele-third-party)
+          if [ "${PP}" != . ]; then
+            targets=($(cmake --build build --target help \
+              | sed -n 's/^\.\.\. \(amrex_[0-9]d\|amrex_hydro\|PelePhysicsLib-[^ ]*\|[^ ]*\.exe\)\( .*\)\?$/\1/p'))
+          fi
+          if [ ${#targets[@]} -eq 0 ]; then
+            echo "::error::No submodule targets to prebuild"
+            exit 1
+          fi
+          cmake --build build --parallel $(nproc) --target "${targets[@]}"
+      - name: CodeQL
+        uses: ./.pele-ci/.github/actions/codeql
+        env:
+          TARGET: ${{ matrix.target || inputs.build-target }}
+        with:
+          # No ccache: CodeQL sees only the compiles that run
+          build: CCACHE_DISABLE=1 cmake --build build --parallel $(nproc) ${TARGET:+--target ${TARGET}}
+          category: /language:cpp/config:${{ matrix.name }}
+          artifact: ${{ matrix.part && format('codeql-{0}-part-{1}', matrix.name, matrix.part) || '' }}
+          exclude: |
+            -**/Mechanisms/**
+            ${{ inputs.codeql-exclude }}
+      - name: Save Ccache
+        uses: ./.pele-ci/.github/actions/save-ccache
+
+  # The split configurations, each with its number of parts.
+  Parts:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      split: ${{ steps.split.outputs.split }}
+    steps:
+      - id: split
+        env:
+          CONFIGS: ${{ inputs.configs }}
+        run: |
+          echo "split=$(jq -c '[map(select(.part)) | group_by(.name)[]
+            | {name: .[0].name, parts: length}]' <<< "${CONFIGS}")" >> "${GITHUB_OUTPUT}"
+
+  # A split configuration's parts, uploaded together: upload-sarif merges
+  # CodeQL runs of one category into one, so an alert keeps its triage
+  # whichever part finds it. Only when every part saved its results, as an
+  # upload of some would close the others' alerts.
+  Lint-codeql-parts:
+    name: Lint-codeql (${{ matrix.name }}, ${{ matrix.parts }} parts)
+    needs: [Parts, Lint-codeql]
+    if: ${{ !cancelled() && needs.Parts.result == 'success' && needs.Parts.outputs.split != '[]' && needs['Lint-codeql'].result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.Parts.outputs.split) }}
+    steps:
+      - name: Download the parts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: codeql-${{ matrix.name }}-part-*
+          path: parts
+      - name: Check every part is there
+        id: parts
+        env:
+          PARTS: ${{ matrix.parts }}
+        run: |
+          found=$(ls parts/*/cpp.sarif 2>/dev/null | wc -l)
+          echo "complete=$([ "${found}" -eq "${PARTS}" ] && echo true || echo false)" >> "${GITHUB_OUTPUT}"
+          if [ "${found}" -ne "${PARTS}" ]; then
+            echo "::warning::${found} of ${PARTS} parts: not uploaded"
+          fi
+      - name: Upload CodeQL sarif
+        if: steps.parts.outputs.complete == 'true'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: parts
+          category: /language:cpp/config:${{ matrix.name }}

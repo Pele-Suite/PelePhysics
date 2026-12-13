@@ -31,6 +31,59 @@
 
 namespace pele::physics::reactions {
 
+#ifdef AMREX_USE_CUDA
+// cuSolver batched QR has separate entry points per precision (S = float,
+// D = double); these pick the one matching amrex::Real.
+inline cusolverStatus_t
+csrqrBufferInfoBatched(
+  cusolverSpHandle_t handle,
+  int m,
+  int n,
+  int nnz,
+  const cusparseMatDescr_t descrA,
+  const amrex::Real* csrVal,
+  const int* csrRowPtr,
+  const int* csrColInd,
+  int batchSize,
+  csrqrInfo_t info,
+  size_t* internalDataInBytes,
+  size_t* workspaceInBytes)
+{
+#ifdef AMREX_USE_FLOAT
+  return cusolverSpScsrqrBufferInfoBatched(
+#else
+  return cusolverSpDcsrqrBufferInfoBatched(
+#endif
+    handle, m, n, nnz, descrA, csrVal, csrRowPtr, csrColInd, batchSize, info,
+    internalDataInBytes, workspaceInBytes);
+}
+
+inline cusolverStatus_t
+csrqrsvBatched(
+  cusolverSpHandle_t handle,
+  int m,
+  int n,
+  int nnz,
+  const cusparseMatDescr_t descrA,
+  const amrex::Real* csrValA,
+  const int* csrRowPtrA,
+  const int* csrColIndA,
+  const amrex::Real* b,
+  amrex::Real* x,
+  int batchSize,
+  csrqrInfo_t info,
+  void* pBuffer)
+{
+#ifdef AMREX_USE_FLOAT
+  return cusolverSpScsrqrsvBatched(
+#else
+  return cusolverSpDcsrqrsvBatched(
+#endif
+    handle, m, n, nnz, descrA, csrValA, csrRowPtrA, csrColIndA, b, x, batchSize,
+    info, pBuffer);
+}
+#endif
+
 struct CVODEUserData
 {
   amrex::Real dt_save;     // Internal cvode dt holder
@@ -125,13 +178,13 @@ enum linSolveType {
 enum precondType { denseSimpleAJac, sparseSimpleAJac, customSimpleAJac };
 #endif
 
-// Error function for CVODE
-void cvodeErrHandler(
-  int error_code,
-  const char* /*module*/,
-  const char* /*function*/,
-  char* msg,
-  void* /*eh_data*/);
+// CVode return flag indicating a failed integration. CV_TOO_CLOSE (tout too
+// close to t0, e.g. dt_react = 0) leaves the state unchanged and is not one.
+inline bool
+is_failure(int flag)
+{
+  return flag < 0 && flag != CV_TOO_CLOSE;
+}
 
 #ifdef AMREX_USE_GPU
 AMREX_GPU_DEVICE

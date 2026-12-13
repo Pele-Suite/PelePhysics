@@ -5,16 +5,18 @@ max_grid_size = 32
 plot_file_name = "pltRobinSingle"
 
 #mlmg
+# Tight enough that the solver error is well below the discretisation
+# error at n_cell, which the order of convergence check compares.
 use_hypre = 0
 verbose = 0
 bottom_verbose = 0
-max_iter = 10
+max_iter = 100
 max_fmg_iter = 0
 max_coarsening_level = 10
-reltol = 1.e-5
-abstol = 1.e-5
-bottom_reltol = 1.e-5
-bottom_abstol = 1.e-5
+reltol = 1.e-10
+abstol = 0.0
+bottom_reltol = 1.e-12
+bottom_abstol = 0.0
 linop_maxorder = 2
 agglomeration = 1
 consolidation = 0

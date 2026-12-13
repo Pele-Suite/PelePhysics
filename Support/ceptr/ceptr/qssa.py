@@ -9,6 +9,7 @@ import yaml
 
 import ceptr.qssa_reduction as cqr
 import ceptr.reaction_info as cri
+from ceptr.ceptr import parse_lst_lines
 
 
 def process_qss(fname, nqssa, visualize, method):
@@ -109,14 +110,14 @@ def process_qss(fname, nqssa, visualize, method):
 def process_qss_lst(lst, visualize, method):
     """Apply QSSA reduction to list of Cantera yaml files."""
     lpath = pathlib.Path(lst)
-    with open(lst, "r") as f:
-        for line in f:
-            if not line.startswith("#"):
-                _, _, skel_file, nqssa_file = line.split()
-                skelname = lpath.parents[0] / skel_file.strip()
-                nqssa = lpath.parents[0] / nqssa_file.strip()
-                print(f"""Converting file {skelname}""")
-                process_qss(skelname, nqssa, visualize, method)
+    # The convert -lq list: its PLOG pressures are for convert, not qssa
+    entries, _ = parse_lst_lines(lst, 4)
+    for entry in entries:
+        _, _, skel_file, nqssa_file = entry.split()
+        skelname = lpath.parents[0] / skel_file
+        nqssa = lpath.parents[0] / nqssa_file
+        print(f"""Converting file {skelname}""")
+        process_qss(skelname, nqssa, visualize, method)
 
 
 def main():
@@ -150,7 +151,7 @@ def main():
     elif args.lst_qss:
         process_qss_lst(args.lst_qss, args.visualize, args.method)
     end = time.time()
-    print(f"CEPTR QSS run time: {end-start:.2f} s")
+    print(f"CEPTR QSS run time: {end - start:.2f} s")
 
 
 if __name__ == "__main__":

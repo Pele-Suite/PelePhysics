@@ -8,6 +8,7 @@
 #include <AMReX_MultiFabUtil.H>
 #include <AMReX_ParmParse.H>
 #include <MLMGParam.H>
+#include <utility>
 
 namespace PeleRad {
 
@@ -35,7 +36,7 @@ public:
 
   // constructor
   POneSingle(
-    MLMGParam const& mlmgpp,
+    MLMGParam mlmgpp,
     amrex::Geometry const& geom,
     amrex::BoxArray const& grids,
     amrex::DistributionMapping const& dmap,
@@ -46,7 +47,7 @@ public:
     amrex::MultiFab const& robin_a,
     amrex::MultiFab const& robin_b,
     amrex::MultiFab const& robin_f)
-    : mlmgpp_(mlmgpp),
+    : mlmgpp_(std::move(mlmgpp)),
       geom_(geom),
       grids_(grids),
       dmap_(dmap),
@@ -56,7 +57,9 @@ public:
       bcoef_(bcoef),
       robin_a_(robin_a),
       robin_b_(robin_b),
-      robin_f_(robin_f) {};
+      robin_f_(robin_f)
+  {
+  }
 
   void solve()
   {
@@ -114,8 +117,9 @@ public:
     mlmg.setVerbose(verbose);
     mlmg.setBottomVerbose(bottom_verbose);
 
-    if (use_hypre)
+    if (use_hypre) {
       mlmg.setBottomSolver(amrex::MLMG::BottomSolver::hypre);
+    }
 
     mlmg.solve({&solution}, {&rhs}, tol_rel, tol_abs);
   }

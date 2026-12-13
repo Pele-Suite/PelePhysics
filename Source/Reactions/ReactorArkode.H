@@ -129,6 +129,16 @@ public:
   }
 
 private:
+  // Creates the stepper (ERKStep, or ARKStep with use_erkstep 0) with the
+  // method, controller and tolerances, and integrates y from time to
+  // time_out: time_reached is where it stopped. The caller frees it.
+  void* integrate(
+    N_Vector y,
+    ARKODEUserData* user_data,
+    sunrealtype time,
+    sunrealtype time_out,
+    sunrealtype& time_reached);
+
   amrex::Real relTol{1e-6};
   amrex::Real absTol{1e-10};
   int use_erkstep{1};

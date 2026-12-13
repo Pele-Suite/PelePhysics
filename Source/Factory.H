@@ -74,7 +74,7 @@ struct Factory
     key_exists_or_error(key);
     auto ptr = table().at(key)(std::forward<Args>(args)...);
     amrex::Print() << "Creating " << Base::base_identifier()
-                   << " instance: " << key << std::endl;
+                   << " instance: " << key << "\n";
     return ptr;
   }
 
@@ -85,9 +85,9 @@ struct Factory
   static void print(std::ostream& os)
   {
     const auto& tbl = table();
-    os << Base::base_identifier() << " " << tbl.size() << std::endl;
+    os << Base::base_identifier() << " " << tbl.size() << "\n";
     for (const auto& it : tbl) {
-      os << " - " << it.first << std::endl;
+      os << " - " << it.first << "\n";
     }
   }
 
@@ -110,6 +110,11 @@ struct Factory
       return true;
     }
 
+    Register(const Register&) = default;
+    Register& operator=(const Register&) = default;
+    Register(Register&&) = default;
+    Register& operator=(Register&&) = default;
+
     ~Register() override
     {
       if (registered) {
@@ -124,9 +129,17 @@ struct Factory
   };
 
   virtual ~Factory() = default;
-  friend Base;
 
 private:
+  // For Base (and through it its derived classes) only: no slicing through
+  // a base reference, nor a Factory that is not Base's
+  friend Base;
+  Factory() = default;
+  Factory(const Factory&) = default;
+  Factory& operator=(const Factory&) = default;
+  Factory(Factory&&) = default;
+  Factory& operator=(Factory&&) = default;
+
   using CreatorFunc = std::unique_ptr<Base> (*)(Args...);
   using LookupTable = std::unordered_map<std::string, CreatorFunc>;
 
@@ -156,8 +169,6 @@ private:
     static auto* tbl = new LookupTable;
     return *tbl;
   }
-
-  Factory() = default;
 };
 
 template <class Base, class... Args>

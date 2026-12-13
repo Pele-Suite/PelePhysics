@@ -7,3 +7,20 @@ updates:
     directory: /
     allow:
       - dependency-name: "Submodules/amrex"
+  # The actions the workflows and the composite actions use. Third-party
+  # ones are pinned to a commit (a tag can be moved), and Dependabot keeps
+  # those pins and the actions/* major versions up to date. "/" covers only
+  # .github/workflows; each composite action is its own directory.
+  - package-ecosystem: github-actions
+    schedule:
+        interval: "monthly"
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    # Without a group Dependabot opens one PR per dependency per directory,
+    # so a single bump can be split across several PRs. Put every action
+    # update, across all the directories, into one PR.
+    groups:
+      github-actions:
+        patterns:
+          - "*"

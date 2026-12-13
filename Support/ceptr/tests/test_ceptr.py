@@ -1,14 +1,34 @@
 """Tests for cepter."""
 
+import concurrent.futures
+import io
 import math
+import os
 import pathlib
 import random
+import re
+import shutil
+import subprocess
+import sys
+import types
+from itertools import pairwise
 
 import cantera as ct
+import pytest
+import symengine
+import sympy
+import yaml
 
+import ceptr.ceptr as ceptr_cli
+import ceptr.constants as cc
 import ceptr.converter as converter
+import ceptr.jacobian as cj
+import ceptr.reaction_info as cri
 import ceptr.utilities as cu
 from ceptr import __version__
+from ceptr.ceptr import parse_lst_file, parse_qss_lst_file
+from ceptr.check_mechanisms import compare as compare_mechanism
+from ceptr.symbolic_math import SymbolicMath, symbol_counts
 
 
 def mechanism_path(mname):
@@ -21,6 +41,541 @@ def mechanism_path(mname):
 def test_version():
     """Test the version."""
     assert __version__ == "0.1.0"
+
+
+def lidryer_with_reactions(tmp_path, reactions):
+    """Return a Cantera solution of the LiDryer species with these reactions."""
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = reactions
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    return ct.Solution(fname)
+
+
+def single_collider_mechanism(tmp_path):
+    """Build a mechanism of the LiDryer species and two forms of H + O2 <=> HO2.
+
+    As in C3MechLite and NUIG2023: a (+M) form with N2 efficiency 0 and the
+    (+N2) form for the specific collider N2, in this order.
+    """
+    reactions = [
+        {
+            "equation": "H + O2 (+M) <=> HO2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": {"A": 4.0662e19, "b": -1.4, "Ea": -180.537},
+            "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+            "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
+            "efficiencies": {"N2": 0.0, "H2": 2.0, "H2O": 17.6},
+        },
+        {
+            "equation": "H + O2 (+N2) <=> HO2 (+N2)",
+            "type": "falloff",
+            "low-P-rate-constant": {"A": 1.91e20, "b": -1.5568, "Ea": 253.86},
+            "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+            "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
+        },
+    ]
+    return lidryer_with_reactions(tmp_path, reactions)
+
+
+def reaction_blocks(text, equation):
+    """Return the generated code blocks that start with the reaction's comment."""
+    blocks = text.split("// reaction ")
+    return [
+        b for b in blocks[1:] if b.split("\n")[0].split(":", 1)[-1].strip() == equation
+    ]
+
+
+def test_single_collider_falloff(tmp_path):
+    """Falloff with a specific collider: [N2] is the collider, not a reactant.
+
+    Regression test: CEPTR used the total concentration as the collider of
+    H + O2 (+N2) <=> HO2 (+N2) and multiplied the rates of progress by [N2].
+    """
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    i_n2 = conv.species_info.ordered_idx_map["N2"]
+    reaction = mechanism.reaction(1)
+    assert cu.enhancement_d(mechanism, conv.species_info, reaction) == f"sc[{i_n2}]"
+
+    text = (tmp_path / "mechanism.H").read_text()
+    blocks = reaction_blocks(text, "H + O2 (+N2) <=> HO2 (+N2)")
+    assert blocks
+    for block in blocks:
+        for line in block.split("\n"):
+            if re.match(r"\s*(amrex::Real )?(Corr|alpha)\s*=", line):
+                assert "mixture" not in line, line
+            if line.lstrip().startswith(("qf", "qr", "const amrex::Real q", "phi_")):
+                assert f"sc[{i_n2}]" not in line, line
+
+
+def test_jacobian_dqdc_complete(tmp_path):
+    """Every reaction writes all dqdc entries before the Jacobian loop uses them.
+
+    Regression test: the constant-volume branch of aJacobian left the zero
+    entries of dqdc unwritten, so they kept the previous reaction's values.
+    """
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    n_species = conv.species_info.n_species
+    text = (tmp_path / "mechanism.H").read_text()
+    loop = f"for (int k=0; k<{n_species}; k++) {{"
+    chunks = text.split(loop)
+    # only the loops that add dqdc to the Jacobian
+    checked = [c for c, body in pairwise(chunks) if "dqdc[k]" in body.split("}")[0]]
+    assert checked
+    for chunk in checked:
+        last = chunk.split("// reaction ")[-1]
+        written = {int(i) for i in re.findall(r"dqdc\[(\d+)\] =", last)}
+        missing = sorted(set(range(n_species)) - written)
+        assert not missing, f"{last.splitlines()[0]}: dqdc{missing} not written"
+
+
+def collider_forms_mechanism(tmp_path):
+    """Build a mechanism of the LiDryer species with every collider form."""
+    low = {"A": 4.0662e19, "b": -1.4, "Ea": -180.537}
+    high = {"A": 4.66e12, "b": 0.44, "Ea": 0.0}
+    troe = {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30}
+    arrhenius = {"A": 1.0e18, "b": -1.0, "Ea": 0.0}
+    reactions = [
+        # default efficiency 1
+        {
+            "equation": "H + O2 (+M) <=> HO2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": low,
+            "high-P-rate-constant": high,
+            "Troe": troe,
+            "efficiencies": {"H2O": 12.0, "N2": 1.0, "O2": 0.78},
+            "duplicate": True,
+        },
+        # one specific collider
+        {
+            "equation": "H + O2 (+N2) <=> HO2 (+N2)",
+            "type": "falloff",
+            "low-P-rate-constant": low,
+            "high-P-rate-constant": high,
+            "Troe": troe,
+            "duplicate": True,
+        },
+        # default efficiency 0, several colliders
+        {
+            "equation": "H + O2 (+M) <=> HO2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": low,
+            "high-P-rate-constant": high,
+            "efficiencies": {"N2": 1.0, "H2O": 2.5},
+            "default-efficiency": 0.0,
+            "duplicate": True,
+        },
+        # explicit collider without falloff
+        {
+            "equation": "H + OH + M <=> H2O + M",
+            "type": "three-body",
+            "rate-constant": arrhenius,
+            "efficiencies": {"H2O": 1.0},
+            "default-efficiency": 0.0,
+        },
+        # default efficiency 0, one collider with efficiency 2
+        {
+            "equation": "2 O + M <=> O2 + M",
+            "type": "three-body",
+            "rate-constant": arrhenius,
+            "efficiencies": {"H2O": 2.0},
+            "default-efficiency": 0.0,
+        },
+        # other default efficiency
+        {
+            "equation": "H + O + M <=> OH + M",
+            "type": "three-body",
+            "rate-constant": arrhenius,
+            "efficiencies": {"H2O": 2.0},
+            "default-efficiency": 0.5,
+        },
+    ]
+    return lidryer_with_reactions(tmp_path, reactions)
+
+
+def test_collider_concentrations(tmp_path):
+    """The collider concentration and its derivatives agree with Cantera."""
+    mechanism = collider_forms_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    species_info = conv.species_info
+    mechanism.TPX = 1000.0, 101325.0, "H2:0.1, O2:0.2, H2O:0.3, N2:0.3, H:0.1"
+    sc = list(mechanism.concentrations)
+    env = {"sc": sc, "mixture": sum(sc)}
+    explicit = [cu.is_explicit_collider(r) for r in mechanism.reactions()]
+    assert explicit == [False, False, False, True, False, False]
+    for i, reaction in enumerate(mechanism.reactions()):
+        if explicit[i]:
+            continue
+        alpha = cu.enhancement_d(mechanism, species_info, reaction)
+        assert math.isclose(
+            eval(alpha, env), mechanism.third_body_concentrations[i], rel_tol=1e-14
+        ), (reaction.equation, alpha)
+        assert cu.has_collider_floor(reaction) == (i in (1, 2))
+        third_body = reaction.third_body
+        default = third_body.default_efficiency
+        for symbol in species_info.nonqssa_species_list:
+            k = species_info.ordered_idx_map[symbol]
+            eff = third_body.efficiencies.get(symbol, default)
+            dv = eval(cj.denhancement_d(mechanism, species_info, reaction, k, False))
+            dp = eval(cj.denhancement_d(mechanism, species_info, reaction, k, True))
+            assert math.isclose(dv, eff) and math.isclose(dp, eff - default)
+            # [M] is linear: a difference quotient of the expression is exact up
+            # to rounding. Constant volume: mixture is the sum of sc. Constant
+            # pressure: mixture is held fixed.
+            h = 1.0
+            sc_h = list(sc)
+            sc_h[k] += h
+            m_v = eval(alpha, {"sc": sc_h, "mixture": sum(sc_h)})
+            m_p = eval(alpha, {"sc": sc_h, "mixture": sum(sc)})
+            m_0 = eval(alpha, env)
+            assert math.isclose(dv, (m_v - m_0) / h, abs_tol=1e-9), (symbol, alpha)
+            assert math.isclose(dp, (m_p - m_0) / h, abs_tol=1e-9), (symbol, alpha)
+
+
+def test_collider_floor_everywhere(tmp_path):
+    """Every falloff with default efficiency 0 floors its collider."""
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    found = 0
+    for block in reaction_blocks(text, "H + O2 (+N2) <=> HO2 (+N2)"):
+        corr = [
+            line.split("=")[0].split()[-1]
+            for line in block.split("\n")
+            if re.match(r"\s*(amrex::Real )?(Corr|alpha)\s*=\s*sc\[", line)
+        ]
+        found += len(corr)
+        for var in corr:
+            assert f"{var} = amrex::max({var}, amrex::Real(1e-20));" in block
+    # The collider lines were found, so the checks above ran
+    assert found
+
+
+def test_lindemann_only_declarations(tmp_path):
+    """comp_qfqr declares only the falloff intermediates that Lindemann uses.
+
+    Regression test: with Lindemann falloffs only, redP was used undeclared,
+    then F was declared and never used. Each falloff now declares its redP in
+    a block of its own (see cu.write_falloff).
+    """
+    single_collider_mechanism(tmp_path)
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname) as f:
+        data = yaml.safe_load(f)
+    # without Troe coefficients, a falloff is Lindemann
+    for reaction in data["reactions"]:
+        del reaction["Troe"]
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    mechanism = ct.Solution(fname)
+    assert {r.rate.sub_type for r in mechanism.reactions()} == {"Lindemann"}
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    # up to the next function, as written before clang-format
+    body = text.split("comp_qfqr(", 1)[1].split("productionRate(", 1)[0]
+    declared = [
+        name.strip()
+        for names in re.findall(r"^\s*amrex::Real ([\w, ]+);", body, re.MULTILINE)
+        for name in names.split(",")
+    ]
+    falloffs = len(mechanism.reactions())
+    assert body.count("const amrex::Real redP = ") == falloffs
+    assert len(re.findall(r"\bF\b", body)) == 0
+    for name in declared:
+        assert len(re.findall(rf"\b{name}\b", body)) > 1, f"{name} is never used"
+
+
+def test_qss_collider_not_supported():
+    """A QSS collider with default efficiency 0 raises a clear error."""
+    reaction = ct.Reaction(
+        equation="H + O2 (+CH2) <=> HO2 (+CH2)",
+        rate=ct.TroeRate(
+            low=ct.ArrheniusRate(1.0, 0.0, 0.0),
+            high=ct.ArrheniusRate(1.0, 0.0, 0.0),
+            falloff_coeffs=[0.5, 1.0, 1.0e10],
+        ),
+    )
+    species_info = types.SimpleNamespace(
+        qssa_species_list=["CH2"],
+        all_species_list=["H", "O2", "HO2", "CH2"],
+        ordered_idx_map={"H": 0, "O2": 1, "HO2": 2, "CH2": 3},
+        n_species=3,
+    )
+    with pytest.raises(NotImplementedError, match="QSS"):
+        cu.enhancement_d(None, species_info, reaction)
+
+
+def test_shared_enhancements_of_written_reactions():
+    """Only the reactions a function writes count towards a shared enhancement.
+
+    Regression test: productionRate skips the reactions of QSS species only,
+    but counted them, so it could declare a tb<N> or lntb<N> nothing read.
+    """
+    gas = ct.Solution("h2o2.yaml")
+    third_body = [
+        r for r in gas.reactions() if r.reaction_type.startswith("three-body")
+    ]
+    enhancement = {r.equation: "mixture" for r in third_body}
+
+    def expression(reaction):
+        return enhancement[reaction.equation]
+
+    stream = io.StringIO()
+    names, _ = cu.declare_shared_enhancements(stream, third_body[:2], expression)
+    assert names == {"mixture": "tb0"}
+    assert "const amrex::Real tb0 = mixture;" in stream.getvalue()
+    stream = io.StringIO()
+    names, _ = cu.declare_shared_enhancements(stream, third_body[:1], expression)
+    assert names == {}
+    assert stream.getvalue() == ""
+
+
+def test_troe_fcent_folding():
+    """Fcent's exponentials that are exactly 0 or 1 at every temperature fold.
+
+    Sentinel T3, T1 and T2 make them so: then ln(Fcent) is a literal, equal
+    to the logarithm of the value Fcent would evaluate to.
+    """
+    # LiDryer's H + O2 (+M): T3 = 1e-30, T1 = 1e30
+    expression, value = cu.troe_fcent([0.8, 1.0e-30, 1.0e30])
+    assert expression == "0.8"
+    assert value == 0.8
+    assert cu.ln_fcent([0.8, 1.0e-30, 1.0e30]) == "log(0.8)"
+    # A large T2 makes exp(-T2/T) 0; a small one would not fold
+    assert cu.troe_fcent([0.5, 1.0e-30, 1.0e30, 1.0e30])[1] == 0.5
+    assert cu.troe_fcent([0.5, 1.0e-30, 1.0e30, 1.0])[1] is None
+    # Ordinary coefficients stay as they are
+    expression, value = cu.troe_fcent([0.7, 100.0, 2000.0, 5000.0])
+    assert value is None
+    assert cu.ln_fcent([0.7, 100.0, 2000.0, 5000.0]) == f"log({expression})"
+    # the thresholds: exp(-x) is 0 from 746, 1 up to 2**-55
+    assert cu.exp_neg_constant(746.0, 1.0e30) == 0.0
+    assert cu.exp_neg_constant(0.0, 2.0**-55) == 1.0
+    assert cu.exp_neg_constant(745.0, 746.0) is None
+    assert math.exp(-746.0) == 0.0
+    assert math.exp(-(2.0**-55)) == 1.0
+
+
+def test_shared_fcents():
+    """ln(Fcent) is declared once for Troe coefficients several reactions use."""
+    gas = ct.Solution("gri30.yaml")
+    troe = [r for r in gas.reactions() if cu.uses_log_reduced_pressure(r)]
+    duplicate = troe[0]
+    stream = io.StringIO()
+    names = cu.declare_shared_fcents(stream, [duplicate, duplicate, troe[1]])
+    key = tuple(duplicate.rate.falloff_coeffs)
+    assert names == {key: "lnFcent0"}
+    assert f"const amrex::Real lnFcent0 = {cu.ln_fcent(key)};" in stream.getvalue()
+    assert cu.ln_fcent(key, names) == "lnFcent0"
+    stream = io.StringIO()
+    assert cu.declare_shared_fcents(stream, troe[:1]) == {}
+    assert stream.getvalue() == ""
+
+
+PLOG_SUM = {
+    "equation": "H + HO2 <=> H2 + O2",
+    "type": "pressure-dependent-Arrhenius",
+    "rate-constants": [
+        {"P": "0.01 atm", "A": 1.54e09, "b": 1.35, "Ea": 2542.0},
+        {"P": "0.01 atm", "A": 1.0e-10, "b": 0.0, "Ea": 0.0},
+        {"P": "1.0 atm", "A": 2.67e12, "b": 0.47, "Ea": 5431.1},
+        {"P": "1.0 atm", "A": 1.0e-10, "b": 0.0, "Ea": 0.0},
+        {"P": "10.0 atm", "A": 9.25e22, "b": -2.6, "Ea": 12898.0},
+        {"P": "10.0 atm", "A": 1.24e05, "b": 2.52, "Ea": 3679.1},
+    ],
+}
+
+
+def test_ln_reduced_pressure_signs():
+    """ln(Pr) needs pre-exponential factors of the same sign, neither zero."""
+    reaction = ct.Solution("h2o2.yaml").reaction(21)
+    assert cu.uses_log_reduced_pressure(reaction)
+    ae = (0.0 * cc.ureg.joule / cc.ureg.kmol).to(cu.activation_energy_units())
+    pef = 2.0 * cc.ureg("m**3/mol/s")
+    expression = cu.ln_reduced_pressure(reaction, "lnC", pef, 0.0, ae, 8.0, 0.0, ae)
+    assert expression == f"lnC + ({math.log(4.0)!r})"
+    for low_pef, high in ((-8.0, 2.0), (8.0, -2.0), (8.0, 0.0), (0.0, 2.0)):
+        with pytest.raises(ValueError, match="H2O2"):
+            cu.ln_reduced_pressure(
+                reaction, "lnC", high * cc.ureg("m**3/mol/s"), 0.0, ae, low_pef, 0.0, ae
+            )
+
+
+def test_plog_summed_expressions(tmp_path):
+    """PLOG expressions at one pressure are summed, as in Cantera.
+
+    Regression test: CEPTR used only one of them, here the placeholders with
+    A = 1e-10 at 0.01 and 1 atm.
+    """
+    reactions = [PLOG_SUM]
+    mechanism = lidryer_with_reactions(tmp_path, reactions)
+    rates = mechanism.reaction(0).rate.rates
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    # 0.001 and 50 atm lie outside the tabulated 0.01 to 10 atm: Cantera 3.x,
+    # and CEPTR, use the end pressure there
+    for atm, end in ((0.001, 0.01), (50.0, 10.0)):
+        assert cu.plog_sum_code(rates, atm * cc.Patm_pa, one, aeuc) == (
+            cu.plog_sum_code(rates, end * cc.Patm_pa, one, aeuc)
+        )
+    for atm in (0.001, 0.01, 0.3, 1.0, 3.0, 10.0, 50.0):
+        pressure = atm * cc.Patm_pa
+        k_code, dlnk_code = cu.plog_sum_code(rates, pressure, one, aeuc)
+        for temp in (300.0, 1000.0, 2500.0):
+            env = {
+                "exp": math.exp,
+                "pow": math.pow,
+                "logT": math.log(temp),
+                "invT": 1.0 / temp,
+                "invT2": 1.0 / temp**2,
+            }
+            mechanism.TP = temp, pressure
+            k_ref = mechanism.forward_rate_constants[0]
+            assert math.isclose(eval(k_code, env), k_ref, rel_tol=1e-12), (atm, temp)
+            # dln(k)/dT against central differences
+            h = 1e-3 * temp
+            mechanism.TP = temp + h, pressure
+            k_p = mechanism.forward_rate_constants[0]
+            mechanism.TP = temp - h, pressure
+            k_m = mechanism.forward_rate_constants[0]
+            dlnk_ref = (math.log(k_p) - math.log(k_m)) / (2 * h)
+            assert math.isclose(eval(dlnk_code, env), dlnk_ref, rel_tol=1e-5)
+
+
+def test_plog_rate_negative_expression():
+    """A PLOG rate whose summed expressions include a negative A converts.
+
+    Regression test: plog_rate interpolated the single-expression form first,
+    which takes the log of A, and stopped with a math domain error between
+    and at the tabulated pressures.
+    """
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    atm = cc.Patm_pa
+    rates = [
+        (0.1 * atm, ct.ArrheniusRate(2.0e13, 0.0, 0.0)),
+        (1.0 * atm, ct.ArrheniusRate(3.0e13, 0.0, 0.0)),
+        (1.0 * atm, ct.ArrheniusRate(-1.0e12, 0.0, 0.0)),
+        (10.0 * atm, ct.ArrheniusRate(4.0e13, 0.0, 0.0)),
+    ]
+    # Between, at and next to the pressure with the negative expression
+    for pressure in (0.5 * atm, 1.0 * atm, 101324.99999999999, 2.0 * atm):
+        pef, _, _, sums = cu.plog_rate(rates, pressure, one, aeuc)
+        assert sums is not None
+        assert pef.m > 0
+
+
+def collider_logs(text):
+    """Return the logarithms of collider concentrations in generated code."""
+    return re.findall(r"log\((?:amrex::max\()?(?:Corr|alpha|tb\w*)\b[^;]*", text)
+
+
+def test_troe_collider_log_floored(tmp_path):
+    """Every collider whose log enters ln(Pr) is floored.
+
+    Regression test: H + O2 (+M) with N2 efficiency 0 has a collider of
+    exactly 0 in pure N2, so log(Corr) was -inf and its rates NaN.
+    """
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    # The (+N2) form floors Corr itself (see test_collider_floor_everywhere)
+    blocks = reaction_blocks(text, "H + O2 (+M) <=> HO2 (+M)")
+    logs = [log for block in blocks for log in collider_logs(block)]
+    shared = re.findall(r"const amrex::Real lntb\w* = ([^;]*);", text)
+    assert logs or shared
+    for log in logs + shared:
+        assert log.startswith(("log(amrex::max(", "lntb")), log
+
+
+def irreversible_collider_mechanism(tmp_path):
+    """Build a mechanism with irreversible three-body and falloff reactions."""
+    reactions = [
+        {
+            "equation": "H2 + M => H + H + M",
+            "type": "three-body",
+            "rate-constant": {"A": 4.577e19, "b": -1.4, "Ea": 1.0438e5},
+            "efficiencies": {"H2": 2.5, "H2O": 12.0},
+        },
+        {
+            "equation": "HO2 (+M) => H + O2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": {"A": 1.0e20, "b": -1.5, "Ea": 4.9e4},
+            "high-P-rate-constant": {"A": 1.0e14, "b": 0.0, "Ea": 4.9e4},
+            "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
+        },
+    ]
+    return lidryer_with_reactions(tmp_path, reactions)
+
+
+def test_irreversible_qr_zero(tmp_path):
+    """Irreversible collider reactions have qr = 0, without the Kc exponential.
+
+    Regression test: qr was Corr * k_f * exp(...) * (0.0), NaN where the
+    exponential overflows (single precision at low temperature).
+    """
+    mechanism = irreversible_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    for equation in ("H2 + M => 2 H + M", "HO2 (+M) => H + O2 (+M)"):
+        blocks = reaction_blocks(text, equation)
+        assert blocks
+        for block in blocks:
+            assert not re.search(r"qr\[\d+\] \*=", block), block
+            assert "* (0.0)" not in block, block
+        assert any("const amrex::Real qr = 0.0;" in b for b in blocks)
+
+
+def test_plog_sum_not_positive():
+    """A summed PLOG expression that is not positive is rejected."""
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    # k = 1e10 - 2e10 * exp(-Ea / (R T)) is negative above T = Ea / (R ln 2):
+    # 3.5e5 K for Ea = 2e9 J/kmol (accepted), 3500 K for Ea = 2e7 J/kmol
+    positive = ct.ArrheniusRate(1.0e10, 0.0, 0.0)
+    for ea, ok in ((2.0e9, True), (2.0e7, False)):
+        negative = ct.ArrheniusRate(-2.0e10, 0.0, ea)
+        rates = [(1.0e3, positive), (1.0e3, negative), (1.0e5, positive)]
+        if ok:
+            assert cu.plog_sum_code(rates, 1.0e3, one, aeuc) is not None
+        else:
+            with pytest.raises(ValueError, match="not positive"):
+                cu.plog_sum_code(rates, 1.0e3, one, aeuc)
+
+
+def test_fractional_coefficients_full_precision(tmp_path):
+    """Fractional coefficients keep full precision in the generated code.
+
+    Regression test: productionRate rounded them to six decimals.
+    """
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = [
+        {
+            "equation": "0.123456789 H2 + 0.0617283945 O2 => 0.123456789 H2O",
+            "rate-constant": {"A": 1.0e10, "b": 0.0, "Ea": 0.0},
+        }
+    ]
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    conv = converter.Converter(ct.Solution(fname), None, "homogeneous")
+    conv.writer()
+    text = conv.hdrname.read_text()
+    assert "0.123456789 * qdot" in text
+    assert "0.0617283945 * qdot" in text
+    assert "0.123457 * qdot" not in text and "0.061728 * qdot" not in text
+    assert "pow(amrex::max(sc[0], amrex::Real(0.0)), 0.123456789)" in text
 
 
 def test_air():
@@ -57,6 +612,62 @@ def test_dodecane_lu():
     conv = converter.Converter(mechanism, interface, chemistry)
     conv.writer()
     conv.formatter()
+
+
+def test_prefactors_not_integer_literals(tmp_path):
+    """Whole-number pre-exponential factors are floating-point literals.
+
+    Regression test: k_f = 38000000000 * (invT * invT) made clang warn in
+    single precision (-Wimplicit-const-int-float-conversion).
+    """
+    assert cu.real_literal(3.8e10) == "38000000000.0"
+    assert cu.real_literal(1.234e-5) == "1.234e-05"
+    assert cu.real_literal(1e16) == "1e+16"
+    # A copy: the converter writes next to the yaml
+    fname = tmp_path / "mechanism.yaml"
+    shutil.copy(mechanism_path("LiDryer") / "mechanism.yaml", fname)
+    conv = converter.Converter(ct.Solution(fname), None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert "k_f = 38000000000.0 * (invT * invT);" in text
+    assert not large_integer_literals(text)
+    # Troe temperatures, in Fcent and in the Jacobian's dln(Fcent)/dT
+    troe = {
+        "equation": "H + O2 (+M) <=> HO2 (+M)",
+        "type": "falloff",
+        "low-P-rate-constant": {"A": 4.0e19, "b": -1.4, "Ea": 0.0},
+        "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+        "Troe": {"A": 0.5, "T3": 30.0, "T1": 1.0e10, "T2": 9.924e9},
+    }
+    sub = tmp_path / "troe"
+    sub.mkdir()
+    conv = converter.Converter(lidryer_with_reactions(sub, [troe]), None, "homogeneous")
+    conv.writer()
+    assert not large_integer_literals((sub / "mechanism.H").read_text())
+
+
+def test_inversion_bounds_catch_nan(tmp_path):
+    """The temperature inversion's bound test stays true for a NaN guess.
+
+    clang-tidy would simplify !(t1 >= tmin && t1 <= tmax) to
+    t1 < tmin || t1 > tmax, which is false for a NaN: the line is exempt.
+    """
+    fname = tmp_path / "mechanism.yaml"
+    shutil.copy(mechanism_path("air") / "mechanism.yaml", fname)
+    converter.Converter(ct.Solution(fname), None, "homogeneous").writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    test = "if (!(t1 >= tmin && t1 <= tmax)) {"
+    assert text.count(test) == 2
+    exempt = r"// NOLINTNEXTLINE\(readability-simplify-boolean-expr\)\s*"
+    assert len(re.findall(exempt + re.escape(test), text)) == 2
+
+
+def large_integer_literals(text):
+    """Return the integer literals above 2^24 in generated code, not comments."""
+    code = "\n".join(line.split("//")[0] for line in text.split("\n"))
+    return [
+        m for m in re.findall(r"(?<![\w.\[])(\d+)(?![\w.\]])", code) if int(m) > 2**24
+    ]
 
 
 def test_kc_exp():
@@ -119,3 +730,323 @@ def test_kc_product_no_overflow():
                     value *= eval(factor, env)
                     assert math.isfinite(value) and value > 0.0
                 assert math.isclose(value, math.exp(sign * arg), rel_tol=1e-10)
+
+
+def test_kc_unit_conversions():
+    """Check the refC powers of the Kc unit conversions for any mole change."""
+    # The real symbolic conversion helpers, without building a mechanism
+    syms = SymbolicMath.__new__(SymbolicMath)
+    syms.refC_smp = symengine.Symbol("refC")
+    syms.refCinv_smp = symengine.Symbol("refCinv")
+    syms.remove_1 = False
+    refc = 2.0
+    env = {"refC": refc, "refCinv": 1.0 / refc, "pow": pow, "max": max}
+    subs = {syms.refC_smp: refc, syms.refCinv_smp: 1.0 / refc}
+
+    def cpp(expr):
+        expr = expr.replace("amrex::max", "max").replace("amrex::Real", "float")
+        return eval(expr, env)
+
+    # Integer mole changes, given as floats (as Cantera does) and as ints, and
+    # fractional ones, which go through pow in C++
+    integral = [(1, 2), (1, 3), (1, 4), (2, 1), (3, 1), (4, 1)]
+    moles = [(float(r), float(p)) for r, p in integral] + integral
+    moles += [(1, 1.5), (1, 2.5), (1, 2.75), (1.5, 1), (2.5, 1), (2.75, 1)]
+    for n_reac, n_prod in moles:
+        reaction = types.SimpleNamespace(
+            reactants={"A": n_reac}, products={"B": n_prod}
+        )
+        dim = n_prod - n_reac
+        # Kc = Kp * refC**dim, and fkc_conv_inv converts by its inverse
+        assert math.isclose(cpp(cu.kc_conv(reaction)), refc**dim)
+        conv, conv_smp = cu.fkc_conv_inv(reaction, syms)
+        assert math.isclose(cpp(conv), refc**-dim)
+        assert math.isclose(float(symengine.sympify(conv_smp).subs(subs)), refc**-dim)
+
+
+PLOG_YAML = """
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [H, O, Ar]
+  species: [{gri30.yaml/species: [H, O, OH, AR]}]
+  kinetics: gas
+  reactions: all
+reactions:
+- equation: %s
+  type: pressure-dependent-Arrhenius
+  rate-constants:
+  - {P: 0.01 atm, A: 1.0e12, b: 0, Ea: 0}
+  - {P: 1 atm, A: 1.0e13, b: 0, Ea: 0}
+"""
+
+
+@pytest.mark.parametrize("equation", ["H + O <=> OH", "H + O + AR <=> OH + AR"])
+def test_plog_detection(equation):
+    """PLOG reactions are found with and without a third body."""
+    mechanism = ct.Solution(yaml=PLOG_YAML % equation)
+    assert cri.has_plog_reactions(mechanism.reactions())
+    assert cri.ReactionInfo(mechanism, None).has_plog_reactions
+    assert not cri.has_plog_reactions(ct.Solution("h2o2.yaml").reactions())
+
+
+def test_parse_lst_file(tmp_path):
+    """Blank and comment lines in a mechanism list file are skipped."""
+    lst = tmp_path / "list_mech"
+    lst.write_text(
+        "# comment\n\nair/mechanism.yaml\n  \nplog/mechanism.yaml --plog=1e5\n\n"
+    )
+    names, pressures = parse_lst_file(lst)
+    assert names == [tmp_path / "air/mechanism.yaml", tmp_path / "plog/mechanism.yaml"]
+    assert pressures == [None, 1e5]
+
+    # A mechanism path may contain spaces
+    lst.write_text("my mechs/air/mechanism.yaml --plog=1e5\n")
+    names, pressures = parse_lst_file(lst)
+    assert names == [tmp_path / "my mechs/air/mechanism.yaml"]
+    assert pressures == [1e5]
+
+    lst.write_text("\nqss/mechanism.yaml qss/format.toml\n\n")
+    names, formats, pressures = parse_qss_lst_file(lst)
+    assert names == [tmp_path / "qss/mechanism.yaml"]
+    assert formats == [tmp_path / "qss/format.toml"]
+    assert pressures == [None]
+
+    # Malformed entries name the file and line
+    for text, parse in [
+        ("qss/mechanism.yaml\n", parse_qss_lst_file),
+        ("air/mechanism.yaml --plog=\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=1 atm\n", parse_lst_file),
+        ("air/mechanism.yaml --plog 1e5\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=inf\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=nan\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=-1e5\n", parse_lst_file),
+        ("air/mechanism.yaml --plog=0\n", parse_lst_file),
+        ("qss/mechanism.yaml qss/format.toml qss/skeletal.yaml\n", parse_qss_lst_file),
+    ]:
+        lst.write_text("# comment\n" + text)
+        with pytest.raises(ValueError, match=re.escape(f"{lst}:2: ")):
+            parse(lst)
+
+
+def test_pressure():
+    """-p, --plog= and the prompt take a finite, positive pressure."""
+    assert ceptr_cli.pressure(" 101325 ") == 101325.0
+    for value in ("inf", "nan", "-1e5", "0", "1 atm"):
+        with pytest.raises(ValueError):
+            ceptr_cli.pressure(value)
+
+
+def test_plog_pressure_missing(tmp_path):
+    """Without a PLOG pressure, the error names the mechanism."""
+    yaml_file = tmp_path / "plog_mech.yaml"
+    yaml_file.write_text(PLOG_YAML % "H + O <=> OH")
+    mechanism = ct.Solution(yaml_file)
+    with pytest.raises(ValueError, match=re.escape(str(yaml_file))):
+        converter.Converter(mechanism, None, "homogeneous")
+
+
+def test_sri_not_supported(tmp_path):
+    """An SRI falloff stops the conversion, with the reaction named."""
+    single_collider_mechanism(tmp_path)
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname) as f:
+        data = yaml.safe_load(f)
+    del data["reactions"][0]["Troe"]
+    data["reactions"][0]["SRI"] = {"A": 0.45, "B": 797.0, "C": 979.0}
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    with pytest.raises(NotImplementedError, match=re.escape("H + O2 (+M) <=> HO2")):
+        converter.Converter(ct.Solution(fname), None, "homogeneous")
+
+
+def test_process_qss_lst(tmp_path, monkeypatch):
+    """The list of qssa -lq may have comments, blank lines and --plog=."""
+    import ceptr.qssa as cq
+
+    calls = []
+    monkeypatch.setattr(cq, "process_qss", lambda *args: calls.append(args[:2]))
+    lst = tmp_path / "list_qss_mech"
+    lst.write_text(
+        "# comment\n\n"
+        "a/qssa.yaml a/qssa_input.toml a/skeletal.yaml a/non_qssa_list.yaml\n"
+        "b/qssa.yaml b/qssa_input.toml b/skeletal.yaml b/non_qssa_list.yaml"
+        " --plog=101325\n"
+    )
+    cq.process_qss_lst(lst, False, 0)
+    assert calls == [
+        (tmp_path / "a/skeletal.yaml", tmp_path / "a/non_qssa_list.yaml"),
+        (tmp_path / "b/skeletal.yaml", tmp_path / "b/non_qssa_list.yaml"),
+    ]
+    # convert -lq reads the same list, using the first two names
+    names, formats, pressures = parse_qss_lst_file(lst)
+    assert formats == [tmp_path / "a/qssa_input.toml", tmp_path / "b/qssa_input.toml"]
+    assert pressures == [None, 101325]
+
+    # qssa needs all four names
+    lst.write_text("a/qssa.yaml a/qssa_input.toml\n")
+    with pytest.raises(ValueError, match=re.escape(f"{lst}:1: expected 4 ")):
+        cq.process_qss_lst(lst, False, 0)
+
+
+def test_symbol_counts():
+    """symbol_counts agrees with sympy's count on CSE-like expressions."""
+    x0, x1, x2, sc = symengine.symbols("x0 x1 x2 sc")
+    exprs = [
+        x0,
+        2.5 * x0 * x1 + x0,
+        x0**2 / x1 + symengine.exp(-x0 * x2),
+        (x0 + x1) ** 3 * symengine.log(x1) - 1.0 / (x0 * x1 * sc),
+        x0 * x0 * x1 - x1 / x0 + x2**-1.5,
+        symengine.Integer(3),
+        symengine.RealDouble(1.5),
+    ]
+    for expr in exprs:
+        counts = symbol_counts(expr)
+        for sym in (x0, x1, x2, sc):
+            assert counts[sym] == sympy.sympify(expr).count(sym), (expr, sym)
+
+
+def test_qssa_visualize(tmp_path):
+    """The QSS graphs of qssa -v are drawn next to the mechanism (plot extra)."""
+    # Skipped without the plot extra, unless CI asks for it (CEPTR_REQUIRE_PLOT)
+    if not os.environ.get("CEPTR_REQUIRE_PLOT"):
+        for module in ("networkx", "matplotlib", "scipy"):
+            pytest.importorskip(module)
+    import matplotlib
+
+    import ceptr.qssa as cq
+
+    matplotlib.use("Agg")
+    copy_mechanism_inputs(
+        "CH4_lean_qss", ("skeletal.yaml", "non_qssa_list.yaml"), tmp_path
+    )
+    cq.process_qss(
+        str(tmp_path / "skeletal.yaml"),
+        str(tmp_path / "non_qssa_list.yaml"),
+        visualize=True,
+        method=2,
+    )
+    assert (tmp_path / "qssa_directed_graph.png").stat().st_size > 0
+    assert (tmp_path / "qssa_quadratic_graph.png").stat().st_size > 0
+    assert (tmp_path / "qssa.yaml").exists()
+
+
+QSS_INPUTS = ("skeletal.yaml", "non_qssa_list.yaml", "qssa_input.toml")
+
+# The command lines of the CI regeneration (convert -l; qssa -lq, convert -lq)
+# for one mechanism directory {d}
+CONVERT_COMMANDS = (["-m", "ceptr", "-f", "{d}/mechanism.yaml"],)
+QSS_COMMANDS = (
+    ["-m", "ceptr.qssa", "-f", "{d}/skeletal.yaml", "-n", "{d}/non_qssa_list.yaml"],
+    [
+        "-m", "ceptr", "-f", "{d}/qssa.yaml",
+        "--qss_format_input", "{d}/qssa_input.toml", "--qss_symbolic_jacobian",
+    ],
+)  # fmt: skip
+
+
+def copy_mechanism_inputs(mech_name, names, dest):
+    """Copy input files of a committed mechanism, leaving the committed files untouched."""
+    dest.mkdir(exist_ok=True)
+    for name in names:
+        (dest / name).write_bytes((mechanism_path(mech_name) / name).read_bytes())
+
+
+def run_with_hash_seed(commands, mech_name, inputs, out_dir, seed):
+    """Generate a copy of a mechanism with the CEPTR command lines; return the outputs."""
+    copy_mechanism_inputs(mech_name, inputs, out_dir)
+    for command in commands:
+        result = subprocess.run(
+            [sys.executable, *(arg.format(d=out_dir) for arg in command)],
+            env=dict(os.environ, PYTHONHASHSEED=str(seed)),
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            pytest.fail(
+                f"generating {mech_name} with PYTHONHASHSEED={seed} failed:\n"
+                f"{result.stderr}"
+            )
+    outputs = ["mechanism.H", "mechanism.cpp"] + (
+        ["qssa.yaml"] if "skeletal.yaml" in inputs else []
+    )
+    return {name: (out_dir / name).read_text() for name in outputs}
+
+
+def test_hash_seed_independence(tmp_path):
+    """The generated code does not depend on PYTHONHASHSEED.
+
+    posf10325 has reactions with a species on both sides with different
+    coefficients (e.g. CH3 + POSF10325 => ... + 0.7 CH3 + ...), which used to
+    give the production-rate writer tied sort keys, so the order of the wdot
+    updates followed the hash-randomised set order. CH4_lean_qss runs the QSS
+    reduction, the QSS group analysis and the symbolic Jacobian, whose set
+    iterations are now sorted as well.
+    """
+    cases = [
+        (CONVERT_COMMANDS, "posf10325", ("mechanism.yaml",), (0, 1, 2, 3)),
+        (QSS_COMMANDS, "CH4_lean_qss", QSS_INPUTS, (0, 1, 2)),
+    ]
+    # Independent interpreters: run them all at once
+    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
+        futures = {
+            (name, seed): pool.submit(
+                run_with_hash_seed,
+                commands,
+                name,
+                inputs,
+                tmp_path / f"{name}-{seed}",
+                seed,
+            )
+            for commands, name, inputs, seeds in cases
+            for seed in seeds
+        }
+        outputs = {key: future.result() for key, future in futures.items()}
+    for _, name, _, seeds in cases:
+        first = outputs[name, seeds[0]]
+        for seed in seeds[1:]:
+            for fname, text in outputs[name, seed].items():
+                # Cantera writes the current date into the qssa.yaml header
+                assert (
+                    compare_mechanism(fname, first[fname], text, max_units=0) == []
+                ), f"{name}/{fname} with PYTHONHASHSEED={seed} differs"
+
+
+def test_ch4_lean_qss(tmp_path):
+    """QSS reduction and conversion with the symbolic Jacobian of CH4_lean_qss.
+
+    Runs the same two stages as ``qssa -lq`` and ``convert -lq`` on a copy of
+    the mechanism inputs, so the committed files are left untouched.
+    """
+    mech_path = mechanism_path("CH4_lean_qss")
+    outputs = run_with_hash_seed(
+        QSS_COMMANDS, "CH4_lean_qss", QSS_INPUTS, tmp_path / "out", 0
+    )
+    # The reduction gives the committed qssa.yaml (apart from Cantera's header)
+    assert (
+        compare_mechanism(
+            "qssa.yaml", (mech_path / "qssa.yaml").read_text(), outputs["qssa.yaml"]
+        )
+        == []
+    )
+    header = outputs["mechanism.H"]
+
+    # Only the non-QSS species are transported, in the order of the list
+    non_qss = yaml.safe_load((mech_path / "non_qssa_list.yaml").read_text())["species"]
+    qss = [
+        s
+        for s in ct.Solution(mech_path / "skeletal.yaml").species_names
+        if s not in non_qss
+    ]
+    assert qss == ["CH2", "CH2(S)", "HCO", "CH2OH"]
+    defined = re.findall(r"^#define (\S+)_ID (\d+)$", header, flags=re.MULTILINE)
+    assert defined == [(s, str(i)) for i, s in enumerate(non_qss)]
+    assert f"#define NUM_QSSA_GAS_SPECIES {len(non_qss)} " in header
+    # The QSS species are solved for: arrays of their size, indices 0..3 used
+    sizes = set(re.findall(r"amrex::Real sc_qss\[(\d+)\];", header))
+    assert sizes == {str(len(qss))}
+    used = {int(i) for i in re.findall(r"(?<!Real )sc_qss\[(\d+)\]", header)}
+    assert used == set(range(len(qss)))
+    assert "aJacobian" in header
+    assert outputs["mechanism.cpp"]

@@ -1,0 +1,17 @@
+# The CodeQL configuration of PelePhysics, PeleC and PeleLMeX, through the
+# codeql action (.github/actions/codeql), which the codes call through their
+# PelePhysics submodule.
+name: "Pele CodeQL config"
+
+query-filters:
+  - exclude:
+      id: cpp/poorly-documented-function
+
+  # A database covers several builds, each with its own mechanism, so
+  # same-named functions (RTY2WDOT, bcnormal, ...) with arrays sized by
+  # different NUM_SPECIES/NVAR are conflated: false positives.
+  - exclude:
+      id: cpp/array-arg-size-mismatch
+  # Fixed-size arrays sized by NUM_SPECIES are the idiom for GPU kernels.
+  - exclude:
+      id: cpp/array-in-interface

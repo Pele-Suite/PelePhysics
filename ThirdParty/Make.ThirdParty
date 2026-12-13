@@ -7,7 +7,9 @@ ifeq ($(USE_CUDA),TRUE)
 else
   HOSTCC = $(COMP)
 endif
-configSpecificTPSuffix=$(shell cd $(PELE_PHYSICS_HOME)/ThirdParty; $(MAKE) -s tp_suffix AMREX_HOME=$(AMREX_HOME) USE_CUDA=$(USE_CUDA) USE_HIP=$(USE_HIP) USE_SYCL=$(USE_SYCL) PELE_USE_KLU=$(PELE_USE_KLU) PELE_USE_MAGMA=$(PELE_USE_MAGMA) PRECISION=$(PRECISION) DEBUG=$(DEBUG) COMP=$(COMP) NVCC=$(COMP) 2>/dev/null | tail -1)
+# MAKEFLAGS= : the sub-make only prints the suffix, whatever the flags of this
+# make (under make -n, GNU make 4.4 would otherwise pass -n on through $(shell))
+configSpecificTPSuffix=$(shell cd $(PELE_PHYSICS_HOME)/ThirdParty; MAKEFLAGS= $(MAKE) -s tp_suffix AMREX_HOME=$(AMREX_HOME) USE_CUDA=$(USE_CUDA) USE_HIP=$(USE_HIP) USE_SYCL=$(USE_SYCL) PELE_USE_KLU=$(PELE_USE_KLU) PELE_USE_MAGMA=$(PELE_USE_MAGMA) PRECISION=$(PRECISION) DEBUG=$(DEBUG) COMP=$(COMP) NVCC=$(COMP) 2>/dev/null | tail -1)
 REL_SUNDIALS_LIB_DIR := $(PELE_PHYSICS_HOME)/ThirdParty/INSTALL/$(configSpecificTPSuffix)/lib
 SUNDIALS_LIB_DIR := $(abspath $(lastword $(REL_SUNDIALS_LIB_DIR)))
 INCLUDE_LOCATIONS += $(SUNDIALS_LIB_DIR)/../include

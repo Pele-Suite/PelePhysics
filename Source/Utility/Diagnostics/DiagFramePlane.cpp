@@ -4,6 +4,7 @@
 #include "../MeshMap/MeshMapEvaluatorInputs.H"
 #include <AMReX_FPC.H>
 #include <AMReX_PlotFileUtil.H>
+#include <utility>
 
 void
 printLowerDimIntVect(
@@ -156,7 +157,7 @@ DiagFramePlane::prepare(
     }
     initDomain.setRange(AMREX_SPACEDIM - 1, 0, 1);
     initRealBox.setLo(AMREX_SPACEDIM - 1, 0.0);
-    initRealBox.setHi(AMREX_SPACEDIM - 1, dxlcl[2]);
+    initRealBox.setHi(AMREX_SPACEDIM - 1, dxlcl[AMREX_SPACEDIM - 1]);
     m_geomLev0.define(
       initDomain, initRealBox, a_geoms[0].Coord(),
       amrex::Array<int, AMREX_SPACEDIM>({AMREX_D_DECL(0, 0, 0)}));
@@ -235,8 +236,7 @@ DiagFramePlane::prepare(
         amrex::Print() << "DiagFramePlane: Dumping ghost cells because "
                           "requested location is "
                           "of bounds (" +
-                            m_diagfile + ")"
-                       << std::endl;
+                            m_diagfile + ")\n";
       }
       k0 = below ? domain.smallEnd(m_normal) : domain.bigEnd(m_normal);
       m_intwgt[lev][0] = below ? 1.0 : 0.0;
@@ -564,7 +564,7 @@ DiagFramePlane::VisMF2D(
   for (int i : pmap) {
     procsWithData.insert(i);
   }
-  if (static_cast<int>(procsWithData.size()) < nOutFiles) {
+  if (std::cmp_less(procsWithData.size(), nOutFiles)) {
     useSparseFPP = true;
     for (int it : procsWithData) {
       procsWithDataVector.push_back(it);
@@ -654,7 +654,7 @@ DiagFramePlane::Write2DMFHeader(
   const std::string& a_mf_name,
   amrex::VisMF::Header& hdr,
   int coordinatorProc,
-  MPI_Comm comm)
+  Comm comm)
 {
   const int myProc(amrex::ParallelDescriptor::MyProc(comm));
   if (myProc == coordinatorProc) {
@@ -725,7 +725,7 @@ DiagFramePlane::Find2FOffsets(
   amrex::VisMF::Header::Version /*whichVersion*/,
   amrex::NFilesIter& nfi,
   int nOutFiles,
-  MPI_Comm comm)
+  Comm comm)
 {
   bool groupSets = false;
 

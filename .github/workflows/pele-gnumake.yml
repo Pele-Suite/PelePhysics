@@ -1,0 +1,131 @@
+name: Pele-GNUmake
+
+# The GNUmake builds, shared by PelePhysics, PeleC and PeleLMeX: the builds
+# the codes' users make, which the CMake builds do not read (GNUmakefile,
+# Make.package). Each code lists its builds; each runs in a group of the
+# log, then optionally runs its executable for a few steps, and the job
+# summary has a row per build. Warnings are counted over all of them. A
+# call:
+#
+#   GNUmake:
+#     needs: Detect-Changes
+#     if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
+#     uses: Pele-Suite/PelePhysics/.github/workflows/pele-gnumake.yml@<sha>
+#     with:
+#       label: gcc, 2D and 3D, debug
+#       make-args: COMP=gnu USE_MPI=FALSE USE_CCACHE=TRUE DEBUG=TRUE
+#       setup: make -C Exec/RegTests/FlameSheet COMP=gnu USE_MPI=FALSE DEBUG=TRUE TPL
+#       builds: >-
+#         [{"dir": "Exec/RegTests/FlameSheet", "args": "DIM=2",
+#           "run": "./PeleLMeX2d.*.ex flamesheet-drm19-2d.inp amr.max_step=1 amr.plot_int=-1 amr.check_int=-1"}]
+#
+# <sha> is the commit of the code's PelePhysics submodule, as for Pele-CI.
+#
+# A build (builds, as JSON): dir (where make runs), and optionally args (its
+# make arguments, after make-args), label (its row; default dir and args)
+# and run (a command run in dir after the build). Each build ends with make
+# realclean, so that the next one in the same dir starts clean and the
+# runner keeps its disk.
+on:
+  workflow_call:
+    inputs:
+      pelephysics-path:
+        description: "PelePhysics in the caller's checkout, with its submodules: '.' for PelePhysics itself"
+        type: string
+        default: Submodules/PelePhysics
+      label:
+        description: The job's name, after GNUmake
+        type: string
+        default: build
+      name:
+        description: "A short name, unique among a code's GNUmake calls, for the job's ccache (letters, digits, '-'; '' for a code's only call)"
+        type: string
+        default: ''
+      make-args:
+        description: Make arguments of every build (e.g. COMP=gnu USE_CCACHE=TRUE)
+        type: string
+        default: ''
+      setup:
+        description: A command run once in the checkout before the builds (e.g. make TPL, or an AMReX library)
+        type: string
+        default: ''
+      builds:
+        description: The builds, as JSON (see the header)
+        type: string
+        required: true
+
+# Run steps with bash -eo pipefail, so a failing command stops the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  PP: ${{ inputs.pelephysics-path }}
+
+jobs:
+  GNUmake:
+    name: "GNUmake (${{ inputs.label }})"
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_LOG: ${{ github.workspace }}/build-output.txt
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Link PelePhysics
+        run: ln -sfn "${PP}" .pele-ci
+      - name: Set Up Ccache
+        uses: ./.pele-ci/.github/actions/setup-ccache
+        with:
+          key: ccache-${{ github.workflow }}-GNUmake${{ inputs.name && format('-{0}', inputs.name) || '' }}
+      - name: Setup
+        if: inputs.setup != ''
+        env:
+          SETUP: ${{ inputs.setup }}
+        run: eval "${SETUP}"
+      - name: Build
+        env:
+          BUILDS: ${{ inputs.builds }}
+          MAKE_ARGS: ${{ inputs.make-args }}
+          LABEL: ${{ inputs.label }}
+        run: |
+          logged_make=${GITHUB_WORKSPACE}/${PP}/.github/scripts/logged_make.sh
+          read -ra common <<< "${MAKE_ARGS}"
+          printf '### GNUmake (%s)\n\n| Build | |\n| --- | --- |\n' "${LABEL}" >> "${GITHUB_STEP_SUMMARY}"
+          # One line per build, fields separated by the unit separator (not
+          # whitespace, so that read keeps empty fields), on fd 3 so that a
+          # build or run command reading stdin does not take the next lines
+          while IFS=$'\x1f' read -r -u 3 dir args run label; do
+            read -ra extra <<< "${args}"
+            echo "::group::${label}"
+            ok=true status=built
+            if ! (cd "${dir}" && "${logged_make}" -j "$(nproc)" "${common[@]}" "${extra[@]}"); then
+              ok=false status=failed
+            elif [ -n "${run}" ] && ! (cd "${dir}" && eval "${run}"); then
+              ok=false status="built, run failed"
+            elif [ -n "${run}" ]; then
+              status="built and run"
+            fi
+            make -C "${dir}" realclean "${common[@]}" "${extra[@]}" > /dev/null || true
+            echo "::endgroup::"
+            if "${ok}"; then
+              echo "| ${label} | ${status} |" >> "${GITHUB_STEP_SUMMARY}"
+            else
+              echo "| ${label} | :x: ${status} |" >> "${GITHUB_STEP_SUMMARY}"
+              echo "::error title=GNUmake build failed::${label}: ${status}"
+              exit 1
+            fi
+          done 3< <(jq -r '.[] | [.dir, .args // "", .run // "", .label // ([.dir, .args // empty] | join(" "))] | join("\u001f")' <<< "${BUILDS}")
+      - name: Ccache Report
+        if: always()
+        run: |
+          ccache -s
+          du -hs "${HOME}/.cache/ccache"
+      - name: Save Ccache
+        uses: ./.pele-ci/.github/actions/save-ccache
+      # After Save Ccache, so that a warning does not stop the base branch
+      # saving its cache, and also after a failed build.
+      - name: Warnings Report
+        if: ${{ !cancelled() }}
+        run: '"${PP}/.github/scripts/count_warnings.sh" "${BUILD_LOG}"'

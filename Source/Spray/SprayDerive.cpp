@@ -1,5 +1,6 @@
 
 #include "SprayParticles.H"
+#include "SprayInterpolation.H"
 #ifdef AMREX_USE_EB
 #include <AMReX_EBFArrayBox.H>
 #endif
@@ -8,7 +9,10 @@ using namespace amrex;
 
 void
 SprayParticleContainer::computeDerivedVars(
-  MultiFab& mf_var, const int level, const int start_indx)
+  MultiFab& mf_var,
+  const int level,
+  const int start_indx,
+  const MultiFab* state)
 {
   auto derivePlotVarCount = m_sprayDeriveVars.size();
   AMREX_ALWAYS_ASSERT(mf_var.nComp() >= derivePlotVarCount);
@@ -46,8 +50,22 @@ SprayParticleContainer::computeDerivedVars(
   const int temp_indx = wfm_indx + 1;
   const int nump_indx = temp_indx + 1;
   const int vel_indx = nump_indx + 1;
+  const bool use_state = (state != nullptr);
+  AMREX_ASSERT(!use_state || OnSameGrids(level, *state));
+  const SprayComps SPI = m_sprayIndx;
   for (MyParIter pti(*this, level); pti.isValid(); ++pti) {
     const Long Np = pti.numParticles();
+    // The gas state, for the boiling temperature at the cell's pressure
+    Box state_box;
+    Array4<const Real> rhoarr, rhoYarr, Tarr, momarr, engarr;
+    if (use_state) {
+      state_box = (*state)[pti].box();
+      rhoarr = state->const_array(pti, SPI.rhoIndx);
+      rhoYarr = state->const_array(pti, SPI.specIndx);
+      Tarr = state->const_array(pti, SPI.utempIndx);
+      momarr = state->const_array(pti, SPI.momIndx);
+      engarr = state->const_array(pti, SPI.engIndx);
+    }
     const AoS& pbox = pti.GetArrayOfStructs();
     const ParticleType* pstruct = pbox().data();
     const SprayData* fdat = d_sprayData;
@@ -76,7 +94,27 @@ SprayParticleContainer::computeDerivedVars(
         for (int spf = 0; spf < SPRAY_FUEL_NUM; ++spf) {
           Y_part[spf] = p.rdata(SprayComps::pstateY + spf);
         }
-        const Real rho_part = fdat->liqprops.rho_mix(Y_part, T_part);
+        Real rho_part = 0.;
+        if (use_state) {
+          // The gas state of the particle's cell, and the liquid density at
+          // the boiling temperature limit there, as in the particle updates
+          GpuArray<IntVect, AMREX_D_PICK(2, 4, 8)> indx_array;
+          GpuArray<Real, AMREX_D_PICK(2, 4, 8)> weights;
+          for (int aindx = 0; aindx < AMREX_D_PICK(2, 4, 8); ++aindx) {
+            indx_array[aindx] = ijkc;
+            weights[aindx] = (aindx == 0) ? 1. : 0.;
+          }
+          GasPhaseVals gpv;
+          gpv.reset();
+          InterpolateGasPhase(
+            gpv, state_box, rhoarr, rhoYarr, Tarr, momarr, engarr,
+            indx_array.data(), weights.data(), fdat->eosparm, fdat);
+          Real cBoilT[SPRAY_FUEL_NUM];
+          fdat->calcBoilT(gpv, cBoilT);
+          rho_part = fdat->liqprops.rho_mix(Y_part, T_part, cBoilT);
+        } else {
+          rho_part = fdat->liqprops.rho_mix(Y_part, T_part);
+        }
         Real surf = M_PI * dia_part * dia_part;
         Real vol = M_PI / 6. * std::pow(dia_part, 3);
         Real pmass = vol * rho_part;
@@ -84,9 +122,10 @@ SprayParticleContainer::computeDerivedVars(
         Real curvol = cell_vol;
         Real face_area = AMREX_D_TERM(1., *dx[0], *dx[0]);
 #ifdef AMREX_USE_EB
-        if (!flags_array(ijkc).isRegular()) {
-          curvol /= volfrac_fab(ijkc);
-          face_area = bar_fab(ijkc);
+        if (flags_array(ijkc).isSingleValued()) {
+          curvol *= volfrac_fab(ijkc);
+          // The boundary area is normalized by the regular face area
+          face_area *= bar_fab(ijkc);
         }
 #endif
         Real film_hght = p.rdata(SprayComps::pstateFilmHght);
@@ -114,7 +153,7 @@ SprayParticleContainer::computeDerivedVars(
             for (int spf = 0; spf < SPRAY_FUEL_NUM; ++spf) {
               Gpu::Atomic::Add(
                 &vararr(ijkc, total_spec_indx + spf),
-                p.rdata(SprayComps::pstateY + spf) * pmass);
+                num_ppp * p.rdata(SprayComps::pstateY + spf) * pmass);
             }
           }
         } else {

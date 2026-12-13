@@ -114,13 +114,12 @@ ReactorArkode::init(int reactor_type, int /*ncells*/)
   }
 
   if (use_erkstep == 1) {
-    amrex::Print() << "  Using ERKStep" << std::endl;
+    amrex::Print() << "  Using ERKStep\n";
   } else {
-    amrex::Print() << "  Using ARKStep" << std::endl;
+    amrex::Print() << "  Using ARKStep\n";
   }
-  amrex::Print() << "  Using " << method_string << " method" << std::endl;
-  amrex::Print() << "  Using the " << controller_string << " controller"
-                 << std::endl;
+  amrex::Print() << "  Using " << method_string << " method\n";
+  amrex::Print() << "  Using the " << controller_string << " controller\n";
 
   if (atomic_reductions != 0) {
     amrex::Print() << "  Using atomic reductions\n";
@@ -129,6 +128,48 @@ ReactorArkode::init(int reactor_type, int /*ncells*/)
   }
 
   return (0);
+}
+
+void*
+ReactorArkode::integrate(
+  N_Vector y,
+  ARKODEUserData* user_data,
+  sunrealtype time,
+  sunrealtype time_out,
+  sunrealtype& time_reached)
+{
+  void* arkode_mem = nullptr;
+  if (use_erkstep == 0) {
+    arkode_mem = ARKStepCreate(
+      cF_RHS, nullptr, time, y, *amrex::sundials::The_Sundials_Context());
+    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
+    utils::set_sundials_solver_tols<Ordering>(
+      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
+      relTol, absTol, m_typ_vals, "arkstep", verbose);
+    ARKStepSetTableNum(
+      arkode_mem, ARKODE_DIRK_NONE, static_cast<ARKODE_ERKTableID>(rk_method));
+    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
+    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
+    BL_PROFILE_VAR(
+      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
+    ARKodeEvolve(arkode_mem, time_out, y, &time_reached, ARK_NORMAL);
+    BL_PROFILE_VAR_STOP(AroundARKEvolve);
+  } else {
+    arkode_mem =
+      ERKStepCreate(cF_RHS, time, y, *amrex::sundials::The_Sundials_Context());
+    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
+    utils::set_sundials_solver_tols<Ordering>(
+      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
+      relTol, absTol, m_typ_vals, "erkstep", verbose);
+    ERKStepSetTableNum(arkode_mem, static_cast<ARKODE_ERKTableID>(rk_method));
+    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
+    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
+    BL_PROFILE_VAR(
+      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
+    ARKodeEvolve(arkode_mem, time_out, y, &time_reached, ARK_NORMAL);
+    BL_PROFILE_VAR_STOP(AroundERKEvolve);
+  }
+  return arkode_mem;
 }
 
 int
@@ -195,37 +236,7 @@ ReactorArkode::react(
   sunrealtype time_init = time;
   sunrealtype time_out = time + dt_react;
 
-  void* arkode_mem = nullptr;
-  if (use_erkstep == 0) {
-    arkode_mem = ARKStepCreate(
-      cF_RHS, nullptr, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "arkstep", verbose);
-    ARKStepSetTableNum(
-      arkode_mem, ARKODE_DIRK_NONE, static_cast<ARKODE_ERKTableID>(rk_method));
-    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
-    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundARKEvolve);
-  } else {
-    arkode_mem =
-      ERKStepCreate(cF_RHS, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "erkstep", verbose);
-    ERKStepSetTableNum(arkode_mem, static_cast<ARKODE_ERKTableID>(rk_method));
-    int flag = ARKodeSetAdaptController(arkode_mem, sun_controller);
-    utils::check_flag(&flag, "ARKodeSetAdaptController", 1);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundERKEvolve);
-  }
+  void* arkode_mem = integrate(y, user_data, time, time_out, time_init);
 
 #ifdef MOD_REACTOR
   dt_react = time_init - time;
@@ -245,6 +256,10 @@ ReactorArkode::react(
     box, ncells, rY_in, T_in, rEner_in, rEner_src_in, FC_in, yvec_d,
     user_data->rhoe_init, d_nfe, dt_react);
 
+  // Wait for the kernels above before freeing what they read
+#ifdef AMREX_USE_GPU
+  utils::syncReactStreams(stream);
+#endif
   N_VDestroy(y);
   ARKodeFree(&arkode_mem);
 
@@ -327,30 +342,7 @@ ReactorArkode::react(
   sunrealtype time_init = time;
   sunrealtype time_out = time + dt_react;
 
-  void* arkode_mem = nullptr;
-  if (use_erkstep == 0) {
-    arkode_mem = ARKStepCreate(
-      cF_RHS, nullptr, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "arkstep", verbose);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ARKStepEvolve", AroundARKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundARKEvolve);
-  } else {
-    arkode_mem =
-      ERKStepCreate(cF_RHS, time, y, *amrex::sundials::The_Sundials_Context());
-    ARKodeSetUserData(arkode_mem, static_cast<void*>(user_data));
-    utils::set_sundials_solver_tols<Ordering>(
-      *amrex::sundials::The_Sundials_Context(), arkode_mem, user_data->ncells,
-      relTol, absTol, m_typ_vals, "erkstep", verbose);
-    BL_PROFILE_VAR(
-      "Pele::ReactorArkode::react():ERKStepEvolve", AroundERKEvolve);
-    ARKodeEvolve(arkode_mem, time_out, y, &time_init, ARK_NORMAL);
-    BL_PROFILE_VAR_STOP(AroundERKEvolve);
-  }
+  void* arkode_mem = integrate(y, user_data, time, time_out, time_init);
 #ifdef MOD_REACTOR
   dt_react = time_init - time;
   time = time_init;
@@ -373,6 +365,10 @@ ReactorArkode::react(
     print_final_stats(arkode_mem);
   }
 
+  // Wait for the kernels above before freeing what they read
+#ifdef AMREX_USE_GPU
+  utils::syncReactStreams(stream);
+#endif
   N_VDestroy(y);
   ARKodeFree(&arkode_mem);
 

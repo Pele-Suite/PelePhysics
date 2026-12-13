@@ -1,12 +1,21 @@
 """Write jacobian functions."""
 
 import copy
-from collections import Counter, OrderedDict
-from math import isclose
+from collections import OrderedDict
 
 import ceptr.constants as cc
 import ceptr.utilities as cu
 import ceptr.writer as cw
+
+
+def write_internal_energy_from_enthalpy(fstream, n_species):
+    """Write e_RT from h_RT: e/RT = h/RT - 1 for an ideal gas.
+
+    This saves evaluating the thermodynamic polynomials a second time.
+    """
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "e_RT[k] = h_RT[k] - 1.0;")
+    cw.writer(fstream, "}")
 
 
 def ajac(
@@ -18,9 +27,20 @@ def ajac(
     precond=False,
     syms=None,
 ):
-    """Write jacobian for a reaction."""
+    """Write aJacobian, or with precond aJacobian_precond.
+
+    With reactions, both wrap one template, aJacobian_impl<Precond>
+    (write_ajac_template), which the precond call writes first: the converter
+    writes aJacobian_precond before aJacobian.
+    """
     n_species = species_info.n_species
     n_reactions = mechanism.n_reactions
+
+    # Without reactions, and in the stubs that abort (QSS without the symbolic
+    # Jacobian, or no Jacobian), the arguments are unused
+    stub = species_info.n_qssa_species > 0 or not jacobian
+    if n_reactions > 0 and not stub and precond:
+        write_ajac_template(fstream, mechanism, species_info, reaction_info, syms)
 
     cw.writer(fstream)
     if precond:
@@ -28,33 +48,29 @@ def ajac(
     else:
         cw.writer(fstream, cw.comment("compute the reaction Jacobian"))
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    if n_reactions > 0:
-        if precond:
-            cw.writer(
-                fstream,
-                "void aJacobian_precond(amrex::Real *  J, const"
-                " amrex::Real *  sc, const amrex::Real T, const int HP)",
-            )
-        else:
-            cw.writer(
-                fstream,
-                "void aJacobian(amrex::Real * J, const amrex::Real * sc,"
-                " const amrex::Real T, const int consP)",
-            )
-    else:
-        if precond:
-            cw.writer(
-                fstream,
-                "void aJacobian_precond(amrex::Real *  J, const"
-                " amrex::Real *  /*sc*/, const amrex::Real /*T*/, const"
-                " int /*HP*/)",
-            )
-        else:
-            cw.writer(
-                fstream,
-                "void aJacobian(amrex::Real * J, const amrex::Real *"
-                " /*sc*/, const amrex::Real /*T*/, const int /*consP*/)",
-            )
+    function = "aJacobian_precond" if precond else "aJacobian"
+    flag = "HP" if precond else "consP"
+    if n_reactions > 0 and not stub:
+        cw.writer(
+            fstream,
+            f"void {function}(amrex::Real * AMREX_RESTRICT J,"
+            " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+            f" const int {flag})",
+        )
+        cw.writer(fstream, "{")
+        cw.writer(
+            fstream,
+            f"aJacobian_impl<{'true' if precond else 'false'}>(J, sc, T, {flag});",
+        )
+        cw.writer(fstream, "}")
+        return
+
+    j = "/*J*/" if stub else "J"
+    cw.writer(
+        fstream,
+        f"void {function}(amrex::Real * {j}, const amrex::Real * /*sc*/,"
+        f" const amrex::Real /*T*/, const int /*{flag}*/)",
+    )
     cw.writer(fstream, "{")
 
     cw.writer(fstream)
@@ -79,6 +95,7 @@ def ajac(
         )
         cw.writer(fstream, "amrex::Abort();")
     else:
+        # no reactions
         cw.writer(
             fstream,
             "#if defined(PELE_COMPILE_AJACOBIAN) || !defined(AMREX_USE_HIP)",
@@ -86,200 +103,249 @@ def ajac(
         cw.writer(fstream, f"for (int i=0; i<{(n_species + 1) ** 2}; i++) {{")
         cw.writer(fstream, "J[i] = 0.0;")
         cw.writer(fstream, "}")
-
-        if n_reactions > 0:
-            cw.writer(fstream)
-
-            cw.writer(fstream, f"amrex::Real wdot[{n_species}];")
-            cw.writer(fstream, "for (auto& val : wdot) {")
-            cw.writer(fstream, "val = 0.0;")
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, "const amrex::Real invT = 1.0 / T;")
-            cw.writer(fstream, "const amrex::Real invT2 = invT * invT;")
-            cw.writer(fstream, "const amrex::Real logT = log(T);")
-
-            cw.writer(fstream)
-
-            cw.writer(
-                fstream,
-                cw.comment("reference concentration: P_atm / (RT) in inverse mol/m^3"),
-            )
-            cw.writer(
-                fstream,
-                f"amrex::Real refC = {cc.Patm_pa:g} /"
-                f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} / T;",
-            )
-            cw.writer(fstream, "amrex::Real refCinv = 1.0 / refC;")
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, cw.comment("compute the mixture concentration"))
-            cw.writer(fstream, "amrex::Real mixture = 0.0;")
-            cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-            cw.writer(fstream, "mixture += sc[k];")
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, cw.comment("compute the Gibbs free energy"))
-            cw.writer(fstream, f"amrex::Real g_RT[{n_species}];")
-            cw.writer(fstream, "gibbs(g_RT, T);")
-            if species_info.n_qssa_species > 0:
-                cw.writer(
-                    fstream,
-                    f"amrex::Real g_RT_qss[{species_info.n_qssa_species}];",
-                )
-                cw.writer(fstream, "gibbs_qss(g_RT_qss, T);")
-            cu.write_gibbs_exp(fstream, mechanism, species_info)
-
-            cw.writer(fstream)
-
-            cw.writer(fstream, cw.comment("compute the species enthalpy"))
-            cw.writer(fstream, f"amrex::Real h_RT[{n_species}];")
-            cw.writer(fstream, "speciesEnthalpy(h_RT, T);")
-            if species_info.n_qssa_species > 0:
-                cw.writer(
-                    fstream,
-                    f"amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
-                )
-                cw.writer(fstream, "speciesEnthalpy_qss(h_RT_qss, T);")
-
-            if species_info.n_qssa_species > 0:
-                cw.writer(fstream)
-                cw.writer(fstream, cw.comment("Fill sc_qss here"))
-                cw.writer(
-                    fstream,
-                    f"amrex::Real sc_qss[{species_info.n_qssa_species}];",
-                )
-                cw.writer(
-                    fstream,
-                    "amrex::Real"
-                    f" kf_qss[{reaction_info.n_qssa_reactions}],"
-                    f" qf_qss[{reaction_info.n_qssa_reactions}],"
-                    f" qr_qss[{reaction_info.n_qssa_reactions}];",
-                )
-                cw.writer(fstream, "comp_k_f_qss(T, invT, logT, kf_qss);")
-                cw.writer(
-                    fstream,
-                    "comp_qss_coeff(kf_qss, qf_qss, qr_qss, sc, T, g_RT, g_RT_qss);",
-                )
-                cw.writer(fstream, "comp_sc_qss(sc_qss, qf_qss, qr_qss);")
-                cw.writer(fstream)
-
-            cw.writer(fstream)
-
-            cw.writer(
-                fstream,
-                "amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor, Corr, alpha;",
-            )
-            cw.writer(fstream, "amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;")
-            cw.writer(fstream, f"amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];")
-            cw.writer(fstream, "amrex::Real Pr, fPr, F, k_0, logPr;")
-            cw.writer(
-                fstream,
-                "amrex::Real logFcent, troe_c, troe_n, troePr_den, troePr, troe;",
-            )
-            cw.writer(fstream, "amrex::Real Fcent1, Fcent2, Fcent3, Fcent;")
-            cw.writer(fstream, "amrex::Real dlogFdc, dlogFdn, dlogFdcn_fac;")
-            cw.writer(
-                fstream,
-                "amrex::Real dlogPrdT, dlogfPrdT, dlogFdT, dlogFcentdT,"
-                " dlogFdlogPr, dlnCorrdT;",
-            )
-            cw.writer(fstream, "const amrex::Real ln10 = log(10.0);")
-            cw.writer(fstream, "const amrex::Real log10e = 1.0/log(10.0);")
-
-            for orig_idx, _ in reaction_info.idxmap.items():
-                reaction = mechanism.reaction(orig_idx)
-
-                cw.writer(
-                    fstream,
-                    cw.comment(f"reaction {orig_idx}: {reaction.equation}"),
-                )
-                ajac_reaction_d(
-                    fstream,
-                    mechanism,
-                    species_info,
-                    reaction_info,
-                    reaction,
-                    orig_idx,
-                    precond=precond,
-                    syms=syms,
-                )
-                cw.writer(fstream)
-
-            cw.writer(
-                fstream,
-                f"amrex::Real c_R[{n_species}], dcRdT[{n_species}], e_RT[{n_species}];",
-            )
-            cw.writer(fstream, "amrex::Real * eh_RT;")
-            if precond:
-                cw.writer(fstream, "if (HP == 1) {")
-            else:
-                cw.writer(fstream, "if (consP == 1) {")
-
-            cw.writer(fstream, "cp_R(c_R, T);")
-            cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-            cw.writer(fstream, "eh_RT = &h_RT[0];")
-
-            cw.writer(fstream, "}")
-            cw.writer(fstream, "else {")
-
-            cw.writer(fstream, "cv_R(c_R, T);")
-            cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-            cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
-            cw.writer(fstream, "eh_RT = &e_RT[0];")
-
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-
-            cw.writer(
-                fstream,
-                "amrex::Real cmix = 0.0, ehmix = 0.0, dcmixdT=0.0, dehmixdT=0.0;",
-            )
-            cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-            cw.writer(fstream, "cmix += c_R[k]*sc[k];")
-            cw.writer(fstream, "dcmixdT += dcRdT[k]*sc[k];")
-            cw.writer(fstream, "ehmix += eh_RT[k]*wdot[k];")
-            cw.writer(
-                fstream,
-                "dehmixdT += invT*(c_R[k]-eh_RT[k])*wdot[k] +"
-                f" eh_RT[k]*J[{n_species * (n_species + 1)}+k];",
-            )
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream)
-            cw.writer(fstream, "amrex::Real cmixinv = 1.0/cmix;")
-            cw.writer(fstream, "amrex::Real tmp1 = ehmix*cmixinv;")
-            cw.writer(fstream, "amrex::Real tmp3 = cmixinv*T;")
-            cw.writer(fstream, "amrex::Real tmp2 = tmp1*tmp3;")
-            cw.writer(fstream, "amrex::Real dehmixdc;")
-
-            cw.writer(fstream, cw.comment("dTdot/d[X]"))
-            cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-            cw.writer(fstream, "dehmixdc = 0.0;")
-            cw.writer(fstream, f"for (int m = 0; m < {n_species}; ++m) {{")
-            cw.writer(fstream, f"dehmixdc += eh_RT[m]*J[k*{n_species + 1}+m];")
-            cw.writer(fstream, "}")
-            cw.writer(
-                fstream,
-                f"J[k*{n_species + 1}+{n_species}] = tmp2*c_R[k] - tmp3*dehmixdc;",
-            )
-            cw.writer(fstream, "}")
-
-            cw.writer(fstream, cw.comment("dTdot/dT"))
-            cw.writer(
-                fstream,
-                f"J[{n_species * (n_species + 1) + n_species}] = -tmp1 +"
-                " tmp2*dcmixdT - tmp3*dehmixdT;",
-            )
         cw.writer(fstream, "#else")
         cw.writer(fstream, "amrex::Abort();")
         cw.writer(fstream, "#endif")
+
+    cw.writer(fstream, "}")
+
+
+def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=None):
+    """Write aJacobian_impl<Precond>, the body of aJacobian and aJacobian_precond.
+
+    The approximation (Precond, for aJacobian_precond) drops the dependence of
+    the third-body enhancements and the falloff blending on the concentrations;
+    its flag, passed as consP, is HP. Otherwise the two are the same, so one
+    body serves both, with the branches on Precond resolved at compile time.
+    """
+    n_species = species_info.n_species
+
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        cw.comment(
+            "the reaction Jacobian, or with Precond an approx to it:"
+            " aJacobian and aJacobian_precond"
+        ),
+    )
+    cw.writer(fstream, "template <bool Precond>")
+    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
+    cw.writer(
+        fstream,
+        "void aJacobian_impl(amrex::Real * AMREX_RESTRICT J,"
+        " const amrex::Real * AMREX_RESTRICT sc, const amrex::Real T,"
+        " const int consP)",
+    )
+    cw.writer(fstream, "{")
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        "#if defined(PELE_COMPILE_AJACOBIAN) || !defined(AMREX_USE_HIP)",
+    )
+    cw.writer(fstream, f"for (int i=0; i<{(n_species + 1) ** 2}; i++) {{")
+    cw.writer(fstream, "J[i] = 0.0;")
+    cw.writer(fstream, "}")
+    cw.writer(fstream)
+
+    cw.writer(fstream, f"amrex::Real wdot[{n_species}];")
+    cw.writer(fstream, "for (auto& val : wdot) {")
+    cw.writer(fstream, "val = 0.0;")
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, "const amrex::Real invT = 1.0 / T;")
+    cw.writer(fstream, "const amrex::Real invT2 = invT * invT;")
+    cw.writer(fstream, "[[maybe_unused]] const amrex::Real logT = log(T);")
+
+    cw.writer(fstream)
+
+    cw.writer(
+        fstream,
+        cw.comment("reference concentration: P_atm / (RT) in inverse mol/m^3"),
+    )
+    cw.writer(
+        fstream,
+        f"amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} / T;",
+    )
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real refCinv = 1.0 / refC;")
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, cw.comment("compute the mixture concentration"))
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real mixture = 0.0;")
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "mixture += sc[k];")
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, cw.comment("compute the Gibbs free energy"))
+    cw.writer(fstream, f"amrex::Real g_RT[{n_species}];")
+    cw.writer(fstream, "gibbs(g_RT, T);")
+    if species_info.n_qssa_species > 0:
+        cw.writer(
+            fstream,
+            f"amrex::Real g_RT_qss[{species_info.n_qssa_species}];",
+        )
+        cw.writer(fstream, "gibbs_qss(g_RT_qss, T);")
+    cu.write_gibbs_exp(fstream, mechanism, species_info)
+
+    cw.writer(fstream)
+
+    cw.writer(fstream, cw.comment("compute the species enthalpy"))
+    cw.writer(fstream, f"amrex::Real h_RT[{n_species}];")
+    cw.writer(fstream, "speciesEnthalpy(h_RT, T);")
+    if species_info.n_qssa_species > 0:
+        cw.writer(
+            fstream,
+            f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
+        )
+        cw.writer(fstream, "speciesEnthalpy_qss(h_RT_qss, T);")
+
+    if species_info.n_qssa_species > 0:
+        cw.writer(fstream)
+        cw.writer(fstream, cw.comment("Fill sc_qss here"))
+        cw.writer(
+            fstream,
+            f"amrex::Real sc_qss[{species_info.n_qssa_species}];",
+        )
+        cw.writer(
+            fstream,
+            "amrex::Real"
+            f" kf_qss[{reaction_info.n_qssa_reactions}],"
+            f" qf_qss[{reaction_info.n_qssa_reactions}],"
+            f" qr_qss[{reaction_info.n_qssa_reactions}];",
+        )
+        cw.writer(fstream, "comp_k_f_qss(T, invT, logT, kf_qss);")
+        cw.writer(
+            fstream,
+            "comp_qss_coeff(kf_qss, qf_qss, qr_qss, sc, T, g_RT, g_RT_qss);",
+        )
+        cw.writer(fstream, "comp_sc_qss(sc_qss, qf_qss, qr_qss);")
+        cw.writer(fstream)
+
+    cw.writer(fstream)
+
+    tb_names, log_names = cu.declare_shared_enhancements(
+        fstream,
+        map(mechanism.reaction, reaction_info.idxmap),
+        lambda r: cu.enhancement_d(mechanism, species_info, r),
+    )
+
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real phi_f, k_f, k_r, phi_r, Kc, q, q_nocor,"
+        " Corr, alpha;",
+    )
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;",
+    )
+    cw.writer(
+        fstream,
+        f"[[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];",
+    )
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real Pr, fPr, F, k_0, lnPr;")
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real lnFcent, troe_c, troe_n, troePr_den,"
+        " troePr, troe;",
+    )
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real Fcent1, Fcent2, Fcent3, Fcent;")
+    cw.writer(fstream, "[[maybe_unused]] amrex::Real dlnFdc, dlnFdn, dlnFdcn_fac;")
+    cw.writer(
+        fstream,
+        "[[maybe_unused]] amrex::Real dlnPrdT, dlnfPrdT, dlnFdT, dlnFcentdT,"
+        " dlnFdlnPr, dlnCorrdT;",
+    )
+
+    for orig_idx, _ in reaction_info.idxmap.items():
+        reaction = mechanism.reaction(orig_idx)
+
+        cw.writer(
+            fstream,
+            cw.comment(f"reaction {orig_idx}: {reaction.equation}"),
+        )
+        ajac_reaction_d(
+            fstream,
+            mechanism,
+            species_info,
+            reaction_info,
+            reaction,
+            orig_idx,
+            syms=syms,
+            tb_names=tb_names,
+            log_names=log_names,
+        )
+        cw.writer(fstream)
+
+    cw.writer(
+        fstream,
+        f"amrex::Real c_R[{n_species}], dcRdT[{n_species}], e_RT[{n_species}];",
+    )
+    cw.writer(fstream, "amrex::Real * eh_RT;")
+    cw.writer(fstream, "if (consP == 1) {")
+
+    cw.writer(fstream, "cp_R(c_R, T);")
+    cw.writer(fstream, "dcvpRdT(dcRdT, T);")
+    cw.writer(fstream, "eh_RT = &h_RT[0];")
+
+    cw.writer(fstream, "}")
+    cw.writer(fstream, "else {")
+
+    cw.writer(fstream, "cv_R(c_R, T);")
+    cw.writer(fstream, "dcvpRdT(dcRdT, T);")
+    write_internal_energy_from_enthalpy(fstream, n_species)
+    cw.writer(fstream, "eh_RT = &e_RT[0];")
+
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+
+    cw.writer(
+        fstream,
+        "amrex::Real cmix = 0.0, ehmix = 0.0, dcmixdT=0.0, dehmixdT=0.0;",
+    )
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "cmix += c_R[k]*sc[k];")
+    cw.writer(fstream, "dcmixdT += dcRdT[k]*sc[k];")
+    cw.writer(fstream, "ehmix += eh_RT[k]*wdot[k];")
+    cw.writer(
+        fstream,
+        "dehmixdT += invT*(c_R[k]-eh_RT[k])*wdot[k] +"
+        f" eh_RT[k]*J[{n_species * (n_species + 1)}+k];",
+    )
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+    cw.writer(fstream, "amrex::Real cmixinv = 1.0/cmix;")
+    cw.writer(fstream, "amrex::Real tmp1 = ehmix*cmixinv;")
+    cw.writer(fstream, "amrex::Real tmp3 = cmixinv*T;")
+    cw.writer(fstream, "amrex::Real tmp2 = tmp1*tmp3;")
+    cw.writer(fstream, "amrex::Real dehmixdc;")
+
+    cw.writer(fstream, cw.comment("dTdot/d[X]"))
+    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+    cw.writer(fstream, "dehmixdc = 0.0;")
+    cw.writer(fstream, f"for (int m = 0; m < {n_species}; ++m) {{")
+    cw.writer(fstream, f"dehmixdc += eh_RT[m]*J[k*{n_species + 1}+m];")
+    cw.writer(fstream, "}")
+    cw.writer(
+        fstream,
+        f"J[k*{n_species + 1}+{n_species}] = tmp2*c_R[k] - tmp3*dehmixdc;",
+    )
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream, cw.comment("dTdot/dT"))
+    cw.writer(
+        fstream,
+        f"J[{n_species * (n_species + 1) + n_species}] = -tmp1 +"
+        " tmp2*dcmixdT - tmp3*dehmixdT;",
+    )
+    cw.writer(fstream, "#else")
+    cw.writer(fstream, "amrex::Abort();")
+    cw.writer(fstream, "#endif")
 
     cw.writer(fstream, "}")
 
@@ -303,8 +369,8 @@ def ajac_symbolic(
     cw.writer(
         fstream,
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void "
-        " aJacobian(amrex::Real * J, amrex::Real * sc, amrex::Real T,"
-        " const int consP)",
+        " aJacobian(amrex::Real * AMREX_RESTRICT J,"
+        " amrex::Real * AMREX_RESTRICT sc, amrex::Real T, const int consP)",
     )
     cw.writer(fstream, "{")
 
@@ -337,7 +403,7 @@ def ajac_symbolic(
         cw.writer(fstream, "}")
 
     cw.writer(fstream, "const amrex::Real invT = 1.0 / T;")
-    cw.writer(fstream, "const amrex::Real logT = log(T);")
+    cw.writer(fstream, "[[maybe_unused]] const amrex::Real logT = log(T);")
     cw.writer(fstream)
 
     if n_reactions == 0:
@@ -349,11 +415,9 @@ def ajac_symbolic(
         )
         cw.writer(
             fstream,
-            f"const amrex::Real refC = {cc.Patm_pa:g} /"
-            f" {cc.R.to(cc.ureg.joule / (cc.ureg.mole / cc.ureg.kelvin)).m:g} *"
-            " invT;",
+            f"const amrex::Real refC = {cc.Patm_pa:g} / {cc.R_si:.15g} * invT;",
         )
-        cw.writer(fstream, "const amrex::Real refCinv = 1 / refC;")
+        cw.writer(fstream, "[[maybe_unused]] const amrex::Real refCinv = 1 / refC;")
 
     cw.writer(fstream, f"amrex::Real g_RT[{species_info.n_species}];")
     cw.writer(fstream, f"amrex::Real h_RT[{n_species}];")
@@ -364,7 +428,7 @@ def ajac_symbolic(
         )
         cw.writer(
             fstream,
-            f"amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
+            f"[[maybe_unused]] amrex::Real h_RT_qss[{species_info.n_qssa_species}];",
         )
         cw.writer(
             fstream,
@@ -488,7 +552,11 @@ def ajac_symbolic(
 
     cw.writer(fstream, "cv_R(c_R, T);")
     cw.writer(fstream, "dcvpRdT(dcRdT, T);")
-    cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
+    if n_reactions > 0:
+        # h_RT is computed only then
+        write_internal_energy_from_enthalpy(fstream, n_species)
+    else:
+        cw.writer(fstream, "speciesInternalEnergy(e_RT, T);")
     cw.writer(fstream, "eh_RT = &e_RT[0];")
 
     cw.writer(fstream, "}")
@@ -551,115 +619,48 @@ def ajac_reaction_d(
     reaction_info,
     reaction,
     orig_idx,
-    precond=False,
     syms=None,
+    tb_names=None,
+    log_names=(),
 ):
-    """Write jacobian of reaction."""
+    """Write jacobian of reaction.
+
+    tb_names maps the enhancements that several reactions share to the
+    variables that hold them (see cu.shared_enhancements), and log_names
+    are those whose logarithm is declared too (see cu.log_enhancements).
+    """
     n_species = species_info.n_species
     remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
 
-    if bool(reaction.orders):
-        dim = cu.phase_space_units(reaction.orders)
+    rp = cu.rate_params(mechanism, reaction)
+    third_body = rp.third_body
+    falloff = rp.falloff
+    is_troe = rp.is_troe
+    is_sri = rp.is_sri
+    pef, beta, ae = rp.pef, rp.beta, rp.ae
+    low_pef, low_beta, low_ae = rp.low_pef, rp.low_beta, rp.low_ae
+    plog = rp.plog
+    plog_sums = rp.plog_sums
+    if falloff:
+        comment = "a third-body and pressure-fall-off reaction"
+    elif plog and third_body:
+        comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
+    elif plog:
+        comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
+    elif third_body:
+        comment = "a third-body and non-pressure-fall-off reaction"
     else:
-        dim = cu.phase_space_units(reaction.reactants)
-    third_body = reaction.third_body is not None
-    if reaction.reaction_type == "pressure-dependent-Arrhenius":
-        plog = True
-    elif reaction.reaction_type == "three-body-pressure-dependent-Arrhenius":
-        if not third_body:
-            raise ValueError(f"Inconsistent reaction type in reaction {orig_idx}.")
-        plog = True
-    else:
-        plog = False
-    falloff = reaction.rate.type == "falloff"
-    is_troe = reaction.rate.sub_type == "Troe"
-    is_sri = reaction.rate.sub_type == "Sri"
-    is_lindemann = reaction.rate.sub_type == "Lindemann"
-    aeuc = cu.activation_energy_units()
-    if not third_body and not falloff and not plog:
-        # Case 3 !PD, !TB
-        cw.writer(
-            fstream,
-            cw.comment("a non-third-body and non-pressure-fall-off reaction"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-        pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-        beta = reaction.rate.temperature_exponent
-        ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif not falloff and not plog:
-        # Case 2 !PD, TB
-        cw.writer(
-            fstream,
-            cw.comment("a third-body and non-pressure-fall-off reaction"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-        pef = (reaction.rate.pre_exponential_factor * ctuc).to_base_units()
-        beta = reaction.rate.temperature_exponent
-        ae = (reaction.rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif not third_body and not falloff and plog:
-        # Case 4 PLOG
-        cw.writer(
-            fstream,
-            cw.comment("a non-third-body and non-pressure-fall-off reaction (PLOG)"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-        plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-            reaction.rate.rates, mechanism.P
-        )
-        pef = (plog_pef * ctuc).to_base_units()
-        beta = plog_beta
-        ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    elif third_body and not falloff and plog:
-        # Case 5 third body PLOG
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
-        plog_pef, plog_beta, plog_ae = cu.evaluate_plog(
-            reaction.rate.rates, mechanism.P
-        )
-        pef = (plog_pef * ctuc).to_base_units()
-        beta = plog_beta
-        ae = (plog_ae * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-    else:
-        # Case 1 PD, TB
-        cw.writer(
-            fstream,
-            cw.comment("a third-body and pressure-fall-off reaction"),
-        )
-        ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-        pef = (reaction.rate.high_rate.pre_exponential_factor * ctuc).to_base_units()
-        beta = reaction.rate.high_rate.temperature_exponent
-        ae = (
-            reaction.rate.high_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-        ).to(aeuc)
-
-        low_pef = (reaction.rate.low_rate.pre_exponential_factor * ctuc).to_base_units()
-        low_beta = reaction.rate.low_rate.temperature_exponent
-        low_ae = (
-            reaction.rate.low_rate.activation_energy * cc.ureg.joule / cc.ureg.kmol
-        ).to(aeuc)
-        if is_troe:
-            troe = reaction.rate.falloff_coeffs
-            ntroe = len(troe)
-        elif is_sri:
-            pass
-            # sri = reaction.rate.falloff_coeffs
-            # nsri = len(sri)
-        elif is_lindemann:
-            pass
-        else:
-            raise ValueError(
-                f"Unrecognized reaction rate type {reaction.rate.type},"
-                f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
-            )
+        comment = "a non-third-body and non-pressure-fall-off reaction"
+    cw.writer(fstream, cw.comment(comment))
+    if is_troe:
+        troe = rp.falloff_coeffs
+        ntroe = len(troe)
 
     has_alpha = False
     corr_s = ""
     if not third_body and not falloff:
         pass
-    elif (
-        not falloff
-        and len(reaction.third_body.efficiencies) == 1
-        and isclose(reaction.third_body.default_efficiency, 0.0)
-    ):
+    elif cu.is_explicit_collider(reaction):
         pass
     elif not falloff:
         corr_s = "alpha *"
@@ -675,33 +676,9 @@ def ajac_reaction_d(
     sum_nuk = 0
     all_reactants = copy.deepcopy(reaction.reactants)
     all_products = copy.deepcopy(reaction.products)
-    if reaction.third_body:
-        if len(reaction.third_body.efficiencies) == 1:
-            if isclose(reaction.third_body.default_efficiency, 0.0):
-                all_reactants = dict(
-                    sum(
-                        (
-                            Counter(x)
-                            for x in [
-                                all_reactants,
-                                reaction.third_body.efficiencies,
-                            ]
-                        ),
-                        Counter(),
-                    )
-                )
-                all_products = dict(
-                    sum(
-                        (
-                            Counter(x)
-                            for x in [
-                                all_products,
-                                reaction.third_body.efficiencies,
-                            ]
-                        ),
-                        Counter(),
-                    )
-                )
+    # The explicit collider is a reactant and a product of the rate of progress
+    all_reactants = cu.with_explicit_collider(reaction, all_reactants)
+    all_products = cu.with_explicit_collider(reaction, all_products)
 
     # Build rea_dict containing reaction species
     for symbol, coefficient in all_reactants.items():
@@ -786,7 +763,10 @@ def ajac_reaction_d(
             reaction,
             syms=None,
         )
-        cw.writer(fstream, f"alpha = {enhancement_d};")
+        if tb_names:
+            enhancement_d = tb_names.get(enhancement_d, enhancement_d)
+        cu.write_collider(fstream, "alpha", "alpha", enhancement_d, reaction)
+        ln_alpha = cu.ln_collider(enhancement_d, reaction, log_names, "alpha")
 
     # forward
     qss_ps = cu.qss_sorted_phase_space(
@@ -797,26 +777,8 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    cw.writer(fstream, f"k_f = {pef.m:.15g}")
-    if (ae.m == 0) and (beta == 0):
-        cw.writer(fstream, "           ;")
-    elif ae.m == 0:
-        cw.writer(
-            fstream,
-            f"            * exp({beta:.15g} * logT);",
-        )
-    elif beta == 0:
-        cw.writer(
-            fstream,
-            "            * exp(-"
-            f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-        )
-    else:
-        cw.writer(
-            fstream,
-            f"            * exp({beta:.15g} * logT -"
-            f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT);",
-        )
+    k_f, dlnkfdt, _ = cu.forward_rate_code(pef, beta, ae, plog_sums, beta_parens=False)
+    cw.writer(fstream, f"k_f = {k_f};")
     if remove_forward:
         cw.writer(fstream, cw.comment("Remove forward reaction"))
         cw.writer(
@@ -828,84 +790,33 @@ def ajac_reaction_d(
         )
         cw.writer(fstream, "dlnkfdT = 0.0;")
     else:
-        if (beta == 0) and (ae.m == 0):
-            cw.writer(
-                fstream,
-                "dlnkfdT = 0.0;",
-            )
-        elif ae.m == 0:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = {beta:.15g} * invT;",
-            )
-        elif beta == 0:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"dlnkfdT = {beta:.15g} * invT +"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;",
-            )
+        cw.writer(fstream, f"dlnkfdT = {dlnkfdt};")
 
     if falloff:
         cw.writer(fstream, cw.comment("pressure-fall-off"))
-        if low_beta == 0 and low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g};",
+        k_0, dlnk0dt, _ = cu.forward_rate_code(
+            low_pef, low_beta, low_ae, beta_parens=False
+        )
+        if is_troe:
+            ln_pr = cu.ln_reduced_pressure(
+                reaction,
+                ln_alpha,
+                pef,
+                beta,
+                ae,
+                low_pef.m,
+                low_beta,
+                low_ae,
             )
-        elif low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp({low_beta:.15g} * logT);",
-            )
-        elif low_beta == 0:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp(-({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g})"
-                " * invT);",
-            )
+            cw.writer(fstream, f"lnPr = {ln_pr};")
+            cw.writer(fstream, "Pr = exp(lnPr);")
         else:
-            cw.writer(
-                fstream,
-                f"k_0 = {low_pef.m * 10 ** 3 ** dim:.15g} *"
-                f" exp({low_beta:.15g} * logT -"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT);",
-            )
-        cw.writer(fstream, f"Pr = 1e-{int(dim * 6)} * alpha / k_f * k_0;")
+            cw.writer(fstream, f"k_0 = {k_0};")
+            cw.writer(fstream, "Pr = alpha / k_f * k_0;")
         cw.writer(fstream, "fPr = Pr / (1.0+Pr);")
-        if (low_beta == 0) and (low_ae.m == 0):
-            cw.writer(
-                fstream,
-                "dlnk0dT = 0.0;",
-            )
-        elif low_ae.m == 0:
-            cw.writer(
-                fstream,
-                f"dlnk0dT = {low_beta:.15g} * invT;",
-            )
-        elif low_beta == 0:
-            cw.writer(
-                fstream,
-                "dlnk0dT ="
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT2;",
-            )
-        else:
-            cw.writer(
-                fstream,
-                f"dlnk0dT = {low_beta:.15g} * invT +"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * low_ae).m:.15g}) *"
-                " invT2;",
-            )
-        cw.writer(fstream, "dlogPrdT = log10e*(dlnk0dT - dlnkfdT);")
-        cw.writer(fstream, "dlogfPrdT = dlogPrdT / (1.0+Pr);")
+        cw.writer(fstream, f"dlnk0dT = {dlnk0dt};")
+        cw.writer(fstream, "dlnPrdT = dlnk0dT - dlnkfdT;")
+        cw.writer(fstream, "dlnfPrdT = dlnPrdT / (1.0+Pr);")
         #
         if is_sri:
             cw.writer(fstream, cw.comment("SRI form"))
@@ -914,73 +825,72 @@ def ajac_reaction_d(
             cw.writer(fstream, cw.comment("Troe form"))
             troe = reaction.rate.falloff_coeffs
             ntroe = len(troe)
-            cw.writer(fstream, "logPr = log10(Pr);")
-            if abs(troe[1]) > 1.0e-100:
-                if troe[0] < 0:
-                    cw.writer(
-                        fstream,
-                        f"Fcent1 = (1.+{-troe[0]:.15g})*exp(-T/{troe[1]:.15g});",
-                    )
-                else:
-                    cw.writer(
-                        fstream,
-                        f"Fcent1 = (1.-{troe[0]:.15g})*exp(-T/{troe[1]:.15g});",
-                    )
-            else:
-                cw.writer(fstream, "Fcent1 = 0.;")
-            if abs(troe[2]) > 1.0e-100:
-                cw.writer(
-                    fstream,
-                    f"Fcent2 = {troe[0]:.15g} * exp(-T/{troe[2]:.15g});",
-                )
-            else:
-                cw.writer(fstream, "Fcent2 = 0.;")
+            # Exponentials that are exactly 0 or 1 at every temperature, and
+            # terms of coefficient 0, are folded (see cu.fcent_folds); the
+            # derivatives below keep them
+            a = troe[0]
+            c1 = f"(1.+{-a:.15g})" if a < 0 else f"(1.-{a:.15g})"
+            t2 = ""
             if ntroe == 4:
-                if troe[3] < 0:
-                    cw.writer(fstream, f"Fcent3 = exp({-troe[3]:.15g} * invT);")
+                t2 = cu.real_literal(-troe[3])
+            # (the term while it depends on T, its coefficient and value)
+            terms = [
+                (f"{c1}*exp(-T/{cu.real_literal(troe[1])})", c1, 1.0 - cu.literal(a)),
+                (
+                    f"{a:.15g} * exp(-T/{cu.real_literal(troe[2])})",
+                    f"{a:.15g}",
+                    cu.literal(a),
+                ),
+                (f"exp({t2} * invT)", "1.0", 1.0),
+            ]
+            for i, ((term, coefficient, value), e) in enumerate(
+                zip(terms, cu.fcent_folds(troe), strict=True), 1
+            ):
+                if value == 0.0 or e == 0.0:
+                    cw.writer(fstream, f"Fcent{i} = 0.;")
+                elif e == 1.0:
+                    cw.writer(fstream, f"Fcent{i} = {coefficient};")
                 else:
-                    cw.writer(fstream, f"Fcent3 = exp(-{troe[3]:.15g} * invT);")
-            else:
-                cw.writer(fstream, "Fcent3 = 0.;")
+                    cw.writer(fstream, f"Fcent{i} = {term};")
             cw.writer(fstream, "Fcent = Fcent1 + Fcent2 + Fcent3;")
-            cw.writer(fstream, "logFcent = log10(Fcent);")
-            cw.writer(fstream, "troe_c = -.4 - .67 * logFcent;")
-            cw.writer(fstream, "troe_n = .75 - 1.27 * logFcent;")
-            cw.writer(fstream, "troePr_den = 1.0 / (troe_n - .14*(troe_c + logPr));")
-            cw.writer(fstream, "troePr = (troe_c + logPr) * troePr_den;")
+            # In natural logarithms, as cu.write_troe: c, n and ln(Pr) are
+            # ln(10) times their log10 forms, which leaves troePr and
+            # dln(F)/dln(Pr) = dlog10(F)/dlog10(Pr) unchanged.
+            cw.writer(fstream, "lnFcent = log(Fcent);")
+            cw.writer(fstream, f"troe_c = {-0.4 * cc.LN10!r} - .67 * lnFcent;")
+            cw.writer(fstream, f"troe_n = {0.75 * cc.LN10!r} - 1.27 * lnFcent;")
+            cw.writer(fstream, "troePr_den = 1.0 / (troe_n - .14*(troe_c + lnPr));")
+            cw.writer(fstream, "troePr = (troe_c + lnPr) * troePr_den;")
             cw.writer(fstream, "troe = 1.0 / (1.0 + troePr*troePr);")
-            cw.writer(fstream, "F = exp(M_LN10 * logFcent * troe);")
+            cw.writer(fstream, "F = exp(lnFcent * troe);")
 
-            cw.writer(fstream, "dlogFcentdT = log10e/Fcent*( ")
+            cw.writer(fstream, "dlnFcentdT = 1.0/Fcent*( ")
             if abs(troe[1]) > 1.0e-100:
-                cw.writer(fstream, f"    -Fcent1/{troe[1]:.15g}")
+                cw.writer(fstream, f"    -Fcent1/{cu.real_literal(troe[1])}")
             if abs(troe[2]) > 1.0e-100:
-                cw.writer(fstream, f"    -Fcent2/{troe[2]:.15g}")
+                cw.writer(fstream, f"    -Fcent2/{cu.real_literal(troe[2])}")
             if ntroe == 4:
                 if abs(troe[3]) > 1.0e-100:
-                    cw.writer(fstream, f"    + Fcent3*{troe[3]:.15g}*invT2")
+                    cw.writer(fstream, f"    + Fcent3*{cu.real_literal(troe[3])}*invT2")
             cw.writer(fstream, ");")
 
             cw.writer(
                 fstream,
-                "dlogFdcn_fac = 2.0 * logFcent * troe*troe * troePr * troePr_den;",
+                "dlnFdcn_fac = 2.0 * lnFcent * troe*troe * troePr * troePr_den;",
             )
-            cw.writer(fstream, "dlogFdc = -troe_n * dlogFdcn_fac * troePr_den;")
-            cw.writer(fstream, "dlogFdn = dlogFdcn_fac * troePr;")
-            cw.writer(fstream, "dlogFdlogPr = dlogFdc;")
+            cw.writer(fstream, "dlnFdc = -troe_n * dlnFdcn_fac * troePr_den;")
+            cw.writer(fstream, "dlnFdn = dlnFdcn_fac * troePr;")
+            cw.writer(fstream, "dlnFdlnPr = dlnFdc;")
             cw.writer(
                 fstream,
-                "dlogFdT = dlogFcentdT*(troe - 0.67*dlogFdc -"
-                " 1.27*dlogFdn) + dlogFdlogPr * dlogPrdT;",
+                "dlnFdT = dlnFcentdT*(troe - 0.67*dlnFdc -"
+                " 1.27*dlnFdn) + dlnFdlnPr * dlnPrdT;",
             )
         else:
             cw.writer(fstream, cw.comment("Lindemann form"))
             cw.writer(fstream, "F = 1.0;")
-            if precond:
-                cw.writer(fstream, "// dlogFdlogPr is 0.0 and unused")
-            else:
-                cw.writer(fstream, "dlogFdlogPr = 0.0;")
-            cw.writer(fstream, "dlogFdT = 0.0;")
+            cw.writer(fstream, "dlnFdlnPr = 0.0;")
+            cw.writer(fstream, "dlnFdT = 0.0;")
 
     # reverse
     if not reaction.reversible:
@@ -1007,7 +917,7 @@ def ajac_reaction_d(
                 cw.writer(fstream, "q = alpha * q_nocor;")
 
         if falloff:
-            cw.writer(fstream, "dlnCorrdT = ln10*(dlogfPrdT + dlogFdT);")
+            cw.writer(fstream, "dlnCorrdT = dlnfPrdT + dlnFdT;")
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(
@@ -1054,12 +964,14 @@ def ajac_reaction_d(
                 if coefficient == 1.0:
                     terms.append(f"h_RT[{k}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT[{k}]")
+                    terms.append(f"{cu.format_number(coefficient)}*h_RT[{k}]")
             else:
                 if coefficient == 1.0:
                     terms.append(f"h_RT_qss[{k - n_species}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT_qss[{k - n_species}]")
+                    terms.append(
+                        f"{cu.format_number(coefficient)}*h_RT_qss[{k - n_species}]"
+                    )
         dlnkcdt_s += "-(" + " + ".join(terms) + ")"
         terms = []
         for symbol, coefficient in sorted(
@@ -1070,17 +982,19 @@ def ajac_reaction_d(
                 if coefficient == 1.0:
                     terms.append(f"h_RT[{k}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT[{k}]")
+                    terms.append(f"{cu.format_number(coefficient)}*h_RT[{k}]")
             else:
                 if coefficient == 1.0:
                     terms.append(f"h_RT_qss[{k - n_species}]")
                 else:
-                    terms.append(f"{coefficient:f}*h_RT_qss[{k - n_species}]")
+                    terms.append(
+                        f"{cu.format_number(coefficient)}*h_RT_qss[{k - n_species}]"
+                    )
         dlnkcdt_s += " + (" + " + ".join(terms) + ")"
         if sum_nuk > 0:
-            dlnkcdt_s += f" - {sum_nuk:f}"
+            dlnkcdt_s += f" - {cu.format_number(sum_nuk)}"
         elif sum_nuk < 0:
-            dlnkcdt_s += f" + {-sum_nuk:f}"
+            dlnkcdt_s += f" + {cu.format_number(-sum_nuk)}"
         dlnkcdt_s += ")"
         cw.writer(fstream, f"dlnKcdT = {dlnkcdt_s};")
 
@@ -1108,7 +1022,7 @@ def ajac_reaction_d(
                 cw.writer(fstream, "q = alpha * q_nocor;")
 
         if falloff:
-            cw.writer(fstream, "dlnCorrdT = ln10*(dlogfPrdT + dlogFdT);")
+            cw.writer(fstream, "dlnCorrdT = dlnfPrdT + dlnFdT;")
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(
@@ -1170,63 +1084,63 @@ def ajac_reaction_d(
             cw.writer(fstream, "k_r *= alpha;")
 
     if falloff:
-        if precond:
-            cw.writer(fstream, "dcdc_fac = 0.0;")
-        else:
-            cw.writer(fstream, "dcdc_fac = q/alpha*(1.0/(Pr+1.0) + dlogFdlogPr);")
+        # the approximation (Precond) leaves out the falloff's dependence on
+        # the concentrations
+        cw.writer(
+            fstream,
+            "dcdc_fac = Precond ? 0.0 : q/alpha*(1.0/(Pr+1.0) + dlnFdlnPr);",
+        )
     # elif has_alpha:
     #    cw.writer(fstream,'dcdc_fac = q_nocor;')
 
     if has_alpha or falloff:
-        if not precond:
-            cw.writer(fstream, "if (consP == 1) {")
+        # the approximation always takes the consP == 0 form
+        cw.writer(fstream, "if (!Precond && consP == 1) {")
 
-            for k in range(n_species):
-                dqdc_s = denhancement_d(mechanism, species_info, reaction, k, True)
-                if dqdc_s != "0":
-                    if falloff:
-                        if dqdc_s == "1":
-                            dqdc_s = "dcdc_fac"
-                        else:
-                            dqdc_s += "*dcdc_fac"
-                    elif has_alpha:
-                        if dqdc_s == "1":
-                            dqdc_s = "q_nocor"
-                        else:
-                            dqdc_s += "*q_nocor"
+        for k in range(n_species):
+            dqdc_s = denhancement_d(mechanism, species_info, reaction, k, True)
+            if dqdc_s != "0":
+                if falloff:
+                    if dqdc_s == "1":
+                        dqdc_s = "dcdc_fac"
+                    else:
+                        dqdc_s += "*dcdc_fac"
+                elif has_alpha:
+                    if dqdc_s == "1":
+                        dqdc_s = "q_nocor"
+                    else:
+                        dqdc_s += "*q_nocor"
 
-                dqdc_s = dqdc_d(
-                    fstream,
-                    mechanism,
-                    species_info,
-                    reaction,
-                    sorted_reactants,
-                    sorted_products,
-                    rea_dict,
-                    pro_dict,
-                    dqdc_s,
-                    k,
-                    remove_forward,
-                    reaction.orders,
-                    syms,
-                )
-                if dqdc_s:
-                    symb_k = species_info.all_species_list[k]
-                    cw.writer(fstream, cw.comment(f"d()/d[{symb_k}]"))
-                    cw.writer(fstream, f"dqdci = {dqdc_s};")
-                    #
-                    for m in sorted(all_dict.keys()):
-                        if all_dict[m][1] != 0:
-                            s1 = (
-                                f"J[{k * (n_species + 1) + m}] +="
-                                f" {all_dict[m][1]:.15g} * dqdci;"
-                            )
-                            s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
-                            s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/d[{symb_k}]")
-                            cw.writer(fstream, s1.ljust(30) + s2)
+            dqdc_s = dqdc_d(
+                fstream,
+                mechanism,
+                species_info,
+                reaction,
+                sorted_reactants,
+                sorted_products,
+                rea_dict,
+                pro_dict,
+                dqdc_s,
+                k,
+                remove_forward,
+                reaction.orders,
+                syms,
+            )
+            if dqdc_s:
+                symb_k = species_info.all_species_list[k]
+                cw.writer(fstream, f"dqdci = {dqdc_s};")
+                for m in sorted(all_dict.keys()):
+                    if all_dict[m][1] != 0:
+                        s1 = (
+                            f"J[{k * (n_species + 1) + m}] +="
+                            f" {all_dict[m][1]:.15g} * dqdci;"
+                        )
+                        s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
+                        s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/d[{symb_k}]")
+                        cw.writer(fstream, s1.ljust(30) + s2)
 
-            cw.writer(fstream, "}")
-            cw.writer(fstream, "else {")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "else {")
 
         for k in range(n_species):
             # for k in range(len(species_info.all_species_list)):
@@ -1260,7 +1174,9 @@ def ajac_reaction_d(
             )
             if dqdc_s:
                 cw.writer(fstream, f"dqdc[{k}] = {dqdc_s};")
-            elif precond:
+            else:
+                # dqdc is shared by all reactions: an entry left unwritten
+                # would keep the previous reaction's value
                 cw.writer(fstream, f"dqdc[{k}] = 0.0;")
 
         cw.writer(fstream, f"for (int k=0; k<{n_species}; k++) {{")
@@ -1271,8 +1187,7 @@ def ajac_reaction_d(
                 cw.writer(fstream, s1)
         cw.writer(fstream, "}")
 
-        if not precond:
-            cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
 
         for m in sorted(all_dict.keys()):
             if all_dict[m][1] != 0:
@@ -1302,7 +1217,6 @@ def ajac_reaction_d(
                 syms,
             )
             if dqdc_s:
-                cw.writer(fstream, cw.comment(f"d()/d[{all_wqss_dict[k][0]}]"))
                 cw.writer(fstream, f"dqdci = {dqdc_s};")
                 if (
                     reaction.reversible
@@ -1320,7 +1234,6 @@ def ajac_reaction_d(
                                 f"dwdot[{all_wqss_dict[m][0]}]/d[{all_wqss_dict[k][0]}]"
                             )
                             cw.writer(fstream, s1.ljust(30) + s2)
-        cw.writer(fstream, cw.comment("d()/dT"))
         for m in sorted(all_dict.keys()):
             if all_dict[m][1] != 0:
                 s1 = (
@@ -1394,36 +1307,26 @@ def dqdc_d(
 
 
 def denhancement_d(mechanism, species_info, reaction, kid, cons_p):
-    """Get enhancement gradient."""
-    third_body = reaction.third_body is not None
-    falloff = reaction.rate.type == "falloff"
-    if not third_body and not falloff:
-        raise ValueError("denhancement_d called for a reaction without a third body")
+    """Write the derivative of the collider concentration by species kid.
 
-    if not reaction.third_body:
-        raise NotImplementedError("FIXME")
-        species, coefficient = third_body
-        if species == "<mixture>":
-            if cons_p:
-                return "0"
-            else:
-                return "1"
-        elif species_info.ordered_idx_map[species] == kid:
-            return "1"
-        else:
-            return "0"
-    else:
-        efficiencies = reaction.third_body.efficiencies
-        if cons_p:
-            for _, (symbol, efficiency) in enumerate(efficiencies.items()):
-                if species_info.ordered_idx_map[symbol] == kid:
-                    return f"({efficiency:.15g} - 1)"
-            return "0"
-        else:
-            for _, (symbol, efficiency) in enumerate(efficiencies.items()):
-                if species_info.ordered_idx_map[symbol] == kid:
-                    return f"{efficiency:.15g}"
-            return "1"
+    With [M] = d * mixture + sum_k (eff_k - d) * [k] (see
+    cu.collider_coefficients), the derivative is eff_kid, the efficiency of
+    species kid (d if it is not listed). For constant pressure (cons_p) the
+    derivative is taken with the mixture concentration held fixed, which
+    gives eff_kid - d.
+    """
+    if reaction.third_body is None:
+        raise ValueError("denhancement_d called for a reaction without a third body")
+    default = reaction.third_body.default_efficiency
+    efficiencies = {
+        species_info.ordered_idx_map[symbol]: efficiency
+        for symbol, efficiency in reaction.third_body.efficiencies.items()
+    }
+    efficiency = efficiencies.get(kid, default)
+    value = efficiency - default if cons_p else efficiency
+    if value == 0:
+        return "0"
+    return f"{value:.15g}" if value > 0 else f"({value:.15g})"
 
 
 def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
@@ -1448,7 +1351,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
         if symbol not in species_info.qssa_species_list:
             if symbol == r:
                 if order > 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     if (order - 1) == 1.0:
                         conc = f"sc[{species_info.ordered_idx_map[symbol]}]"
                     else:
@@ -1461,22 +1364,22 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                         elif exponent == 0.5:
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
-                                f"std::sqrt(std::max(sc[{idx}], {cu.sc_cutoff(0.5)}))"
+                                f"std::sqrt(amrex::max(sc[{idx}], {cu.sc_cutoff(0.5)}))"
                             )
                         else:
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
-                                f"pow(std::max(sc[{idx}],"
-                                f" {cu.sc_cutoff(exponent)}),{exponent:f})"
+                                f"pow(amrex::max(sc[{idx}],"
+                                f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                             )
                     phi += [conc]
                 elif order < 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     exponent = order - 1.0
                     idx = species_info.ordered_idx_map[symbol]
                     conc = (
-                        f"pow(std::max(sc[{idx}],"
-                        f" {cu.sc_cutoff(exponent)}),{exponent:f})"
+                        f"pow(amrex::max(sc[{idx}],"
+                        f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                     )
                     phi += [conc]
             else:
@@ -1489,20 +1392,20 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                         )
                     elif order == 0.5:
                         conc = (
-                            f"std::sqrt(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                            f"std::sqrt(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
                             f" {cu.sc_cutoff(0.5)}))"
                         )
                     else:
                         conc = (
-                            f"pow(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
-                            f" {cu.sc_cutoff(order)}), {order:f})"
+                            f"pow(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                            f" {cu.sc_cutoff(order)}), {cu.format_number(order)})"
                         )
                 phi += [conc]
         # Symbol is in qssa_species_list
         else:
             if symbol == r:
                 if order > 1:
-                    phi += [f"{order:f}"]
+                    phi += [f"{cu.format_number(order)}"]
                     if (order - 1) == 1.0:
                         idx = (
                             species_info.ordered_idx_map[symbol]
@@ -1521,7 +1424,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                                 species_info.ordered_idx_map[symbol]
                                 - species_info.n_species
                             )
-                            conc = f"pow(sc_qss[{idx}],{exponent:f})"
+                            conc = f"pow(sc_qss[{idx}],{cu.format_number(exponent)})"
                     phi += [conc]
             else:
                 if order == 1.0:
@@ -1537,7 +1440,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                             species_info.ordered_idx_map[symbol]
                             - species_info.n_species
                         )
-                        conc = f"pow(sc_qss[{idx}], {order:f})"
+                        conc = f"pow(sc_qss[{idx}], {cu.format_number(order)})"
                 phi += [conc]
 
     if phi:

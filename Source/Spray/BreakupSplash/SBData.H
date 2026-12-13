@@ -115,7 +115,11 @@ struct SBVects
     amrex::Gpu::streamSynchronize();
   }
 
+  ~SBVects() = default;
   SBVects(const SBVects&) = delete;
+  SBVects& operator=(const SBVects&) = delete;
+  SBVects(SBVects&&) = delete;
+  SBVects& operator=(SBVects&&) = delete;
 
   void retrieve_data()
   {

@@ -7,7 +7,7 @@
  problem-specific SprayParticlesInitInsert.cpp file, when necessary.
 */
 
-std::ifstream&
+inline std::ifstream&
 GotoLine(std::ifstream& file, long int num)
 {
   file.seekg(std::ios::beg);
@@ -17,7 +17,7 @@ GotoLine(std::ifstream& file, long int num)
   return file;
 }
 
-void
+inline void
 SprayParticleContainer::sprayInjectionfromDPMFile(
   const amrex::Real time,
   SprayJet* spray_jet,
@@ -82,7 +82,7 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
       // If at the last dpm time
       if (m_verbose > 0) {
         amrex::Print() << "\nCollecting particle data at DPM time "
-                       << dummy_time << std::endl;
+                       << dummy_time << "\n";
       }
       if (
         dummy_time == spray_jet->m_cur_inj_dpm_time &&
@@ -100,7 +100,6 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
         if (spray_jet->is_dpm_periodic) {
 
           spray_jet->m_nxt_inj_dpm_time = spray_jet->dpm_intial_time();
-          // lineno_next_dpm_time_begin = lineno_first_dpm_time_begin;
         } else {
           amrex::Print() << "\nWARNING! No more injection time found in DPM "
                             "file. To continue the same injection again, set "
@@ -171,9 +170,9 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
             spray_jet->get_override_injection_plane_loc();
         }
 
-        spray_jet->transform_to_new_cs(
-          part_vel); // Transforming the particle velocity to user-specified
-                     // coordinate system
+        // Rotating the particle velocity to the user-specified coordinate
+        // system
+        spray_jet->rotate_to_new_cs(part_vel);
         AMREX_D_TERM(p.rdata(SprayComps::pstateVel) = (part_vel[0] + pmov1);
                      , // Setting the particle velocities
                      p.rdata(SprayComps::pstateVel + 1) = (part_vel[1] + pmov1);
@@ -189,7 +188,7 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
 
         p.rdata(SprayComps::pstateDia) = dia; // Setting the particle density
         p.rdata(SprayComps::pstateT) =
-          temperature;          // Setting the particle temperature
+          temperature; // Setting the particle temperature
         set_part_Y =            // NOLINT(clang-analyzer-deadcode.DeadStores)
           spray_jet             // NOLINT(clang-analyzer-deadcode.DeadStores)
             ->get_new_particle( // NOLINT(clang-analyzer-deadcode.DeadStores)
@@ -262,7 +261,7 @@ SprayParticleContainer::sprayInjectionfromDPMFile(
   Redistribute();
 }
 
-void
+inline void
 SprayParticleContainer::sprayInjection(
   const amrex::Real time,
   SprayJet* spray_jet,
@@ -433,7 +432,7 @@ SprayParticleContainer::sprayInjection(
   spray_jet->reset_sum();
 }
 
-amrex::IntVect
+inline amrex::IntVect
 unflatten_particles(const amrex::ULong idx, const amrex::IntVect& max_parts)
 {
   amrex::IntVect indx;
@@ -449,7 +448,7 @@ unflatten_particles(const amrex::ULong idx, const amrex::IntVect& max_parts)
   return indx;
 }
 
-void
+inline void
 SprayParticleContainer::uniformSprayInit(
   const amrex::IntVect num_part,
   const amrex::RealVect vel_part,
@@ -519,7 +518,8 @@ SprayParticleContainer::uniformSprayInit(
     p.id() = ParticleType::NextID();
     p.cpu() = amrex::ParallelDescriptor::MyProc();
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
-      p.pos(dir) = (amrex::Real(indx[dir]) + 0.5) * dx_part[dir];
+      p.pos(dir) =
+        Geom(level).ProbLo(dir) + (amrex::Real(indx[dir]) + 0.5) * dx_part[dir];
     }
     for (int n = 0; n < NSR_SPR; ++n) {
       p.rdata(n) = part_vals[n];

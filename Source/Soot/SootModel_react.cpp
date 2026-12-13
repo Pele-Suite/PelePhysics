@@ -16,8 +16,7 @@ SootModel::initializeReactData()
   // Be sure that all other member data has been filled
   AMREX_ASSERT(m_memberDataDefined);
   if (m_sootVerbosity >= 1) {
-    Print() << "SootModel::initializeReactData(): Filling reaction data"
-            << std::endl;
+    Print() << "SootModel::initializeReactData(): Filling reaction data\n";
   }
   /* Units are CGS
      Demonstration of reaction indices using a fake reaction

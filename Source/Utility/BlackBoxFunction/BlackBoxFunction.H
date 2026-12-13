@@ -80,6 +80,14 @@ public:
   AMREX_GPU_HOST_DEVICE
   virtual ~BlackBoxFunction() = default;
 
+protected:
+  // For the derived functions only: no slicing through a base reference
+  AMREX_GPU_HOST_DEVICE
+  BlackBoxFunction() = default;
+  BlackBoxFunction(const BlackBoxFunction&) = default;
+  BlackBoxFunction& operator=(const BlackBoxFunction&) = default;
+  BlackBoxFunction(BlackBoxFunction&&) = default;
+  BlackBoxFunction& operator=(BlackBoxFunction&&) = default;
 }; // class BlackBoxFunction
 
 } // namespace pele::physics
