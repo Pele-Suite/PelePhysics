@@ -1,4 +1,5 @@
 #include "mechanism.H"
+#include <AMReX_Array.H>
 const int rmap[NUM_REACTIONS] = {
   0,   1,   2,   3,   4,   5,   6,   7,   8,   9,   10,  11,  12,  13,  14,
   15,  16,  17,  18,  19,  20,  21,  22,  23,  24,  25,  26,  27,  28,  29,
@@ -520,7 +521,7 @@ progressRateFR(
   amrex::Real* q_f, amrex::Real* q_r, amrex::Real* sc, amrex::Real T)
 {
   const amrex::Real invT = 1.0 / T;
-  const amrex::Real logT = log(T);
+  [[maybe_unused]] const amrex::Real logT = log(T);
   // compute the Gibbs free energy
   amrex::Real g_RT[55];
   gibbs(g_RT, T);
@@ -609,16 +610,31 @@ CKSYMS_STR(amrex::Vector<std::string>& kname)
   kname[54] = "n2";
 }
 
-// compute the sparsity pattern of the chemistry Jacobian
-void
-SPARSITY_INFO(int* nJdata, const int* consP, int NCELLS)
+// the chemistry Jacobian (with precond its approximation) at 1500 K and uniform
+// concentrations, whose nonzeros are the sparsity pattern
+namespace {
+AMREX_NO_INLINE amrex::GpuArray<amrex::Real, 3136>
+sparsity_jacobian(const int consP, const bool precond)
 {
   amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
   amrex::GpuArray<amrex::Real, 55> conc = {0.0};
   for (int n = 0; n < 55; n++) {
     conc[n] = 1.0 / 55.000000;
   }
-  aJacobian(Jac.data(), conc.data(), 1500.0, *consP);
+  if (precond) {
+    aJacobian_precond(Jac.data(), conc.data(), 1500.0, consP);
+  } else {
+    aJacobian(Jac.data(), conc.data(), 1500.0, consP);
+  }
+  return Jac;
+}
+} // namespace
+
+// compute the sparsity pattern of the chemistry Jacobian
+void
+SPARSITY_INFO(int* nJdata, const int* consP, int NCELLS)
+{
+  const auto Jac = sparsity_jacobian(*consP, false);
 
   int nJdata_tmp = 0;
   for (int k = 0; k < 56; k++) {
@@ -636,12 +652,7 @@ SPARSITY_INFO(int* nJdata, const int* consP, int NCELLS)
 void
 SPARSITY_INFO_SYST(int* nJdata, const int* consP, int NCELLS)
 {
-  amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 55> conc = {0.0};
-  for (int n = 0; n < 55; n++) {
-    conc[n] = 1.0 / 55.000000;
-  }
-  aJacobian(Jac.data(), conc.data(), 1500.0, *consP);
+  const auto Jac = sparsity_jacobian(*consP, false);
 
   int nJdata_tmp = 0;
   for (int k = 0; k < 56; k++) {
@@ -664,12 +675,7 @@ SPARSITY_INFO_SYST(int* nJdata, const int* consP, int NCELLS)
 void
 SPARSITY_INFO_SYST_SIMPLIFIED(int* nJdata, const int* consP)
 {
-  amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 55> conc = {0.0};
-  for (int n = 0; n < 55; n++) {
-    conc[n] = 1.0 / 55.000000;
-  }
-  aJacobian_precond(Jac.data(), conc.data(), 1500.0, *consP);
+  const auto Jac = sparsity_jacobian(*consP, true);
 
   int nJdata_tmp = 0;
   for (int k = 0; k < 56; k++) {
@@ -692,12 +698,7 @@ SPARSITY_INFO_SYST_SIMPLIFIED(int* nJdata, const int* consP)
 void
 SPARSITY_PREPROC_CSC(int* rowVals, int* colPtrs, const int* consP, int NCELLS)
 {
-  amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 55> conc = {0.0};
-  for (int n = 0; n < 55; n++) {
-    conc[n] = 1.0 / 55.000000;
-  }
-  aJacobian(Jac.data(), conc.data(), 1500.0, *consP);
+  const auto Jac = sparsity_jacobian(*consP, false);
 
   colPtrs[0] = 0;
   int nJdata_tmp = 0;
@@ -722,12 +723,7 @@ void
 SPARSITY_PREPROC_CSR(
   int* colVals, int* rowPtrs, const int* consP, int NCELLS, int base)
 {
-  amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 55> conc = {0.0};
-  for (int n = 0; n < 55; n++) {
-    conc[n] = 1.0 / 55.000000;
-  }
-  aJacobian(Jac.data(), conc.data(), 1500.0, *consP);
+  const auto Jac = sparsity_jacobian(*consP, false);
 
   if (base == 1) {
     rowPtrs[0] = 1;
@@ -768,12 +764,7 @@ void
 SPARSITY_PREPROC_SYST_CSR(
   int* colVals, int* rowPtr, const int* consP, int NCELLS, int base)
 {
-  amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 55> conc = {0.0};
-  for (int n = 0; n < 55; n++) {
-    conc[n] = 1.0 / 55.000000;
-  }
-  aJacobian(Jac.data(), conc.data(), 1500.0, *consP);
+  const auto Jac = sparsity_jacobian(*consP, false);
 
   if (base == 1) {
     rowPtr[0] = 1;
@@ -824,12 +815,7 @@ void
 SPARSITY_PREPROC_SYST_SIMPLIFIED_CSC(
   int* rowVals, int* colPtrs, int* indx, const int* consP)
 {
-  amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 55> conc = {0.0};
-  for (int n = 0; n < 55; n++) {
-    conc[n] = 1.0 / 55.000000;
-  }
-  aJacobian_precond(Jac.data(), conc.data(), 1500.0, *consP);
+  const auto Jac = sparsity_jacobian(*consP, true);
 
   colPtrs[0] = 0;
   int nJdata_tmp = 0;
@@ -857,12 +843,7 @@ void
 SPARSITY_PREPROC_SYST_SIMPLIFIED_CSR(
   int* colVals, int* rowPtr, const int* consP, int base)
 {
-  amrex::GpuArray<amrex::Real, 3136> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 55> conc = {0.0};
-  for (int n = 0; n < 55; n++) {
-    conc[n] = 1.0 / 55.000000;
-  }
-  aJacobian_precond(Jac.data(), conc.data(), 1500.0, *consP);
+  const auto Jac = sparsity_jacobian(*consP, true);
 
   if (base == 1) {
     rowPtr[0] = 1;
