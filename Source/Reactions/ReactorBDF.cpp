@@ -18,7 +18,7 @@ namespace pele::physics::reactions {
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 get_rho_and_massfracs(
-  amrex::Real soln[NUM_SPECIES + 1],
+  const amrex::Real soln[NUM_SPECIES + 1],
   amrex::Real& rho,
   amrex::Real massfrac[NUM_SPECIES])
 {
@@ -36,8 +36,8 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 get_bdf_matrix_and_rhs(
   amrex::Real soln[NUM_SPECIES + 1],
   amrex::Real soln_n[NUM_SPECIES + 1],
-  amrex::Real soln_nm1[NUM_SPECIES + 1],
-  amrex::Real soln_nm2[NUM_SPECIES + 1],
+  const amrex::Real soln_nm1[NUM_SPECIES + 1],
+  const amrex::Real soln_nm2[NUM_SPECIES + 1],
   int reactor_type,
   int tstepscheme,
   amrex::Real dt,
@@ -52,7 +52,7 @@ get_bdf_matrix_and_rhs(
 #if !defined(AMREX_USE_GPU) || (NUM_SPECIES < 55)
   BDFParams bdfp;
 
-  const int consP = (reactor_type == ReactorTypes::h_reactor_type);
+  const int consP = (reactor_type == ReactorTypes::h_reactor_type) ? 1 : 0;
 
   amrex::Real rho;
   amrex::Real massfrac[NUM_SPECIES] = {0.0};
@@ -81,13 +81,12 @@ get_bdf_matrix_and_rhs(
     -bdfp.FCOEFFMAT[tstepscheme][0] *
     Jmat1d[(NUM_SPECIES + 1) * (NUM_SPECIES + 1) - 1];
 
-  // FIXME: need to change this to Ordering
-  utils::fKernelSpec<utils::YCOrder>(
+  utils::fKernelSpec<ReactorBDF::Ordering>(
     0, 1, current_time - time_init, reactor_type, soln, ydot, rhoe_init,
     rhoesrc_ext, rYsrc_ext);
 
   if (tstepscheme == TRPZSCHEME) {
-    utils::fKernelSpec<utils::YCOrder>(
+    utils::fKernelSpec<ReactorBDF::Ordering>(
       0, 1, current_time - time_init, reactor_type, soln_n, ydot_n, rhoe_init,
       rhoesrc_ext, rYsrc_ext);
   }
@@ -126,6 +125,21 @@ ReactorBDF::init(int reactor_type, int /*ncells*/)
   pp.query("bdf_gmres_precond", m_gmres_precond);
   pp.query("clean_init_massfrac", m_clean_init_massfrac);
   pp.query("bdf_scheme", m_tstepscheme);
+  if (m_tstepscheme < BDF1SCHEME || m_tstepscheme > BDF3SCHEME) {
+    amrex::Abort(
+      "ReactorBDF: bdf_scheme must be 0 (BDF1), 1 (trapezoidal), 2 (BDF2) or 3 "
+      "(BDF3)");
+  }
+  if (m_gmres_precond < NOPC || m_gmres_precond > SGSPC) {
+    amrex::Abort(
+      "ReactorBDF: bdf_gmres_precond must be 0 (none), 1 (Gauss-Jacobi) or 2 "
+      "(symmetric Gauss-Seidel)");
+  }
+  if (m_gmres_kspiters < 1 || m_gmres_kspiters > KSPSIZE) {
+    amrex::Abort(
+      "ReactorBDF: bdf_gmres_kspiters must be between 1 and the number of "
+      "equations, NUM_SPECIES + 1");
+  }
   return (0);
 }
 
@@ -146,6 +160,14 @@ ReactorBDF::react(
 {
 #if !defined(AMREX_USE_GPU) || (NUM_SPECIES < 55)
   BL_PROFILE("Pele::ReactorBDF::react()");
+
+  // No cells: nothing to do, and no 0/0 in the cost returned at the end
+  if (ncells <= 0) {
+#ifdef MOD_REACTOR
+    time += dt_react;
+#endif
+    return 0;
+  }
 
   amrex::Real time_init = time;
 #ifdef MOD_REACTOR
@@ -171,13 +193,17 @@ ReactorBDF::react(
     amrex::Gpu::hostToDevice, rX_src_in, rX_src_in + ncells, d_rX_src);
 
   // capture variables
-  const int captured_tstepscheme = m_tstepscheme;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_tstepscheme =
+    amrex::Clamp(m_tstepscheme, BDF1SCHEME, BDF3SCHEME);
   const int captured_reactor_type = m_reactor_type;
   const int captured_nsubsteps = m_nsubsteps;
   const amrex::Real captured_nonlin_tol = m_nonlin_tol;
   const amrex::Real captured_gmres_tol = m_gmres_tol;
   const int captured_gmres_restarts = m_gmres_restarts;
-  const int captured_gmres_kspiters = m_gmres_kspiters;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_gmres_kspiters =
+    amrex::Clamp(m_gmres_kspiters, 1, KSPSIZE);
   const int captured_nonlinear_iters = m_nonlinear_iters;
   const int captured_gmres_precond = m_gmres_precond;
 
@@ -203,7 +229,7 @@ ReactorBDF::react(
     amrex::Real rho = 0.0;
     amrex::Real massfrac[NUM_SPECIES] = {0.0};
     for (int i = 0; i < neq; i++) {
-      soln_n[i] = d_rY[icell * neq + i];
+      soln_n[i] = d_rY[utils::vec_index<Ordering>(i, icell, ncells)];
     }
     get_rho_and_massfracs(soln_n, rho, massfrac);
 
@@ -211,7 +237,7 @@ ReactorBDF::react(
     amrex::Real rhoesrc_ext[] = {d_rX_src[icell]};
 
     for (int sp = 0; sp < NUM_SPECIES; sp++) {
-      rYsrc_ext[sp] = d_rYsrc[icell * NUM_SPECIES + sp];
+      rYsrc_ext[sp] = d_rYsrc[utils::spec_index<Ordering>(sp, icell, ncells)];
     }
 
     for (int ii = 0; ii < neq; ii++) {
@@ -220,7 +246,7 @@ ReactorBDF::react(
       soln_nm2[ii] = soln_n[ii];
     }
 
-    int printflag = 0;
+    bool printflag = false;
     // if BDF2 use trapz or BDF1 for first step
     int first_tstepscheme =
       (captured_tstepscheme >= BDF2SCHEME) ? TRPZSCHEME : captured_tstepscheme;
@@ -233,8 +259,8 @@ ReactorBDF::react(
       int tstepscheme =
         (nsteps > schemechangestep) ? captured_tstepscheme : first_tstepscheme;
 
-      for (int ii = 0; ii < neq; ii++) {
-        dsoln0[ii] = 0.0;
+      for (amrex::Real& ds : dsoln0) {
+        ds = 0.0;
       }
       // non-linear iterations for each timestep
       for (int nlit = 0; nlit < captured_nonlinear_iters; nlit++) {
@@ -254,11 +280,7 @@ ReactorBDF::react(
         for (int ii = 0; ii < neq; ii++) {
           soln[ii] += dsoln[ii];
         }
-        amrex::Real norm = 0.0;
-        for (int ii = 0; ii < neq; ii++) {
-          norm += rhs[ii] * rhs[ii];
-        }
-        norm = std::sqrt(norm);
+        const amrex::Real norm = findnorm(rhs);
         if (norm <= captured_nonlin_tol) {
           break;
         }
@@ -279,7 +301,7 @@ ReactorBDF::react(
 
     // copy data back
     for (int sp = 0; sp < neq; sp++) {
-      d_rY[icell * neq + sp] = soln_n[sp];
+      d_rY[utils::vec_index<Ordering>(sp, icell, ncells)] = soln_n[sp];
     }
     d_rX[icell] = rhoe_init[0] + dt_react * rhoesrc_ext[0];
   });
@@ -337,13 +359,17 @@ ReactorBDF::react(
 #endif
 
   // capture variables
-  const int captured_tstepscheme = m_tstepscheme;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_tstepscheme =
+    amrex::Clamp(m_tstepscheme, BDF1SCHEME, BDF3SCHEME);
   const int captured_reactor_type = m_reactor_type;
   const int captured_nsubsteps = m_nsubsteps;
   const amrex::Real captured_nonlin_tol = m_nonlin_tol;
   const amrex::Real captured_gmres_tol = m_gmres_tol;
   const int captured_gmres_restarts = m_gmres_restarts;
-  const int captured_gmres_kspiters = m_gmres_kspiters;
+  // Checked in init; the clamp lets the analyzer see the bound
+  const int captured_gmres_kspiters =
+    amrex::Clamp(m_gmres_kspiters, 1, KSPSIZE);
   const int captured_nonlinear_iters = m_nonlinear_iters;
   const int captured_gmres_precond = m_gmres_precond;
 
@@ -399,7 +425,7 @@ ReactorBDF::react(
     }
 
     // begin timestepping
-    int printflag = 0;
+    bool printflag = false;
     // if BDF2 use trapz or BDF1 for first step
     int first_tstepscheme =
       (captured_tstepscheme >= BDF2SCHEME) ? TRPZSCHEME : captured_tstepscheme;
@@ -412,8 +438,8 @@ ReactorBDF::react(
       int tstepscheme =
         (nsteps > schemechangestep) ? captured_tstepscheme : first_tstepscheme;
 
-      for (int ii = 0; ii < neq; ii++) {
-        dsoln0[ii] = 0.0;
+      for (amrex::Real& ds : dsoln0) {
+        ds = 0.0;
       }
       // non-linear iterations for each timestep
       for (int nlit = 0; nlit < captured_nonlinear_iters; nlit++) {
@@ -434,11 +460,7 @@ ReactorBDF::react(
           soln[ii] += dsoln[ii];
         }
 
-        amrex::Real norm = 0.0;
-        for (int ii = 0; ii < neq; ii++) {
-          norm += rhs[ii] * rhs[ii];
-        }
-        norm = std::sqrt(norm);
+        const amrex::Real norm = findnorm(rhs);
         if (norm <= captured_nonlin_tol) {
           break;
         }

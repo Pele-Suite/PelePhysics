@@ -7,8 +7,6 @@
 #include <AMReX_Gpu.H>
 #include <AMReX_REAL.H>
 
-using namespace amrex::literals;
-
 namespace PeleRad {
 
 class PlanckMean
@@ -23,8 +21,10 @@ private:
 
   AMREX_GPU_HOST
   void read_kp_file(
-    std::string file_path, amrex::GpuArray<amrex::Real, 126UL>& file_data)
+    const std::string& file_path,
+    amrex::GpuArray<amrex::Real, 126UL>& file_data)
   {
+    using namespace amrex::literals;
     std::ifstream datastream(file_path);
     if (!datastream.is_open()) {
       amrex::Abort("PeleRad: Failed to open data file: " + file_path);
@@ -57,16 +57,19 @@ public:
   PlanckMean() = default;
 
   AMREX_GPU_HOST
-  PlanckMean(std::string data_path) { load(data_path); }
+  PlanckMean(const std::string& data_path) { load(data_path); }
 
   AMREX_GPU_HOST
   PlanckMean(PlanckMean const&) = delete;
 
   AMREX_GPU_HOST
   PlanckMean& operator=(PlanckMean const&) = delete;
+  PlanckMean(PlanckMean&&) = delete;
+  PlanckMean& operator=(PlanckMean&&) = delete;
+  ~PlanckMean() = default;
 
   AMREX_GPU_HOST
-  void load(std::string data_path)
+  void load(const std::string& data_path)
   {
     read_kp_file(data_path + "/kpl_co2.dat", kpco2_);
     read_kp_file(data_path + "/kpl_h2o.dat", kph2o_);

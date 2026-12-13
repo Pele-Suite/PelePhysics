@@ -130,8 +130,6 @@ public:
       }
     }
 
-    // num_layers = layer_vec.size();
-
     layers = new NNLayer*[num_layers];
     for (int i = 0; i < num_layers; i++) {
       layers[i] = layer_vec[i];
@@ -163,11 +161,9 @@ public:
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   NNModel(amrex::Real* nnrd_in, int* nnid_in)
+    : cmlm_net(static_cast<bool>(nnid_in[0]))
   {
-    cmlm_net = static_cast<bool>(nnid_in[0]);
-
     if (cmlm_net) {
-      // num_layers = 7;
       layers = new NNLayer*[num_layers];
       lsizes = new int[num_layers];
 
@@ -225,7 +221,7 @@ public:
   AMREX_GPU_HOST_DEVICE
   ~NNModel()
   {
-    for (int i = 0; i < num_layers; i++) {
+    for (int i = 0; layers != nullptr && i < num_layers; i++) {
       delete layers[i];
     }
     delete[] layers;
@@ -233,6 +229,12 @@ public:
     delete[] outvec0;
     delete[] outvec1;
   }
+
+  // Owns its layers
+  NNModel(const NNModel&) = delete;
+  NNModel& operator=(const NNModel&) = delete;
+  NNModel(NNModel&&) = delete;
+  NNModel& operator=(NNModel&&) = delete;
 
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
@@ -261,14 +263,14 @@ public:
 
   void print()
   {
-    amrex::Print() << "Number of layers: " << num_layers << std::endl;
-    amrex::Print() << "Input size: " << inpsize << std::endl;
-    amrex::Print() << std::endl;
-    amrex::Print() << "Outgoing Sizes:" << std::endl;
+    amrex::Print() << "Number of layers: " << num_layers << "\n";
+    amrex::Print() << "Input size: " << inpsize << "\n";
+    amrex::Print() << "\n";
+    amrex::Print() << "Outgoing Sizes:\n";
     for (int i = 0; i < num_layers; i++) {
-      amrex::Print() << layers[i]->nout << std::endl;
+      amrex::Print() << layers[i]->nout << "\n";
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << "\n";
   }
 
   AMREX_GPU_HOST_DEVICE
@@ -319,12 +321,11 @@ public:
   }
 
 private:
-  NNLayer** layers;
-  int* lsizes;
-  int inpsize;
-  // static constexpr int num_layers = 7;
-  amrex::Real* outvec0;
-  amrex::Real* outvec1;
+  NNLayer** layers{nullptr};
+  int* lsizes{nullptr};
+  int inpsize{0};
+  amrex::Real* outvec0{nullptr};
+  amrex::Real* outvec1{nullptr};
   bool cmlm_net;
 };
 

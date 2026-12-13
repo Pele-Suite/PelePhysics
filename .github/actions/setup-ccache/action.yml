@@ -1,0 +1,151 @@
+name: Set up ccache
+description: >-
+  Installs ccache and sets it up for the rest of the job, then restores the
+  cache. Pair with save-ccache at the end of the job. Shared by PelePhysics,
+  PeleC and PeleLMeX (through their PelePhysics submodule), so the caching
+  scheme is the same everywhere:
+  - only development saves (PRs restore development's cache), compressing
+    hard only then;
+  - keys end in -git-<sha>-<run id>-<attempt>, which CleanUpCache parses;
+  - save-ccache trims the cache to what the run used before saving, so
+    the default size limit (2G) is headroom, not saved space;
+  - the cache is ~/.cache/ccache on every runner. The unused ~/.cache/ctcache,
+    kept empty, stays in the path list: the list is part of the cache's
+    version, and the keep-caches refs PeleC and PeleLMeX pin restore with it.
+    Once those pins are bumped, drop it here, in save-ccache and in
+    keep-caches.yml together.
+inputs:
+  key:
+    description: The cache key without its -git-... suffix, unique per job. Start it with ccache-<workflow name>-, which CleanUpCache and KeepCaches look for (e.g. ccache-<workflow>-<job>-<matrix>).
+    required: true
+  save:
+    description: Whether save-ccache saves the cache.
+    default: ${{ github.ref == 'refs/heads/development' }}
+  depend:
+    description: >-
+      Whether to use ccache's depend mode: hash the headers the compiler lists
+      in its dependency file instead of the preprocessed source (as AMReX's
+      oneAPI jobs, where preprocessing is slow and misses often). The
+      dependency file (-MMD) leaves out system headers, so a runner-image
+      update to them (e.g. libstdc++) does not invalidate cached objects.
+    default: 'false'
+  amrex-dir:
+    description: >-
+      AMReX's checkout, for the ccache version its install script pins:
+      absolute, or relative to the workspace. Defaults to PelePhysics' own
+      submodule, next to this action.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Install ccache
+      shell: bash
+      env:
+        SAVE: ${{ inputs.save }}
+        KEY: ${{ inputs.key }}
+        DEPEND: ${{ inputs.depend }}
+        AMREX_DIR: ${{ inputs.amrex-dir }}
+      run: |
+        # The start of the run, for save-ccache's trim. The time itself, not
+        # a marker file: reading a file's time back (date -r, stat) differs
+        # between GNU and macOS.
+        echo "COMPILER_CACHE_START=$(date +%s)" >> "${GITHUB_ENV}"
+        # Also for the job's own steps: a cache saved alongside the ccache
+        # (e.g. a third-party install) uses the same condition.
+        echo "SAVE_CCACHE=${SAVE}" >> "${GITHUB_ENV}"
+        # Compress hard only when the cache is kept; a PR's new entries are
+        # discarded at the end of the job.
+        echo "CCACHE_COMPRESSLEVEL=$([ "${SAVE}" = true ] && echo 10 || echo 1)" >> "${GITHUB_ENV}"
+        # A limit that fits any Pele build:
+        # ccache evicts per subdirectory before the total reaches the limit,
+        # and a PR's level 1 entries are larger. save-ccache trims the saved
+        # cache to what the run used, so the headroom costs no cache space.
+        echo "CCACHE_MAXSIZE=2G" >> "${GITHUB_ENV}"
+        # For save-ccache. Not CCACHE_* names: ccache reads those.
+        echo "COMPILER_CACHE_KEY=${KEY}-git-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
+        # The same directories on every runner (ccache's own default differs
+        # on macOS), so that one path restores any of the caches. Both exist,
+        # so that the save finds every listed path.
+        echo "CCACHE_DIR=${HOME}/.cache/ccache" >> "${GITHUB_ENV}"
+        # The cache's paths, for the restore below and save-ccache (KeepCaches'
+        # default repeats them).
+        { echo "COMPILER_CACHE_PATH<<PATH_EOF"; echo "~/.cache/ccache"
+          echo "~/.cache/ctcache"; echo "PATH_EOF"; } >> "${GITHUB_ENV}"
+        mkdir -p "${HOME}/.cache/ccache" "${HOME}/.cache/ctcache"
+        # Only when wanted: ccache reads CCACHE_DEPEND as true whenever it is
+        # set, and rejects "false".
+        if [ "${DEPEND}" = true ]; then
+          echo "CCACHE_DEPEND=1" >> "${GITHUB_ENV}"
+        fi
+        # Paths under the workspace's parent are hashed relative to the
+        # compile's directory, so a build directory's name (e.g. a reference
+        # build's) does not stop it hitting another's entries.
+        echo "CCACHE_BASEDIR=$(dirname "${GITHUB_WORKSPACE}")" >> "${GITHUB_ENV}"
+        # Every CMake configure after this, the TPLs' (SUNDIALS) included,
+        # compiles through ccache.
+        for lang in C CXX CUDA HIP; do
+          echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache" >> "${GITHUB_ENV}"
+        done
+        # SUNDIALS writes its configure time into sundials_config.h
+        # (SUN_JOB_ID, SUN_JOB_START_TIME) unless these are set, which changes
+        # the header, and every file's ccache key with it, on every
+        # run. Non-zero: SUNDIALS tests them with if($ENV{...}), and 0 is false.
+        echo "CI_JOB_ID=1" >> "${GITHUB_ENV}"
+        echo "CI_JOB_STARTED_AT=1" >> "${GITHUB_ENV}"
+        source "${GITHUB_ACTION_PATH}/../../scripts/retry.sh"
+        if [ "${RUNNER_OS}" = Linux ]; then
+          if [ -z "${AMREX_DIR}" ]; then
+            AMREX_DIR="${GITHUB_ACTION_PATH}/../../../Submodules/amrex"
+          elif [ "${AMREX_DIR#/}" = "${AMREX_DIR}" ]; then
+            AMREX_DIR="${GITHUB_WORKSPACE}/${AMREX_DIR}"
+          fi
+          # AMReX's release of ccache, at the version its install script pins
+          # (cache entries hit only within a version). Not the script itself:
+          # its one wget is unchecked, and it ignores tar's status. curl
+          # retries any error, as the release CDN sometimes refuses the
+          # download (e.g. "618 jwt:expired"), and tar fails on a truncated
+          # archive. The release is built for x86_64 only.
+          CVER=$(sed -nE "s/^[[:space:]]*CVER=[\"']?([0-9][0-9.]*).*/\\1/p" \
+                   "${AMREX_DIR}/.github/workflows/dependencies/dependencies_ccache.sh" | sed -n 1p)
+          NAME="ccache-${CVER}-linux-x86_64"
+          dir=$(mktemp -d -p "${RUNNER_TEMP}")
+          if ! { [ -n "${CVER}" ] && [ "$(uname -m)" = x86_64 ] &&
+                 curl -fsSL --retry 4 --retry-delay 15 --retry-all-errors --max-time 60 \
+                   -o "${dir}/ccache.tar.xz" \
+                   "https://github.com/ccache/ccache/releases/download/v${CVER}/${NAME}.tar.xz" &&
+                 tar -xJf "${dir}/ccache.tar.xz" -C "${dir}" &&
+                 sudo install -m 0755 "${dir}/${NAME}/ccache" /usr/local/bin/ccache &&
+                 /usr/local/bin/ccache --version > /dev/null; }; then
+            # Use the distribution's ccache rather than fail the job (and
+            # remove a copy that does not run: /usr/local/bin comes first in
+            # PATH). Its entries must not replace development's cache
+            # (save-ccache would keep only them), so the cache is not saved,
+            # nor compressed hard.
+            echo "::warning::could not install AMReX's ccache release (version '${CVER}', $(uname -m)); using the distribution's ccache (fewer cache hits, cache not saved)"
+            sudo rm -f /usr/local/bin/ccache
+            { echo "COMPILER_CACHE_SAVE=false"; echo "CCACHE_COMPRESSLEVEL=1"; } >> "${GITHUB_ENV}"
+            install_distro() {
+              sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ccache > /dev/null
+            }
+            retry 3 "distribution ccache install" install_distro || true
+          fi
+          rm -rf "${dir}"
+        fi
+        if [ "${RUNNER_OS}" = macOS ] && ! command -v ccache > /dev/null; then
+          install_brew() {
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache > /dev/null
+          }
+          retry 3 "brew install ccache" install_brew || true
+        fi
+        # The job fails here only if there is no ccache at all.
+        ccache --version | sed -n 1p
+    - name: Restore ccache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ env.COMPILER_CACHE_PATH }}
+        key: ${{ env.COMPILER_CACHE_KEY }}
+        restore-keys: ${{ inputs.key }}-git-
+    - name: Zero the ccache statistics
+      shell: bash
+      # The restored cache carries earlier runs' counts: report this run's.
+      run: ccache -z

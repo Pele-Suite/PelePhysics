@@ -5,6 +5,8 @@
 #include <POneMulti.H>
 #include <POneMultiLevbyLev.H>
 
+#include "POneCheck.H"
+
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 initGasField(
   int i,
@@ -30,7 +32,8 @@ initGasField(
   amrex::Real z = plo[2] + (k + 0.5) * dx[2];
   z /= coef;
 #else
-  amrex::Real z = 0.0;
+  // A cross-section of the 3D flame near its peak temperature
+  amrex::Real z = 0.3;
 #endif
 
   amrex::Real r = std::sqrt((x - xc) * (x - xc) + (y - yc) * (y - yc));
@@ -78,8 +81,8 @@ actual_init_coefs(
   amrex::Array4<amrex::Real> const& rhs,
   amrex::Array4<amrex::Real> const& alpha,
   amrex::Array4<amrex::Real> const& beta,
-  amrex::Dim3 const& dlo,
-  amrex::Dim3 const& dhi,
+  amrex::Dim3 const& /*dlo*/,
+  amrex::Dim3 const& /*dhi*/,
   amrex::Box const& vbx,
   amrex::Array4<amrex::Real> const& absc,
   amrex::Array4<amrex::Real> const& T)
@@ -88,7 +91,8 @@ actual_init_coefs(
   if (vbx.contains(i, j, k)) {
     amrex::Real ka = amrex::max<amrex::Real>(0.01, absc(i, j, k) * 100);
     beta(i, j, k) = 1.0 / ka;
-    rhs(i, j, k) = 4.0 * ka * 5.67e-8 * std::pow(T(i, j, k), 4.0); // SI
+    rhs(i, j, k) =
+      4.0 * ka * pele::testing::sigma * std::pow(T(i, j, k), 4.0); // SI
     alpha(i, j, k) = ka;
   }
 }
@@ -98,14 +102,14 @@ actual_init_bc_coefs(
   int i,
   int j,
   int k,
-  amrex::Array4<amrex::Real> const& alpha,
+  amrex::Array4<amrex::Real> const& /*alpha*/,
   amrex::Array4<amrex::Real> const& beta,
   amrex::Array4<amrex::Real> const& robin_a,
   amrex::Array4<amrex::Real> const& robin_b,
   amrex::Array4<amrex::Real> const& robin_f,
   amrex::Dim3 const& dlo,
   amrex::Dim3 const& dhi,
-  amrex::Array4<amrex::Real> const& T)
+  amrex::Array4<amrex::Real> const& /*T*/)
 {
   // Robin BC
   bool robin_cell = false;
@@ -318,7 +322,9 @@ int
 main(int argc, char* argv[])
 {
   amrex::Initialize(argc, argv);
+  int status = 0;
   {
+    pele::testing::Checker check;
     amrex::ParmParse pp;
     PeleRad::AMRParam amrpp(pp);
     PeleRad::MLMGParam mlmgpp(pp);
@@ -356,7 +362,7 @@ main(int argc, char* argv[])
 
     std::cout << "construct the PDE ... \n";
 
-    if (composite_solve) {
+    if (composite_solve != 0) {
       PeleRad::POneMulti rte(
         mlmgpp, geom, grids, dmap, solution, rhs, acoef, bcoef, robin_a,
         robin_b, robin_f);
@@ -366,6 +372,12 @@ main(int argc, char* argv[])
         mlmgpp, ref_ratio, geom, grids, dmap, solution, rhs, acoef, bcoef,
         robin_a, robin_b, robin_f);
       rte.solve();
+    }
+
+    for (int ilev = 0; ilev < nlevels; ++ilev) {
+      pele::testing::check_solution(
+        check, solution[ilev], nullptr, temperature[ilev],
+        "level " + std::to_string(ilev) + ": ");
     }
 
     // plot results
@@ -395,7 +407,8 @@ main(int argc, char* argv[])
         geom, 0.0, amrex::Vector<int>(nlevels, 0),
         amrex::Vector<amrex::IntVect>(nlevels, amrex::IntVect{ref_ratio}));
     }
+    status = check.summary("POneMultiAF");
   }
   amrex::Finalize();
-  return (0);
+  return status;
 }

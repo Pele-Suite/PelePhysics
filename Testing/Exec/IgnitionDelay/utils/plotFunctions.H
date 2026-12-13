@@ -1,4 +1,4 @@
-void
+inline void
 plotResult(
   bool& do_plt,
   std::string& pltfile,

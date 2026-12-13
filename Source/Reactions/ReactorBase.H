@@ -89,8 +89,7 @@ public:
     const pele::physics::eos::EosParm<pele::physics::PhysicsType::eos_type>*
       d_eosparm)
   {
-    auto eos = pele::physics::PhysicsType::eos(h_eosparm);
-    if (eos.identifier() == "Manifold") {
+    if (pele::physics::PhysicsType::eos_type::identifier() == "Manifold") {
       amrex::Abort(
         "Manifold EOS only supported with ReactorRK64 and ReactorNull for now");
     } else {
@@ -99,15 +98,22 @@ public:
     }
   }
 
+  ReactorBase() = default;
   ~ReactorBase() override = default;
 
 protected:
+  // For the derived reactors only: no slicing through a base reference
+  ReactorBase(const ReactorBase&) = default;
+  ReactorBase& operator=(const ReactorBase&) = default;
+  ReactorBase(ReactorBase&&) = default;
+  ReactorBase& operator=(ReactorBase&&) = default;
+
   int verbose{0};
   amrex::GpuArray<amrex::Real, NUM_SPECIES + 1> m_typ_vals = {0.0};
   const pele::physics::eos::EosParm<pele::physics::PhysicsType::eos_type>*
-    m_h_eosparm;
+    m_h_eosparm{nullptr};
   const pele::physics::eos::EosParm<pele::physics::PhysicsType::eos_type>*
-    m_d_eosparm;
+    m_d_eosparm{nullptr};
 };
 } // namespace pele::physics::reactions
 #endif

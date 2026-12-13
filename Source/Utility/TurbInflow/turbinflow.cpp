@@ -50,6 +50,10 @@ read_meshmap_trailer(
     !g.has_map,
     "TurbInflow::init(): duplicate MESHMAP trailer in " + turb_header);
   const bool v2 = (token == "MESHMAP_V2");
+  std::string where = "TurbInflow::init(): ";
+  where += token;
+  where += " trailer in ";
+  where += turb_header;
   int kind[2] = {0, 0};
   for (int idim = 0; idim < 2; ++idim) {
     amrex::Real p = 0.0;
@@ -69,24 +73,17 @@ read_meshmap_trailer(
   }
   // !fail() rather than good(): a trailer that ends the file without a
   // final newline sets eofbit on its last value, and is still valid.
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!is.fail(), where + " is malformed");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    !is.fail(),
-    "TurbInflow::init(): malformed " + token + " trailer in " + turb_header);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    kind[0] == kind[1], "TurbInflow::init(): " + token + " trailer in " +
-                          turb_header +
-                          " names two different map kinds; a precursor has "
-                          "one map");
+    kind[0] == kind[1],
+    where + " names two different map kinds; a precursor has one map");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
     kind[0] >= static_cast<int>(MeshMapEvaluator::Kind::Identity) &&
       kind[0] <= static_cast<int>(MeshMapEvaluator::Kind::InteriorStretch),
-    "TurbInflow::init(): unknown map kind in " + token + " trailer of " +
-      turb_header);
+    where + " has an unknown map kind");
   for (int idim = 0; idim < 2; ++idim) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      g.map_xi_hi[idim] > g.map_xi_lo[idim], "TurbInflow::init(): " + token +
-                                               " trailer in " + turb_header +
-                                               " has xi_hi <= xi_lo");
+      g.map_xi_hi[idim] > g.map_xi_lo[idim], where + " has xi_hi <= xi_lo");
   }
   g.map.m_kind = static_cast<MeshMapEvaluator::Kind>(kind[0]);
   g.has_map = true;
@@ -99,8 +96,7 @@ read_meshmap_trailer(
     const amrex::Real dx_tr = L / static_cast<amrex::Real>(g.npboxcells[idim]);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::abs(dx_tr - g.dx[idim]) <= 1.0e-5 * g.dx[idim],
-      "TurbInflow::init(): " + token + " trailer of " + turb_header +
-        " gives a Xi extent inconsistent with the header's probsize");
+      where + " gives a Xi extent inconsistent with the header's probsize");
     g.dx[idim] = dx_tr;
     g.dxinv[idim] = 1.0 / dx_tr;
     g.pboxsize[idim] = L;
@@ -472,7 +468,7 @@ TurbInflow::file_sampler(
         amrex::Print() << "Reading new data because "
                        << (a_tp.istimeplanes ? "t" : "z") << " = " << z
                        << " is outside the range [" << a_tp.szlo << ", "
-                       << a_tp.szhi << ")" << std::endl;
+                       << a_tp.szhi << ")\n";
       }
       // Move in z, keeping the window of what was sampled over the last
       // chunk (which may shrink it) and starting a new record
@@ -827,6 +823,10 @@ TurbInflow::add_turb(
   const amrex::Orientation::Side& side)
 {
   AMREX_ALWAYS_ASSERT(turbinflow_initialized);
+  if constexpr (AMREX_SPACEDIM != 3) {
+    // init() already refused: there is no second transverse direction
+    return;
+  }
 
   // Uniform grid: build the cell-centre positions and defer to the
   // coordinate-based overload, which holds the single implementation.
@@ -939,11 +939,10 @@ TurbInflow::set_planes(TurbParm& a_tp, const amrex::Real z)
   }
   if (a_tp.verbose > 1) {
     amrex::Print() << "TurbInflow: planes " << a_tp.izlo << " to " << a_tp.izhi
-                   << std::endl
+                   << "\n"
                    << " --> now have interp data for range [" << a_tp.szlo
                    << ", " << a_tp.szhi << ") with current "
-                   << (a_tp.istimeplanes ? "t" : "z") << " = " << z
-                   << std::endl;
+                   << (a_tp.istimeplanes ? "t" : "z") << " = " << z << "\n";
   }
 }
 
@@ -1006,7 +1005,7 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Box& win)
         amrex::Print() << "   for d = " << n << " and k = " << k
                        << ": minval = " << tmp.min<amrex::RunOn::Host>(0)
                        << ", maxval = " << tmp.max<amrex::RunOn::Host>(0)
-                       << std::endl;
+                       << "\n";
       }
       // File point (i, j) of the plane is tmp's point smallEnd + (i, j)
       const amrex::Box src_win = amrex::shift(win, tmp.box().smallEnd());

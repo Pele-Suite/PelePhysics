@@ -93,12 +93,18 @@ struct BlackBoxFunctionFactory<BlackBoxFunction>
   AMREX_FORCE_INLINE
   ~BlackBoxFunctionFactory() { delete func; }
 
+  // Owns func
+  BlackBoxFunctionFactory(const BlackBoxFunctionFactory&) = delete;
+  BlackBoxFunctionFactory& operator=(const BlackBoxFunctionFactory&) = delete;
+  BlackBoxFunctionFactory(BlackBoxFunctionFactory&&) = delete;
+  BlackBoxFunctionFactory& operator=(BlackBoxFunctionFactory&&) = delete;
+
   AMREX_GPU_HOST_DEVICE
   AMREX_FORCE_INLINE
   BlackBoxFunction* get_func() const { return func; }
 
 private:
-  BlackBoxFunction* func;
+  BlackBoxFunction* func{nullptr};
 };
 } // namespace pele::physics
 #endif

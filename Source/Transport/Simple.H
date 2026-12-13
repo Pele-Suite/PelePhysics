@@ -150,7 +150,7 @@ struct BinaryDiffInv
     const amrex::Real Tloc,
     const bool /*need_eff*/,
     TransParm<EOSType, SimpleTransport> const* tparm,
-    F&& f) const
+    const F& f) const
   {
     for (int i = 0; i < NUM_SPECIES; ++i) {
       for (int j = NUM_SPECIES - 1; j > i; --j) {
@@ -178,7 +178,7 @@ struct BinaryDiffInv<eos::SRK>
     const amrex::Real Tloc,
     const bool need_eff,
     TransParm<eos::SRK, SimpleTransport> const* tparm,
-    F&& f) const
+    const F& f) const
   {
     for (int i = 0; i < NUM_SPECIES; ++i) {
       for (int j = NUM_SPECIES - 1; j > i; --j) {

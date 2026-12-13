@@ -1,0 +1,91 @@
+name: Pele-Docs
+
+# The documentation build and its GitHub Pages deploy, shared by
+# PelePhysics, PeleC and PeleLMeX: CMake builds the Sphinx site in the docs
+# directory (with -W, so a warning fails), the problem matcher annotates
+# Sphinx's warnings, and the base branch's pushes publish the site. A call
+# (the caller keeps its triggers):
+#
+#   Docs:
+#     permissions:
+#       contents: read
+#       pages: write     # the deploy
+#       id-token: write  # the deploy
+#     uses: Pele-Suite/PelePhysics/.github/workflows/pele-docs.yml@<sha>
+#
+# <sha> is the commit of the code's PelePhysics submodule, as for Pele-CI.
+# GitHub Pages publishes the uploaded site directly (Settings > Pages >
+# Source: GitHub Actions), with no gh-pages branch or repository write token.
+on:
+  workflow_call:
+    inputs:
+      docs-dir:
+        description: The docs' CMake project, in the caller's checkout
+        type: string
+        default: Docs
+      site:
+        description: The built site, in the docs' build directory
+        type: string
+        default: sphinx/html
+      python-packages:
+        description: Python packages the docs need, separated by spaces
+        type: string
+        default: sphinx sphinx_rtd_theme
+      base-branch:
+        description: The branch whose pushes publish the site
+        type: string
+        default: development
+
+permissions:
+  contents: read
+
+jobs:
+  Docs:
+    runs-on: ubuntu-24.04
+    outputs:
+      deploy: ${{ steps.deploy.outputs.deploy }}
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+      - name: Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Dependencies
+        env:
+          PACKAGES: ${{ inputs.python-packages }}
+        run: |
+          read -ra packages <<< "${PACKAGES}"
+          python3 -m pip install "${packages[@]}"
+      - name: Configure
+        run: cmake -B "${RUNNER_TEMP}/build-docs" "${GITHUB_WORKSPACE}/${{ inputs.docs-dir }}"
+      # Annotates Sphinx's warnings on the .rst files.
+      - uses: ammaraskar/sphinx-problem-matcher@1f74d6599f4a5e89a20d3c99aab4e6a70f7bda0f # v1.1
+      - name: Build
+        run: cmake --build "${RUNNER_TEMP}/build-docs"
+      - name: Deploy?
+        id: deploy
+        run: echo "deploy=${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', inputs.base-branch) && !github.event.repository.fork }}" >> "${GITHUB_OUTPUT}"
+      - name: Upload the Site
+        if: steps.deploy.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/build-docs/${{ inputs.site }}
+
+  Deploy:
+    needs: Docs
+    if: needs.Docs.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5

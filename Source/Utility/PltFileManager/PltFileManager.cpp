@@ -3,6 +3,7 @@
 #include <PltFileManagerBCFill.H>
 #include <AMReX_PlotFileUtil.H>
 #include <AMReX_FillPatchUtil.H>
+#include <memory>
 #include <utility>
 
 using namespace amrex;
@@ -83,37 +84,29 @@ PltFileManager::readGenericPlotfileHeader(const std::string& a_pltFileHeader)
   // Level 0 geometry
   Real prob_lo[AMREX_SPACEDIM];
   Real prob_hi[AMREX_SPACEDIM];
-  // Low coordinates of domain bounding box
-  std::getline(is, line);
-  {
+  // Reads the a_n values of the next Header line into a_vals, aborting
+  // when the line has another number of values or a non-numeric one
+  auto readValues = [&](auto* a_vals, int a_n, const std::string& a_what) {
+    std::getline(is, line);
     std::istringstream lis(line);
     int i = 0;
-    while (lis >> word) {
-      prob_lo[i++] = std::stod(word);
+    while (i < a_n && lis >> a_vals[i]) {
+      ++i;
     }
-  }
-
-  // High coordinates of domain bounding box
-  std::getline(is, line);
-  {
-    std::istringstream lis(line);
-    int i = 0;
-    while (lis >> word) {
-      prob_hi[i++] = std::stod(word);
+    if (i != a_n || lis >> word) {
+      amrex::Abort(
+        "PltFileManager: malformed " + a_what + " line in " + m_pltFile +
+        "/Header: expected " + std::to_string(a_n) + " values");
     }
-  }
+  };
+  // Low and high coordinates of the domain bounding box
+  readValues(prob_lo, AMREX_SPACEDIM, "prob_lo");
+  readValues(prob_hi, AMREX_SPACEDIM, "prob_hi");
 
   // Set up PltFile domain real box
   RealBox rb(prob_lo, prob_hi);
 
-  std::getline(is, line);
-  {
-    std::istringstream lis(line);
-    int i = 0;
-    while (lis >> word) {
-      m_refRatio[i++] = std::stoi(word);
-    }
-  }
+  readValues(m_refRatio.data(), m_nlevels - 1, "ref_ratio");
 
   // Get levels Domains
   Vector<Box> Domains(m_nlevels);
@@ -152,8 +145,8 @@ PltFileManager::readPlotFileMetaData()
 void
 PltFileManager::readPlotFileData()
 {
-  // Load the actual data
-  // TODO: only load a subset of the pltfile variables
+  // Load every variable of every level, kept until the manager is destroyed
+  // (fillPatchFromPlt otherwise reads only what each fill uses)
   for (int lev = 0; lev < m_nlevels; ++lev) {
     m_data[lev].define(m_grids[lev], m_dmaps[lev], m_nvars, 0);
     VisMF::Read(
@@ -162,6 +155,25 @@ PltFileManager::readPlotFileData()
   }
 
   m_dataLoaded = true;
+}
+
+void
+PltFileManager::readPlotFileComponents(
+  int a_lev, int a_comp, int a_ncomp, MultiFab& a_mf)
+{
+  a_mf.define(m_grids[a_lev], m_dmaps[a_lev], a_ncomp, 0);
+  VisMF vismf(MultiFabFileFullPrefix(a_lev, m_pltFile, level_prefix, "Cell"));
+  for (MFIter mfi(a_mf); mfi.isValid(); ++mfi) {
+    const Box& bx = mfi.validbox();
+    // Component by component: reading a whole box reads every variable of
+    // the plot file, which is slower even when several are wanted (as in
+    // amrex::PlotFileData::get)
+    for (int n = 0; n < a_ncomp; ++n) {
+      std::unique_ptr<FArrayBox> fab(vismf.readFAB(mfi.index(), a_comp + n));
+      a_mf[mfi].copy<RunOn::Device>(*fab, bx, 0, bx, n, 1);
+      auto eli = fab->elixir(); // fab's data lives until the copy is done
+    }
+  }
 }
 
 void
@@ -194,9 +206,11 @@ PltFileManager::fillPatchFromPlt(
   MultiFab& a_mf,
   int interp_type)
 {
-  // If we haven't yet, read the plot data on all levels
-  if (!m_dataLoaded) {
-    readPlotFileData();
+  if (a_lev == 0) {
+    // Ensure that the provided level 0 geometry is contained in the one
+    // we've read from the pltfile
+    AMREX_ALWAYS_ASSERT(
+      m_geoms[0].ProbDomain().contains(a_level_geom.ProbDomain(), 0.0000001));
   }
 
   Vector<BCRec> dummyBCRec(nComp);
@@ -214,140 +228,92 @@ PltFileManager::fillPatchFromPlt(
     }
   }
 
-  // Interpolator (need EB version ?)
-  InterpBase* mapper;
-  if (interp_type == 1) {
-    mapper = &mf_cell_cons_interp;
-  } else {
-    mapper = &mf_pc_interp;
+  const IntVect ourSize = a_level_geom.Domain().size();
+  const IntVect lev0Size = m_geoms[0].Domain().size();
+  if (!ourSize.allGE(lev0Size)) {
+    // We don't handle averaging_down (TODO ?)
+    Abort(
+      "When initializing dataFromPlt, our level can't be coarser than "
+      "the PltFile level 0");
   }
-
-  // There might be a number of problems related to proper nesting of the
-  // current BA and the PltFile BA. Try to address some of those, but need
-  // further testing.
-
-  if (a_lev == 0) {
-    // Ensure that the provided level 0 geometry is contained in the one
-    // we've read from the pltfile
-    AMREX_ALWAYS_ASSERT(
-      m_geoms[0].ProbDomain().contains(a_level_geom.ProbDomain(), 0.0000001));
-
-    // Check the refRatio between PltFile level 0 and ours
-    IntVect lev0rr = a_level_geom.Domain().size() / m_geoms[0].Domain().size();
-
-    // Same domain size, just do a fill patch single level
-    if (lev0rr == IntVect::TheUnitVector()) {
-      PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> bndry_func(
-        a_level_geom, {dummyBCRec}, FillExtDirDummy{});
-      FillPatchSingleLevel(
-        a_mf, IntVect(0), 0.0, {&(m_data[a_lev])}, {0.0}, pltComp, dataComp,
-        nComp, a_level_geom, bndry_func, 0);
-
-      // Our level 0 is finer than the PltFile one.
-    } else if (lev0rr.max() > 1) {
-
-      // Start by filling all the data with a coarseInterp. We've checked that
-      // the geom RealBoxes match already, so PltFile level 0 is good to interp.
-      {
-        PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> crse_bndry_func(
-          m_geoms[0], {dummyBCRec}, FillExtDirDummy{});
-        PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> fine_bndry_func(
-          a_level_geom, {dummyBCRec}, FillExtDirDummy{});
-        InterpFromCoarseLevel(
-          a_mf, IntVect(0), 0.0, m_data[0], pltComp, dataComp, nComp,
-          m_geoms[0], a_level_geom, crse_bndry_func, 0, fine_bndry_func, 0,
-          lev0rr, mapper, {dummyBCRec}, 0);
-      }
-
-      // Then get data from the PltFile finer levels if any
-      for (int pltlev = 1; pltlev < m_geoms.size(); pltlev++) {
-
-        IntVect rr =
-          a_level_geom.Domain().size() / m_geoms[pltlev].Domain().size();
-
-        // Current Plt level resolution matches our: lets interp and wrap it up
-        if (rr == IntVect::TheUnitVector()) {
-          MultiFab temp(m_grids[pltlev], m_dmaps[pltlev], nComp, 0);
-          PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> bndry_func(
-            m_geoms[pltlev], {dummyBCRec}, FillExtDirDummy{});
-          FillPatchSingleLevel(
-            temp, IntVect(0), 0.0, {&m_data[pltlev]}, {0.0}, pltComp, 0, nComp,
-            m_geoms[pltlev], bndry_func, 0);
-
-          a_mf.ParallelCopy(temp, 0, dataComp, nComp);
-
-          break;
-        }
-
-        // Otherwise do another InterpFromCoarseLevel
-        MultiFab temp(refine(m_grids[pltlev], rr), m_dmaps[pltlev], nComp, 0);
-        PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> crse_bndry_func(
-          m_geoms[pltlev], {dummyBCRec}, FillExtDirDummy{});
-        PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> fine_bndry_func(
-          a_level_geom, {dummyBCRec}, FillExtDirDummy{});
-        InterpFromCoarseLevel(
-          temp, IntVect(0), 0.0, m_data[pltlev], pltComp, 0, nComp,
-          m_geoms[pltlev], a_level_geom, crse_bndry_func, 0, fine_bndry_func, 0,
-          rr, mapper, {dummyBCRec}, 0);
-        a_mf.ParallelCopy(temp, 0, dataComp, nComp);
-      }
-
-    } else {
-      // Otherwise bail out because we don't handle averaging_down (TODO ?)
+  // Pele refines by 2 only: the PltFile's levels must be refined by 2, and
+  // ours a power-of-2 refinement of its level 0. Then ours is an integer
+  // refinement of every PltFile level no finer than it.
+  for (int pltlev = 0; pltlev < m_nlevels - 1; ++pltlev) {
+    if (m_refRatio[pltlev] != 2) {
       Abort(
-        "When initializing dataFromPlt, our level 0 can't be coarser than "
-        "the PltFile one");
-    }
-  } else {
-    // Check the refRatio between PltFile level 0 and the current level
-    IntVect lev0rr = a_level_geom.Domain().size() / m_geoms[0].Domain().size();
-
-    // Start by filling the entire level with level 0 from PltFile, to ensure we
-    // have some data everywhere
-    {
-      PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> crse_bndry_func(
-        m_geoms[0], {dummyBCRec}, FillExtDirDummy{});
-      PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> fine_bndry_func(
-        a_level_geom, {dummyBCRec}, FillExtDirDummy{});
-      InterpFromCoarseLevel(
-        a_mf, IntVect(0), 0.0, m_data[0], pltComp, dataComp, nComp, m_geoms[0],
-        a_level_geom, crse_bndry_func, 0, fine_bndry_func, 0, lev0rr, mapper,
-        {dummyBCRec}, 0);
-    }
-
-    // Then get data from the PltFile finer levels if any
-    for (int pltlev = 1; pltlev < m_geoms.size(); pltlev++) {
-
-      IntVect rr =
-        a_level_geom.Domain().size() / m_geoms[pltlev].Domain().size();
-
-      // Current Plt level resolution matches our: lets interp and wrap it up
-      if (rr == IntVect::TheUnitVector()) {
-        MultiFab temp(m_grids[pltlev], m_dmaps[pltlev], nComp, 0);
-        PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> bndry_func(
-          m_geoms[pltlev], {dummyBCRec}, FillExtDirDummy{});
-        FillPatchSingleLevel(
-          temp, IntVect(0), 0.0, {&m_data[pltlev]}, {0.0}, pltComp, 0, nComp,
-          m_geoms[pltlev], bndry_func, 0);
-
-        a_mf.ParallelCopy(temp, 0, dataComp, nComp);
-
-        break;
-      }
-
-      // Otherwise do another InterpFromCoarseLevel
-      MultiFab temp(refine(m_grids[pltlev], rr), m_dmaps[pltlev], nComp, 0);
-      PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> crse_bndry_func(
-        m_geoms[pltlev], {dummyBCRec}, FillExtDirDummy{});
-      PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>> fine_bndry_func(
-        a_level_geom, {dummyBCRec}, FillExtDirDummy{});
-      InterpFromCoarseLevel(
-        temp, IntVect(0), 0.0, m_data[pltlev], pltComp, 0, nComp,
-        m_geoms[pltlev], a_level_geom, crse_bndry_func, 0, fine_bndry_func, 0,
-        rr, mapper, {dummyBCRec}, 0);
-      a_mf.ParallelCopy(temp, 0, dataComp, nComp);
+        "When initializing dataFromPlt, the PltFile's refinement ratios "
+        "must be 2");
     }
   }
+  for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+    const int r0 = ourSize[idim] / lev0Size[idim];
+    if (r0 * lev0Size[idim] != ourSize[idim] || (r0 & (r0 - 1)) != 0) {
+      Abort(
+        "When initializing dataFromPlt, our level must be a power-of-2 "
+        "refinement of the PltFile level 0");
+    }
+  }
+  // The PltFile levels used: those no finer than ours, each an integer
+  // refinement of the one below. Finer PltFile levels are not averaged down.
+  int finest = 0;
+  for (int pltlev = 1; pltlev < m_nlevels; ++pltlev) {
+    if (m_geoms[pltlev].Domain().size().allLE(ourSize)) {
+      finest = pltlev;
+    }
+  }
+  const IntVect rr = ourSize / m_geoms[finest].Domain().size();
+
+  // The hierarchy: the PltFile levels 0 to finest, then ours if it is finer.
+  // Where a PltFile level does not cover a region, or the cells that the
+  // interpolation reads around it, FillPatchNLevels takes the data from
+  // the coarser levels: interpolating from a level's own data alone would
+  // read cells that nothing fills around its grids.
+  const int level = (rr == IntVect::TheUnitVector()) ? finest : finest + 1;
+  Vector<Geometry> geoms(level + 1);
+  // The PltFile's ratios are all 2 (checked above)
+  Vector<IntVect> ratios(level, IntVect(2));
+  Vector<Vector<MultiFab*>> smf(finest + 1);
+  Vector<Vector<Real>> stime(finest + 1, Vector<Real>{0.0});
+  // The PltFile data: all of it if readPlotFileData loaded it, otherwise
+  // only the components asked for, of the levels used, read for this call
+  // and freed after it (a plot file often holds many more variables, and
+  // levels, than are asked for)
+  Vector<MultiFab> compData;
+  Vector<MultiFab>* src = &m_data;
+  int srcComp = pltComp;
+  if (!m_dataLoaded) {
+    compData.resize(finest + 1);
+    for (int pltlev = 0; pltlev <= finest; ++pltlev) {
+      readPlotFileComponents(pltlev, pltComp, nComp, compData[pltlev]);
+    }
+    src = &compData;
+    srcComp = 0;
+  }
+  // A plot file does not record periodicity: take ours, so that the fills
+  // wrap the periodic directions the boundary conditions leave to them
+  for (int pltlev = 0; pltlev <= finest; ++pltlev) {
+    geoms[pltlev] = m_geoms[pltlev];
+    geoms[pltlev].setPeriodicity(a_level_geom.isPeriodic());
+    smf[pltlev] = {&(*src)[pltlev]};
+  }
+  if (level > finest) {
+    geoms[level] = a_level_geom;
+    ratios[level - 1] = rr;
+  }
+  Vector<PhysBCFunct<GpuBndryFuncFab<FillExtDirDummy>>> bndry_funcs;
+  bndry_funcs.reserve(level + 1);
+  for (int lev = 0; lev <= level; ++lev) {
+    bndry_funcs.emplace_back(geoms[lev], dummyBCRec, FillExtDirDummy{});
+  }
+
+  Interpolater* mapper = &pc_interp;
+  if (interp_type == 1) {
+    mapper = &cell_cons_interp;
+  }
+  FillPatchNLevels(
+    a_mf, level, IntVect(0), 0.0, smf, stime, srcComp, dataComp, nComp, geoms,
+    bndry_funcs, 0, ratios, mapper, dummyBCRec, 0);
 }
 
 } // namespace pele::physics::pltfilemanager

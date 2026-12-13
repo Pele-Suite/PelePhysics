@@ -64,6 +64,11 @@ public:
   PeleParams() = default;
 
   ~PeleParams() override = default;
+  // Owns the device copy (m_d_parm)
+  PeleParams(const PeleParams&) = delete;
+  PeleParams& operator=(const PeleParams&) = delete;
+  PeleParams(PeleParams&&) = delete;
+  PeleParams& operator=(PeleParams&&) = delete;
 
   void initialize() override
   {
@@ -74,7 +79,13 @@ public:
   void device_allocate() override
   {
     if (!m_device_allocated) {
+#ifdef AMREX_USE_GPU
       m_d_parm = (ParmType*)amrex::The_Device_Arena()->alloc(sizeof(m_h_parm));
+#else
+      // Without a GPU the "device" is the host: use the host copy rather
+      // than a second one (the parameters can hold large inline arrays)
+      m_d_parm = &m_h_parm;
+#endif
       m_device_allocated = true;
       sync_to_device();
     }
@@ -85,17 +96,25 @@ public:
     if (!m_device_allocated) {
       amrex::Abort("Device params not allocated yet");
     } else {
+#ifdef AMREX_USE_GPU
       amrex::Gpu::copy(
         amrex::Gpu::hostToDevice, &m_h_parm, &m_h_parm + 1, m_d_parm);
+#endif
     }
   }
 
   void deallocate() override
   {
     InitParm<ParmType, BaseParmType>::host_deallocate(this);
+#ifdef AMREX_USE_GPU
     if (m_device_allocated) {
       amrex::The_Device_Arena()->free(m_d_parm);
     }
+#endif
+    // Deallocated: a second call frees nothing, and initialize() allocates
+    // again
+    m_d_parm = nullptr;
+    m_device_allocated = false;
   }
 
   BaseParmType& host_parm() override { return m_h_parm; }
@@ -110,7 +129,7 @@ public:
 private:
   HostOnlyParm<BaseParmType> m_host_only_parm;
   ParmType m_h_parm;
-  ParmType* m_d_parm;
+  ParmType* m_d_parm{nullptr};
   bool m_device_allocated{false};
 };
 

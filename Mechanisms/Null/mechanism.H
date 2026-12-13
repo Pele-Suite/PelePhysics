@@ -1,8 +1,15 @@
 #ifndef MECHANISM_H
 #define MECHANISM_H
 
-#include <AMReX_Gpu.H>
+#include <AMReX.H>
+#include <AMReX_Extension.H>
+#include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
+#include <AMReX_Vector.H>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
 
 /* Species */
 #define XO_ID 0
@@ -56,59 +63,39 @@ CKNCF(int* /*ncf*/)
 {
 }
 
-//  inverse molecular weights
-#ifdef AMREX_USE_GPU
-AMREX_GPU_CONSTANT const amrex::Real global_imw[1] = {
-  1.0,
-};
-#endif
-const amrex::Real h_global_imw[1] = {
-  1.0,
-};
-
-//  molecular weights
-#ifdef AMREX_USE_GPU
-AMREX_GPU_CONSTANT const amrex::Real global_mw[1] = {
-  1.0,
-};
-#endif
-const amrex::Real h_global_mw[1] = {
-  1.0,
-};
+// The molecular weights are all 1: with the Manifold EOS, NUM_SPECIES counts
+// the manifold parameters and density
 
 /* inverse molecular weights  */
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 get_imw(amrex::Real imw_new[])
 {
-  imw_new[0] = 1.0;
+  for (int n = 0; n < NUM_SPECIES; n++) {
+    imw_new[n] = 1.0;
+  }
 }
+
 //  inverse molecular weight
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
-imw(const int n)
+imw(const int /*n*/)
 {
-#if AMREX_DEVICE_COMPILE
-  return global_imw[n];
-#else
-  return h_global_imw[n];
-#endif
+  return 1.0;
 }
 
 /* molecular weights  */
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 get_mw(amrex::Real mw_new[])
 {
-  mw_new[0] = 1.0;
+  for (int n = 0; n < NUM_SPECIES; n++) {
+    mw_new[n] = 1.0;
+  }
 }
 
 //  molecular weight
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
-mw(const int n)
+mw(const int /*n*/)
 {
-#if AMREX_DEVICE_COMPILE
-  return global_mw[n];
-#else
-  return h_global_mw[n];
-#endif
+  return 1.0;
 }
 
 /* Returns R, Rc, Patm */

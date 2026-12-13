@@ -11,7 +11,7 @@ Computation of ignition delay occurs in 2 pass
 
 ## Compute ignition delay
 
-Ignition delay will call the Pele executable find in this directory. If you have many executables, please edit `execname` in `exec_ignDelay.sh`
+`exec_ignDelay.sh` runs the first Pele executable it finds in this directory, or the executable given after the input's name (`bash exec_ignDelay.sh firstpass ./Pele2d.gnu.ex`). The Python scripts need numpy.
 
 1. Link your mechanism in `GNUmakefile` (here using `dodecane_lu`)
 
@@ -20,3 +20,5 @@ Ignition delay will call the Pele executable find in this directory. If you have
 3. Adjust your parameters in `inputs/inputs.0d_firstpass`
 
 4. Execute `bash exec_ignDelay.sh firstpass`. The result is outputted in `log`.
+
+The CMake build (see the documentation) runs both cases as tests, `IgnitionDelay.dodecane` and `IgnitionDelay.Manifold`, each checked by `check_ignDelay.py`.

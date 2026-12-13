@@ -8,6 +8,7 @@
 #include <AMReX_MultiFabUtil.H>
 #include <AMReX_ParmParse.H>
 #include <MLMGParam.H>
+#include <utility>
 
 namespace PeleRad {
 
@@ -41,7 +42,7 @@ public:
 
   // constructor
   POneMultiLevbyLev(
-    MLMGParam const& mlmgpp,
+    MLMGParam mlmgpp,
     int const ref_ratio,
     amrex::Vector<amrex::Geometry>& geom,
     amrex::Vector<amrex::BoxArray>& grids,
@@ -53,7 +54,7 @@ public:
     amrex::Vector<amrex::MultiFab> const& robin_a,
     amrex::Vector<amrex::MultiFab> const& robin_b,
     amrex::Vector<amrex::MultiFab> const& robin_f)
-    : mlmgpp_(mlmgpp),
+    : mlmgpp_(std::move(mlmgpp)),
       ref_ratio_(ref_ratio),
       geom_(geom),
       grids_(grids),
@@ -69,15 +70,15 @@ public:
     auto const max_coarsening_level = mlmgpp_.max_coarsening_level_;
     auto const agglomeration = mlmgpp_.agglomeration_;
     auto const consolidation = mlmgpp_.consolidation_;
-    info_.setAgglomeration(agglomeration);
-    info_.setConsolidation(consolidation);
+    info_.setAgglomeration(agglomeration != 0);
+    info_.setConsolidation(consolidation != 0);
     info_.setMaxCoarseningLevel(max_coarsening_level);
   }
 
   void solve()
   {
     int const solver_level = 0;
-    auto const nlevels = geom_.size();
+    int const nlevels = numLevelsWithGrids(grids_);
     auto const tol_rel = mlmgpp_.reltol_;
     auto const tol_abs = mlmgpp_.abstol_;
 
@@ -142,7 +143,6 @@ public:
 
       if (use_hypre) {
         mlmglev.setBottomSolver(amrex::BottomSolver::hypre);
-        // mlmglev.setHypreInterface(hypre_interface);
       }
 
       mlmglev.solve({&solution}, {&rhs}, tol_rel, tol_abs);

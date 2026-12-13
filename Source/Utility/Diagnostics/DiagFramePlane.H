@@ -4,8 +4,6 @@
 #include "DiagBase.H"
 #include <AMReX_VisMF.H>
 
-using namespace amrex::mpidatatypes;
-
 class DiagFramePlane : public DiagBase::Register<DiagFramePlane>
 {
 
@@ -42,6 +40,9 @@ public:
     const amrex::Vector<amrex::IntVect>& a_rref,
     int nOutFiles);
 
+  // MPI_Comm, or amrex::mpidatatypes::MPI_Comm without MPI
+  using Comm = decltype(amrex::ParallelDescriptor::Communicator());
+
   static void VisMF2D(
     const amrex::MultiFab& a_mf, const std::string& a_mf_name, int nOutFiles);
 
@@ -49,7 +50,7 @@ public:
     const std::string& a_mf_name,
     amrex::VisMF::Header& hdr,
     int coordinatorProc,
-    MPI_Comm comm);
+    Comm comm);
 
   static void Find2FOffsets(
     const amrex::FabArray<amrex::FArrayBox>& mf,
@@ -58,7 +59,7 @@ public:
     amrex::VisMF::Header::Version /*whichVersion*/,
     amrex::NFilesIter& nfi,
     int nOutFile,
-    MPI_Comm comm);
+    Comm comm);
 
   static void
   write_2D_header(std::ostream& os, const amrex::FArrayBox& f, int nvar);
@@ -81,7 +82,6 @@ public:
 private:
   // Variables output
   amrex::Vector<std::string> m_fieldNames;
-  amrex::Gpu::DeviceVector<int> m_fieldIndices_d;
   int m_nfiles_plane;
   bool m_dump_flat_3D_plotfile;
 

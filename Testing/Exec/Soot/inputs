@@ -1,0 +1,5 @@
+# Soot unit tests (see main.cpp). The tests set soot.incept_pah,
+# soot.pah_name, soot.conserve_mass, soot.num_subcycles,
+# soot.max_subcycles and soot.temp_cutoff for each model (SootOptions in
+# SootTest.H).
+soot.v = 0

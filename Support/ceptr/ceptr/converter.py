@@ -52,6 +52,18 @@ class Converter:
             else pathlib.Path(self.mechanism.source)
         )
 
+        # The generated SRI falloff code has never been checked: stop clearly
+        # rather than generate it
+        sri = [
+            r.equation
+            for r in mechanism.reactions()
+            if getattr(r.rate, "sub_type", None) == "SRI"
+        ]
+        if sri:
+            raise NotImplementedError(
+                f"SRI falloff reactions are not supported: {', '.join(sri)}"
+            )
+
         self.species_info = csi.SpeciesInfo()
 
         self.set_species()
@@ -78,15 +90,11 @@ class Converter:
                 "WARNING: The compiled mechanism will only be valid for the given "
                 "constant pressure. It is not applicable for compressible solvers.\n\n"
             )
-            # The pressure necessary for the plog evaluation is either provided via
-            # the command line argument or during runtime
-            if plog_pressure is None:  # runtime option
-                plog_pressure = float(
-                    input(
-                        "Please specify the pressure, at which you want to evaluate"
-                        f" the rates in Pascal (1 atm = {cc.Patm_pa} Pa, 1 bar = 1e5"
-                        " Pa):\n"
-                    )
+            # The pressure for the PLOG evaluation, from the command line
+            if plog_pressure is None:
+                raise ValueError(
+                    f"{self.mechpath} has PLOG reactions: give the pressure with"
+                    " -p/--plog_pressure, or with --plog= in a list file."
                 )
             print(
                 f"plog_pressure set to {plog_pressure} Pa /"
@@ -98,7 +106,7 @@ class Converter:
                 raise ValueError("Provided plog_pressure too low.")
 
             # Now, create the pressure-specific folder
-            plog_folder = f"{plog_pressure/cc.Patm_pa:0.3f}atm".replace(".", "_")
+            plog_folder = f"{plog_pressure / cc.Patm_pa:0.3f}atm".replace(".", "_")
             if not os.path.isdir(self.mechpath.parents[0] / plog_folder):
                 os.makedirs(self.mechpath.parents[0] / plog_folder)
                 # Copy the Make.package file into the new folder
@@ -314,6 +322,8 @@ class Converter:
             cck.ckhbms(hdr, self.mechanism, self.species_info)
             cck.ckubml(hdr, self.mechanism, self.species_info)
             cck.ckubms(hdr, self.mechanism, self.species_info)
+            cck.ckhbms_cpbs(hdr, self.mechanism, self.species_info)
+            cck.ckubms_cvbs(hdr, self.mechanism, self.species_info)
             cck.cksbml(hdr, self.mechanism, self.species_info)
             cck.cksbms(hdr, self.mechanism, self.species_info)
             cck.temp_given_ey(
@@ -409,11 +419,11 @@ class Converter:
                 # self.species_info.create_dicts()
                 self.species_info.identify_qss_dependencies(self.syms)
                 self.species_info.identify_nonqss_dependencies(self.syms)
-                self.species_info.make_scqss_dataframe()
-                self.species_info.make_sc_dataframe()
+                self.species_info.make_scqss_rows()
+                self.species_info.make_sc_rows()
 
-                print(self.species_info.scqss_df)
-                print(self.species_info.sc_df)
+                csi.print_rows(self.species_info.scqss_rows)
+                csi.print_rows(self.species_info.sc_rows)
 
                 # prod rate related
                 cp.production_rate(
@@ -432,8 +442,8 @@ class Converter:
 
                 # if self.species_info.n_qssa_species > 0:
                 self.species_info.identify_wdot_dependencies(self.syms)
-                self.species_info.make_wdot_dataframe()
-                print(self.species_info.wdot_df)
+                self.species_info.make_wdot_rows()
+                csi.print_rows(self.species_info.wdot_rows)
 
                 # Evaluate the dscqss_dscqss values for later
                 self.syms.compute_dscqss_dscqss(species_info=self.species_info)
@@ -548,7 +558,7 @@ class Converter:
 
     def mechanism_cpp_includes(self):
         """Write the mechanism cpp includes."""
-        return '#include "mechanism.H"'
+        return '#include "mechanism.H"\n#include <AMReX_Array.H>'
 
     def formatter(self):
         """Format with clang-format."""
@@ -734,11 +744,21 @@ class Converter:
         n_hom_reactions = self.mechanism.n_reactions
         site_density = n_het_b_elem = n_het_species = n_het_reactions = 0
 
-        all_species_list = self.species_info.nonqssa_species_list
+        # A copy: the surface species must not join the gas-phase list
+        all_species_list = list(self.species_info.nonqssa_species_list)
 
         cw.writer(fstream)
-        cw.writer(fstream, "#include <AMReX_Gpu.H>")
+        # Only what the generated code uses: AMReX_Gpu.H would bring in the
+        # whole GPU layer for every file that includes the mechanism
+        cw.writer(fstream, "#include <AMReX.H>")  # amrex::Abort
+        cw.writer(fstream, "#include <AMReX_Extension.H>")
+        cw.writer(fstream, "#include <AMReX_GpuQualifiers.H>")
         cw.writer(fstream, "#include <AMReX_REAL.H>")
+        cw.writer(fstream, "#include <AMReX_Vector.H>")
+        cw.writer(fstream)
+        cw.writer(fstream, "#include <algorithm>")
+        cw.writer(fstream, "#include <cmath>")
+        cw.writer(fstream, "#include <string>")
         cw.writer(fstream)
         cw.writer(fstream, "/* Elements")
 
@@ -751,7 +771,7 @@ class Converter:
             all_species_list += self.interface.species_names
             for elem in self.interface.element_names:
                 if elem not in self.mechanism.element_names:
-                    cw.writer(fstream, f"{n_hom_b_elem+n_het_b_elem}  {elem}")
+                    cw.writer(fstream, f"{n_hom_b_elem + n_het_b_elem}  {elem}")
                     n_het_b_elem += 1
         cw.writer(fstream, "*/")
         cw.writer(fstream)

@@ -12,6 +12,12 @@
 #include <arkode/arkode_erkstep.h>
 #include <cvode/cvode.h>
 
+// SUN_CSR_MAT and SUN_CSC_MAT, used by the sparse solvers, need SUNDIALS 7.6
+#if SUNDIALS_VERSION_MAJOR < 7 || \
+  (SUNDIALS_VERSION_MAJOR == 7 && SUNDIALS_VERSION_MINOR < 6)
+#error "PelePhysics needs SUNDIALS 7.6 or newer: rebuild it with make TPL"
+#endif
+
 #include <nvector/nvector_serial.h>
 
 #ifdef AMREX_USE_HIP
@@ -361,7 +367,7 @@ fKernelSpec(
   const int icell,
   const int ncells,
   const amrex::Real dt_save,
-  const int reactor_type,
+  [[maybe_unused]] const int reactor_type,
   const amrex::Real* yvec_d,
   amrex::Real* ydot_d, // NOLINT(readability-non-const-parameter)
   const amrex::Real* rhoe_init,
@@ -378,7 +384,7 @@ fKernelSpec(
   }
   eos.RY2RRinvY(massdens.data(), rho_pt, rho_pt_inv, massfrac.data());
 
-  const amrex::Real nrg_pt =
+  [[maybe_unused]] const amrex::Real nrg_pt =
     (rhoe_init[icell] + rhoesrc_ext[icell] * dt_save) * rho_pt_inv;
 
   amrex::Real temp_pt =
@@ -417,6 +423,12 @@ fKernelSpec(
 #ifdef AMREX_USE_GPU
 N_Vector
 setNVectorGPU(int nvsize, int atomic_reduction, amrex::gpuStream_t stream);
+
+// Wait for the GPU work of a react() call before freeing its solver and user
+// data: the arena reuses freed memory at once, and the next box, on another
+// stream, can be given it. Waits on the current stream (flatten/unflatten run
+// there) and, if the caller gave the solver another one, on that one too
+void syncReactStreams(amrex::gpuStream_t a_stream);
 #endif
 } // namespace pele::physics::reactions::utils
 #endif
