@@ -150,9 +150,12 @@ jobs:
   # A split configuration's parts, uploaded together: upload-sarif merges
   # CodeQL runs of one category into one, so an alert keeps its triage
   # whichever part finds it. Only when every part saved its results, as an
-  # upload of some would close the others' alerts.
+  # upload of some would close the others' alerts. The name has no matrix
+  # values: GitHub adds them to a job that runs (Lint-codeql-parts (2d, 2)),
+  # while a matrix job skipped by its `if:` (no split configuration) is
+  # listed under its name unexpanded.
   Lint-codeql-parts:
-    name: Lint-codeql (${{ matrix.name }}, ${{ matrix.parts }} parts)
+    name: Lint-codeql-parts
     needs: [Parts, Lint-codeql]
     if: ${{ !cancelled() && needs.Parts.result == 'success' && needs.Parts.outputs.split != '[]' && needs['Lint-codeql'].result != 'skipped' }}
     runs-on: ubuntu-24.04
