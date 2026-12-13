@@ -1,5 +1,5 @@
-#ifndef _MAIN_H
-#define _MAIN_H
+#ifndef TURBINFLOWGENERATOR_MAIN_H
+#define TURBINFLOWGENERATOR_MAIN_H
 #include <string>
 #include <iostream>
 #include <iomanip>
@@ -76,7 +76,7 @@ index_mapper(
   amrex::IntVect idx_out;
   for (int idim = 0; idim < 2; idim++) {
     idx_out[dim_map[idim]] =
-      periodic[dim_map[idim]]
+      periodic[dim_map[idim]] != 0
         ? domain.smallEnd(dim_map[idim]) +
             (domain.length(dim_map[idim]) + idx_in[idim] - 1) %
               domain.length(dim_map[idim])
