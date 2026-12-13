@@ -7,6 +7,7 @@ import os
 import pathlib
 import random
 import re
+import shutil
 import subprocess
 import sys
 import types
@@ -42,15 +43,24 @@ def test_version():
     assert __version__ == "0.1.0"
 
 
+def lidryer_with_reactions(tmp_path, reactions):
+    """Return a Cantera solution of the LiDryer species with these reactions."""
+    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
+        data = yaml.safe_load(f)
+    data["reactions"] = reactions
+    fname = tmp_path / "mechanism.yaml"
+    with open(fname, "w") as f:
+        yaml.safe_dump(data, f)
+    return ct.Solution(fname)
+
+
 def single_collider_mechanism(tmp_path):
     """Build a mechanism of the LiDryer species and two forms of H + O2 <=> HO2.
 
     As in C3MechLite and NUIG2023: a (+M) form with N2 efficiency 0 and the
     (+N2) form for the specific collider N2, in this order.
     """
-    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
-        data = yaml.safe_load(f)
-    data["reactions"] = [
+    reactions = [
         {
             "equation": "H + O2 (+M) <=> HO2 (+M)",
             "type": "falloff",
@@ -67,10 +77,7 @@ def single_collider_mechanism(tmp_path):
             "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
         },
     ]
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
-    return ct.Solution(fname)
+    return lidryer_with_reactions(tmp_path, reactions)
 
 
 def reaction_blocks(text, equation):
@@ -130,13 +137,11 @@ def test_jacobian_dqdc_complete(tmp_path):
 
 def collider_forms_mechanism(tmp_path):
     """Build a mechanism of the LiDryer species with every collider form."""
-    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
-        data = yaml.safe_load(f)
     low = {"A": 4.0662e19, "b": -1.4, "Ea": -180.537}
     high = {"A": 4.66e12, "b": 0.44, "Ea": 0.0}
     troe = {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30}
     arrhenius = {"A": 1.0e18, "b": -1.0, "Ea": 0.0}
-    data["reactions"] = [
+    reactions = [
         # default efficiency 1
         {
             "equation": "H + O2 (+M) <=> HO2 (+M)",
@@ -191,10 +196,7 @@ def collider_forms_mechanism(tmp_path):
             "default-efficiency": 0.5,
         },
     ]
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
-    return ct.Solution(fname)
+    return lidryer_with_reactions(tmp_path, reactions)
 
 
 def test_collider_concentrations(tmp_path):
@@ -242,14 +244,18 @@ def test_collider_floor_everywhere(tmp_path):
     conv = converter.Converter(mechanism, None, "homogeneous")
     conv.writer()
     text = (tmp_path / "mechanism.H").read_text()
+    found = 0
     for block in reaction_blocks(text, "H + O2 (+N2) <=> HO2 (+N2)"):
         corr = [
             line.split("=")[0].split()[-1]
             for line in block.split("\n")
             if re.match(r"\s*(amrex::Real )?(Corr|alpha)\s*=\s*sc\[", line)
         ]
+        found += len(corr)
         for var in corr:
-            assert f"{var} = std::max({var}, 1e-20);" in block
+            assert f"{var} = amrex::max({var}, amrex::Real(1e-20));" in block
+    # The collider lines were found, so the checks above ran
+    assert found
 
 
 def test_lindemann_only_declarations(tmp_path):
@@ -409,13 +415,8 @@ def test_plog_summed_expressions(tmp_path):
     Regression test: CEPTR used only one of them, here the placeholders with
     A = 1e-10 at 0.01 and 1 atm.
     """
-    with open(mechanism_path("LiDryer") / "mechanism.yaml") as f:
-        data = yaml.safe_load(f)
-    data["reactions"] = [PLOG_SUM]
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
-    mechanism = ct.Solution(fname)
+    reactions = [PLOG_SUM]
+    mechanism = lidryer_with_reactions(tmp_path, reactions)
     rates = mechanism.reaction(0).rate.rates
     one = cc.ureg.Quantity(1.0)
     aeuc = cu.activation_energy_units()
@@ -447,6 +448,92 @@ def test_plog_summed_expressions(tmp_path):
             k_m = mechanism.forward_rate_constants[0]
             dlnk_ref = (math.log(k_p) - math.log(k_m)) / (2 * h)
             assert math.isclose(eval(dlnk_code, env), dlnk_ref, rel_tol=1e-5)
+
+
+def test_plog_rate_negative_expression():
+    """A PLOG rate whose summed expressions include a negative A converts.
+
+    Regression test: plog_rate interpolated the single-expression form first,
+    which takes the log of A, and stopped with a math domain error between
+    and at the tabulated pressures.
+    """
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    atm = cc.Patm_pa
+    rates = [
+        (0.1 * atm, ct.ArrheniusRate(2.0e13, 0.0, 0.0)),
+        (1.0 * atm, ct.ArrheniusRate(3.0e13, 0.0, 0.0)),
+        (1.0 * atm, ct.ArrheniusRate(-1.0e12, 0.0, 0.0)),
+        (10.0 * atm, ct.ArrheniusRate(4.0e13, 0.0, 0.0)),
+    ]
+    # Between, at and next to the pressure with the negative expression
+    for pressure in (0.5 * atm, 1.0 * atm, 101324.99999999999, 2.0 * atm):
+        pef, _, _, sums = cu.plog_rate(rates, pressure, one, aeuc)
+        assert sums is not None
+        assert pef.m > 0
+
+
+def collider_logs(text):
+    """Return the logarithms of collider concentrations in generated code."""
+    return re.findall(r"log\((?:amrex::max\()?(?:Corr|alpha|tb\w*)\b[^;]*", text)
+
+
+def test_troe_collider_log_floored(tmp_path):
+    """Every collider whose log enters ln(Pr) is floored.
+
+    Regression test: H + O2 (+M) with N2 efficiency 0 has a collider of
+    exactly 0 in pure N2, so log(Corr) was -inf and its rates NaN.
+    """
+    mechanism = single_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    # The (+N2) form floors Corr itself (see test_collider_floor_everywhere)
+    blocks = reaction_blocks(text, "H + O2 (+M) <=> HO2 (+M)")
+    logs = [log for block in blocks for log in collider_logs(block)]
+    shared = re.findall(r"const amrex::Real lntb\w* = ([^;]*);", text)
+    assert logs or shared
+    for log in logs + shared:
+        assert log.startswith(("log(amrex::max(", "lntb")), log
+
+
+def irreversible_collider_mechanism(tmp_path):
+    """Build a mechanism with irreversible three-body and falloff reactions."""
+    reactions = [
+        {
+            "equation": "H2 + M => H + H + M",
+            "type": "three-body",
+            "rate-constant": {"A": 4.577e19, "b": -1.4, "Ea": 1.0438e5},
+            "efficiencies": {"H2": 2.5, "H2O": 12.0},
+        },
+        {
+            "equation": "HO2 (+M) => H + O2 (+M)",
+            "type": "falloff",
+            "low-P-rate-constant": {"A": 1.0e20, "b": -1.5, "Ea": 4.9e4},
+            "high-P-rate-constant": {"A": 1.0e14, "b": 0.0, "Ea": 4.9e4},
+            "Troe": {"A": 0.5, "T3": 1.0, "T1": 1.0e10, "T2": 1.0e30},
+        },
+    ]
+    return lidryer_with_reactions(tmp_path, reactions)
+
+
+def test_irreversible_qr_zero(tmp_path):
+    """Irreversible collider reactions have qr = 0, without the Kc exponential.
+
+    Regression test: qr was Corr * k_f * exp(...) * (0.0), NaN where the
+    exponential overflows (single precision at low temperature).
+    """
+    mechanism = irreversible_collider_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    for equation in ("H2 + M => 2 H + M", "HO2 (+M) => H + O2 (+M)"):
+        blocks = reaction_blocks(text, equation)
+        assert blocks
+        for block in blocks:
+            assert not re.search(r"qr\[\d+\] \*=", block), block
+            assert "* (0.0)" not in block, block
+        assert any("const amrex::Real qr = 0.0;" in b for b in blocks)
 
 
 def test_plog_sum_not_positive():
@@ -488,7 +575,7 @@ def test_fractional_coefficients_full_precision(tmp_path):
     assert "0.123456789 * qdot" in text
     assert "0.0617283945 * qdot" in text
     assert "0.123457 * qdot" not in text and "0.061728 * qdot" not in text
-    assert "pow(std::max(sc[0], 0.0), 0.123456789)" in text
+    assert "pow(amrex::max(sc[0], amrex::Real(0.0)), 0.123456789)" in text
 
 
 def test_air():
@@ -525,6 +612,62 @@ def test_dodecane_lu():
     conv = converter.Converter(mechanism, interface, chemistry)
     conv.writer()
     conv.formatter()
+
+
+def test_prefactors_not_integer_literals(tmp_path):
+    """Whole-number pre-exponential factors are floating-point literals.
+
+    Regression test: k_f = 38000000000 * (invT * invT) made clang warn in
+    single precision (-Wimplicit-const-int-float-conversion).
+    """
+    assert cu.real_literal(3.8e10) == "38000000000.0"
+    assert cu.real_literal(1.234e-5) == "1.234e-05"
+    assert cu.real_literal(1e16) == "1e+16"
+    # A copy: the converter writes next to the yaml
+    fname = tmp_path / "mechanism.yaml"
+    shutil.copy(mechanism_path("LiDryer") / "mechanism.yaml", fname)
+    conv = converter.Converter(ct.Solution(fname), None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert "k_f = 38000000000.0 * (invT * invT);" in text
+    assert not large_integer_literals(text)
+    # Troe temperatures, in Fcent and in the Jacobian's dln(Fcent)/dT
+    troe = {
+        "equation": "H + O2 (+M) <=> HO2 (+M)",
+        "type": "falloff",
+        "low-P-rate-constant": {"A": 4.0e19, "b": -1.4, "Ea": 0.0},
+        "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+        "Troe": {"A": 0.5, "T3": 30.0, "T1": 1.0e10, "T2": 9.924e9},
+    }
+    sub = tmp_path / "troe"
+    sub.mkdir()
+    conv = converter.Converter(lidryer_with_reactions(sub, [troe]), None, "homogeneous")
+    conv.writer()
+    assert not large_integer_literals((sub / "mechanism.H").read_text())
+
+
+def test_inversion_bounds_catch_nan(tmp_path):
+    """The temperature inversion's bound test stays true for a NaN guess.
+
+    clang-tidy would simplify !(t1 >= tmin && t1 <= tmax) to
+    t1 < tmin || t1 > tmax, which is false for a NaN: the line is exempt.
+    """
+    fname = tmp_path / "mechanism.yaml"
+    shutil.copy(mechanism_path("air") / "mechanism.yaml", fname)
+    converter.Converter(ct.Solution(fname), None, "homogeneous").writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    test = "if (!(t1 >= tmin && t1 <= tmax)) {"
+    assert text.count(test) == 2
+    exempt = r"// NOLINTNEXTLINE\(readability-simplify-boolean-expr\)\s*"
+    assert len(re.findall(exempt + re.escape(test), text)) == 2
+
+
+def large_integer_literals(text):
+    """Return the integer literals above 2^24 in generated code, not comments."""
+    code = "\n".join(line.split("//")[0] for line in text.split("\n"))
+    return [
+        m for m in re.findall(r"(?<![\w.\[])(\d+)(?![\w.\]])", code) if int(m) > 2**24
+    ]
 
 
 def test_kc_exp():
@@ -601,7 +744,8 @@ def test_kc_unit_conversions():
     subs = {syms.refC_smp: refc, syms.refCinv_smp: 1.0 / refc}
 
     def cpp(expr):
-        return eval(expr.replace("std::max", "max"), env)
+        expr = expr.replace("amrex::max", "max").replace("amrex::Real", "float")
+        return eval(expr, env)
 
     # Integer mole changes, given as floats (as Cantera does) and as ints, and
     # fractional ones, which go through pow in C++

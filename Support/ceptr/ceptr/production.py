@@ -23,6 +23,20 @@ def declare_shared(fstream, mechanism, species_info, reactions):
     return tb_names, log_names, cu.declare_shared_fcents(fstream, reactions)
 
 
+def reverse_rate_code(alpha, kc_e, kc_conv_inv, reverse_sc):
+    """Return the C++ reverse rate of progress qr of a reaction.
+
+    alpha is None for a reaction without a collider factor Corr. A reaction
+    with no reverse phase space (irreversible, reverse_sc "0.0") has qr = 0:
+    0 times an exponential that overflows would be NaN.
+    """
+    if reverse_sc == "0.0":
+        return "0.0"
+    factor = "" if alpha is None else "Corr * "
+    conv = f" * ({kc_conv_inv})" if kc_conv_inv else ""
+    return f"{factor}k_f * {kc_e}{conv} * ({reverse_sc})"
+
+
 def written_reactions(mechanism, species_info, reaction_info):
     """Return the reactions productionRate writes: not those of QSS species only."""
     return (
@@ -229,28 +243,12 @@ def production_rate(
                 )
                 cw.writer(fstream, f"qf[{idx}] *= Corr * k_f;")
 
-            if kc_conv_inv:
-                if alpha is None:
-                    cw.writer(
-                        fstream,
-                        f"qr[{idx}] *= k_f * {kc_e} * ({kc_conv_inv});",
-                    )
-                else:
-                    cw.writer(
-                        fstream,
-                        f"qr[{idx}] *= Corr * k_f * {kc_e} * ({kc_conv_inv});",
-                    )
-            else:
-                if alpha is None:
-                    cw.writer(
-                        fstream,
-                        f"qr[{idx}] *= k_f * {kc_e};",
-                    )
-                else:
-                    cw.writer(
-                        fstream,
-                        f"qr[{idx}] *= Corr * k_f * {kc_e};",
-                    )
+            # An irreversible reaction keeps qr = 0: 0 times an exponential
+            # that overflows would be NaN
+            if reaction.reversible:
+                factor = "" if alpha is None else "Corr * "
+                conv = f" * ({kc_conv_inv})" if kc_conv_inv else ""
+                cw.writer(fstream, f"qr[{idx}] *= {factor}k_f * {kc_e}{conv};")
 
         cw.writer(fstream)
 
@@ -447,61 +445,13 @@ def production_rate(
                 cw.writer(
                     fstream, f"const amrex::Real qf = {factor}k_f * ({forward_sc});"
                 )
+            qr = reverse_rate_code(alpha, kc_e, kc_conv_inv, reverse_sc)
+            cw.writer(fstream, f"const amrex::Real qr = {qr};")
+            qr_smp = k_f_smp * sme.exp(-(kc_exp_arg_smp)) * reverse_sc_smp
             if kc_conv_inv:
-                if alpha is None:
-                    if reverse_sc_smp == 0:
-                        cw.writer(
-                            fstream,
-                            "const amrex::Real qr = 0.0;",
-                        )
-                    else:
-                        cw.writer(
-                            fstream,
-                            "const amrex::Real qr = k_f *"
-                            f" {kc_e} * ({kc_conv_inv}) *"
-                            f" ({reverse_sc});",
-                        )
-                    qr_smp = (
-                        k_f_smp
-                        * sme.exp(-(kc_exp_arg_smp))
-                        * (kc_conv_inv_smp)
-                        * (reverse_sc_smp)
-                    )
-                else:
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real qr = Corr * k_f *"
-                        f" {kc_e} * ({kc_conv_inv}) *"
-                        f" ({reverse_sc});",
-                    )
-                    qr_smp = (
-                        corr_smp
-                        * k_f_smp
-                        * sme.exp(-kc_exp_arg_smp)
-                        * (kc_conv_inv_smp)
-                        * (reverse_sc_smp)
-                    )
-            else:
-                if alpha is None:
-                    if reverse_sc_smp == 0.0:
-                        cw.writer(
-                            fstream,
-                            "const amrex::Real qr = 0.0;",
-                        )
-                    else:
-                        cw.writer(
-                            fstream,
-                            f"const amrex::Real qr = k_f * {kc_e} * ({reverse_sc});",
-                        )
-                    qr_smp = k_f_smp * sme.exp(-(kc_exp_arg_smp)) * reverse_sc_smp
-                else:
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qr = Corr * k_f * {kc_e} * ({reverse_sc});",
-                    )
-                    qr_smp = (
-                        corr_smp * k_f_smp * sme.exp(-(kc_exp_arg_smp)) * reverse_sc_smp
-                    )
+                qr_smp *= kc_conv_inv_smp
+            if alpha is not None:
+                qr_smp *= corr_smp
 
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
@@ -745,44 +695,8 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
                 cw.writer(
                     fstream, f"const amrex::Real qf = {factor}k_f * ({forward_sc});"
                 )
-            if kc_conv_inv:
-                if alpha is None:
-                    if reverse_sc == "0.0":
-                        cw.writer(
-                            fstream,
-                            "const amrex::Real qr = 0.0;",
-                        )
-                    else:
-                        cw.writer(
-                            fstream,
-                            "const amrex::Real qr = k_f *"
-                            f" {kc_e} * ({kc_conv_inv}) *"
-                            f" ({reverse_sc});",
-                        )
-                else:
-                    cw.writer(
-                        fstream,
-                        "const amrex::Real qr = Corr * k_f *"
-                        f" {kc_e} * ({kc_conv_inv}) *"
-                        f" ({reverse_sc});",
-                    )
-            else:
-                if alpha is None:
-                    if reverse_sc == "0.0":
-                        cw.writer(
-                            fstream,
-                            "const amrex::Real qr = 0.0;",
-                        )
-                    else:
-                        cw.writer(
-                            fstream,
-                            f"const amrex::Real qr = k_f * {kc_e} * ({reverse_sc});",
-                        )
-                else:
-                    cw.writer(
-                        fstream,
-                        f"const amrex::Real qr = Corr * k_f * {kc_e} * ({reverse_sc});",
-                    )
+            qr = reverse_rate_code(alpha, kc_e, kc_conv_inv, reverse_sc)
+            cw.writer(fstream, f"const amrex::Real qr = {qr};")
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(fstream, "const amrex::Real qdot = - qr;")

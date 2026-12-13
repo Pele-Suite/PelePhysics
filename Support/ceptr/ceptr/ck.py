@@ -2407,7 +2407,9 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
         cw.comment("the bounds are evaluated once the solution may lie outside"),
     )
     cw.writer(fstream, "bool checked = false;")
+    # Not t1 < tmin || t1 > tmax, which clang-tidy suggests: false for a NaN
     cw.writer(fstream, cw.comment("written so that a NaN guess takes this branch"))
+    cw.writer(fstream, "// NOLINTNEXTLINE(readability-simplify-boolean-expr)")
     cw.writer(fstream, "if (!(t1 >= tmin && t1 <= tmax)) {")
     cw.writer(fstream, f"amrex::Real {v}min, {v}max;")
     cw.writer(fstream, f"{vmean}(tmin, y, {v}min);")
@@ -2426,7 +2428,7 @@ def write_temp_given(fstream, mechanism, species_list, quantity, v, mean, cap):
     cw.writer(fstream, f"dt = ({v} - {v}1) / {c};")
     cw.writer(fstream, "if (dt > 100.) { dt = 100.; }")
     cw.writer(fstream, "else if (dt < -100.) { dt = -100.; }")
-    cw.writer(fstream, "else if (fabs(dt) < tol) {break;}")
+    cw.writer(fstream, "else if (amrex::Math::abs(dt) < tol) {break;}")
     cw.writer(fstream, "t1 += dt;")
     cw.writer(fstream, "if (!checked && (t1 < tmin || t1 > tmax)) {")
     cw.writer(

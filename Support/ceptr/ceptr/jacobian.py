@@ -832,11 +832,15 @@ def ajac_reaction_d(
             c1 = f"(1.+{-a:.15g})" if a < 0 else f"(1.-{a:.15g})"
             t2 = ""
             if ntroe == 4:
-                t2 = f"{-troe[3]:.15g}" if troe[3] < 0 else f"-{troe[3]:.15g}"
+                t2 = cu.real_literal(-troe[3])
             # (the term while it depends on T, its coefficient and value)
             terms = [
-                (f"{c1}*exp(-T/{troe[1]:.15g})", c1, 1.0 - cu.literal(a)),
-                (f"{a:.15g} * exp(-T/{troe[2]:.15g})", f"{a:.15g}", cu.literal(a)),
+                (f"{c1}*exp(-T/{cu.real_literal(troe[1])})", c1, 1.0 - cu.literal(a)),
+                (
+                    f"{a:.15g} * exp(-T/{cu.real_literal(troe[2])})",
+                    f"{a:.15g}",
+                    cu.literal(a),
+                ),
                 (f"exp({t2} * invT)", "1.0", 1.0),
             ]
             for i, ((term, coefficient, value), e) in enumerate(
@@ -862,12 +866,12 @@ def ajac_reaction_d(
 
             cw.writer(fstream, "dlnFcentdT = 1.0/Fcent*( ")
             if abs(troe[1]) > 1.0e-100:
-                cw.writer(fstream, f"    -Fcent1/{troe[1]:.15g}")
+                cw.writer(fstream, f"    -Fcent1/{cu.real_literal(troe[1])}")
             if abs(troe[2]) > 1.0e-100:
-                cw.writer(fstream, f"    -Fcent2/{troe[2]:.15g}")
+                cw.writer(fstream, f"    -Fcent2/{cu.real_literal(troe[2])}")
             if ntroe == 4:
                 if abs(troe[3]) > 1.0e-100:
-                    cw.writer(fstream, f"    + Fcent3*{troe[3]:.15g}*invT2")
+                    cw.writer(fstream, f"    + Fcent3*{cu.real_literal(troe[3])}*invT2")
             cw.writer(fstream, ");")
 
             cw.writer(
@@ -1360,12 +1364,12 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                         elif exponent == 0.5:
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
-                                f"std::sqrt(std::max(sc[{idx}], {cu.sc_cutoff(0.5)}))"
+                                f"std::sqrt(amrex::max(sc[{idx}], {cu.sc_cutoff(0.5)}))"
                             )
                         else:
                             idx = species_info.ordered_idx_map[symbol]
                             conc = (
-                                f"pow(std::max(sc[{idx}],"
+                                f"pow(amrex::max(sc[{idx}],"
                                 f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                             )
                     phi += [conc]
@@ -1374,7 +1378,7 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                     exponent = order - 1.0
                     idx = species_info.ordered_idx_map[symbol]
                     conc = (
-                        f"pow(std::max(sc[{idx}],"
+                        f"pow(amrex::max(sc[{idx}],"
                         f" {cu.sc_cutoff(exponent)}),{cu.format_number(exponent)})"
                     )
                     phi += [conc]
@@ -1388,12 +1392,12 @@ def dphase_space(mechanism, species_info, reagents, r, reaction_orders, syms):
                         )
                     elif order == 0.5:
                         conc = (
-                            f"std::sqrt(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                            f"std::sqrt(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
                             f" {cu.sc_cutoff(0.5)}))"
                         )
                     else:
                         conc = (
-                            f"pow(std::max(sc[{species_info.ordered_idx_map[symbol]}],"
+                            f"pow(amrex::max(sc[{species_info.ordered_idx_map[symbol]}],"
                             f" {cu.sc_cutoff(order)}), {cu.format_number(order)})"
                         )
                 phi += [conc]
