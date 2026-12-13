@@ -148,6 +148,8 @@ For a detailed description of these options and a further information on the way
 
 To generate a QSS C++ mechanism from the ``.yaml`` file thus created, tailored to your needs, please refer to Tutorials :ref:`Generating NC12H26 QSS mechanism with analytical jacobian <sec_tutqss1>` and :ref:`Generating NC12H26 QSS mechanism without analytical jacobian <sec_tutqss2>`.
 
+.. _sec:ceptr:batched:
+
 Batched generation of Pele-compatible mechanisms
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -180,3 +182,39 @@ To generate all mechanisms::
   $ uv run convert -l ${PELE_PHYSICS_HOME}/Mechanisms/list_mech
   $ uv run qssa -lq ${PELE_PHYSICS_HOME}/Mechanisms/list_qss_mech
   $ uv run convert -lq ${PELE_PHYSICS_HOME}/Mechanisms/list_qss_mech
+
+.. _sec:ceptr:testing:
+
+Testing
+-------
+
+Generating mechanisms does not check them. Three checks run in the CI of every pull request; run them locally, from
+``Support/ceptr``, before opening one that changes CEPTR or a mechanism.
+
+The unit tests, which convert a few mechanisms and check the generated code::
+
+  $ uv run pytest
+
+The comparison with Cantera::
+
+  $ uv run pytest -m cantera -s -rx
+
+converts a set of mechanisms into a temporary directory, compiles them against the AMReX headers (it needs a C++
+compiler, ``make`` and the AMReX submodule: ``git submodule update --init Submodules/amrex``) and compares their
+thermodynamics, rates of progress, production rates and transport with Cantera's at random states. ``-s`` prints the
+measured errors and ``-rx`` the known discrepancies, reported as expected failures. The cases, in ``CASES`` of
+``tests/test_cantera.py``, are chosen to cover every reaction type CEPTR supports, not every mechanism: it does not
+compare the committed mechanisms. When CEPTR learns a new reaction type, or a mechanism uses a feature no case covers,
+add a case: a mechanism in ``Mechanisms/``, or a small one written into the test.
+
+The check that the committed mechanisms are what CEPTR generates: regenerate them all (see
+:ref:`sec:ceptr:batched`), then compare::
+
+  $ uv run check-mechanisms
+
+It reports every file that differs, and ``git diff`` shows how. Commit the regenerated mechanisms with the CEPTR change
+that causes them, or as a single commit of their own. The QSS reduction (``qssa -lq``) only needs re-running when CEPTR's
+QSS code or a skeletal mechanism changes.
+
+Together the three show that the generator agrees with Cantera on the reaction types it supports, and that the
+committed mechanisms are exactly what it generates.
