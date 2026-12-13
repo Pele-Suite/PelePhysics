@@ -391,7 +391,10 @@ The function ``fillPatchFromPlt()`` fills a ``MultiFab`` defined on one level of
    // components of the plt file starting from pltComp
    pltData.fillPatchFromPlt(lev, geom[lev], pltComp, dataComp, ncomp, a_mf);
 
-The data itself is only read the first time this function is called, and it is kept in memory until the ``PltFileManager`` is destroyed.
+Each call reads only the components it is asked for, of the plt file levels it uses, and frees them on return: a plt
+file often holds many more variables and levels than are needed. To keep all of the data in memory instead, for example
+when filling many components or levels from the same plt file, call ``readPlotFileData()`` first; later calls then use the
+loaded data.
 The mapping between the variables in the plt file and the components of the solution must be established by the calling code
 using the list of variable names. An optional final argument, ``interp_type``, selects the spatial interpolation: cell
 conservative linear interpolation (``1``, the default) or piecewise constant interpolation (any other value).
@@ -399,31 +402,29 @@ conservative linear interpolation (``1``, the default) or piecewise constant int
 PltFileManager Implementation Details
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The way in which a level is filled depends on its resolution relative to that of the levels in the plt file, determined from the
-ratio of the number of cells across the domain:
+The level is filled with AMReX's ``FillPatchNLevels`` from a hierarchy made of the plt file levels that are no finer than
+it, from level 0 upwards, and of the level itself if it is finer than all of them. Each region of the level takes its data
+from the finest plt file level that covers it, copied where the resolutions match and interpolated otherwise; where a plt
+file level does not cover a region, or the cells that the interpolation reads around it, the data comes from the coarser
+levels. Plt file levels finer than the level being filled are not used, because averaging down is not supported.
 
-* If level 0 of the simulation has the same resolution as level 0 of the plt file, the data from level 0 of the plt file is
-  copied directly.
-* If the level being filled is finer than level 0 of the plt file (which is always expected for the levels above level 0 of the
-  simulation), the entire level is first filled by interpolating from level 0 of the plt file to ensure that there is data
-  everywhere. The finer levels of the plt file are then visited from coarsest to finest, and the regions that each one covers
-  are overwritten: a plt file level that is coarser than the level being filled is interpolated to the required resolution,
-  and when a plt file level with the same resolution is reached its data is copied directly and the process stops.
-* If level 0 of the simulation is coarser than level 0 of the plt file, the code aborts, because averaging down of the
-  plt file data is not supported.
+The resolutions must fit together:
+
+* Level 0 of the simulation must not be coarser than level 0 of the plt file, otherwise the code aborts.
+* The refinement ratios between the levels of the plt file must all be 2, and the level being filled must be a power-of-2
+  refinement of level 0 of the plt file, as when both come from Pele codes.
 
 The following points should also be noted:
 
 * The number of spatial dimensions of the plt file must match that of the executable, and the problem domain of the simulation must be
   contained within that of the plt file.
 * Only the standard AMReX plotfile layout is supported, with the cell-centered data for each level stored in ``Level_N/Cell``.
-* All variables in the plt file are loaded on all levels, even if only a subset is requested, which should be kept in mind
-  when considering memory requirements for large plt files.
 * Only the valid cells of the ``MultiFab`` are filled. Ghost cells must be filled afterwards by the calling code.
-* The plt file does not carry information about boundary conditions. Where the interpolation stencil extends outside the
-  domain, first order extrapolation is used in non-periodic directions; the dummy boundary function ``FillExtDirDummy`` defined in
-  ``PltFileManagerBCFill.H`` is provided to the AMReX fill patch routines to satisfy their interface and does not
-  modify the data.
+* The plt file does not record periodicity or boundary conditions. The periodicity of the simulation is used for the plt
+  file's levels, so that the interpolation wraps around the periodic directions; in the other directions, where the
+  interpolation stencil extends outside the domain, first order extrapolation is used. The dummy boundary function
+  ``FillExtDirDummy`` defined in ``PltFileManagerBCFill.H`` is provided to the AMReX fill patch routines to satisfy their
+  interface and does not modify the data.
 * Embedded boundaries are not accounted for in the interpolation.
 
 .. _sec_diagnostics:
