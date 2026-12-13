@@ -109,7 +109,8 @@ An introduction to the method is given in the section `A brief introduction to C
     cvode.solve_type    = [Must be User Defined]  # Linear solver, see below
     cvode.precond_type  = [No default]            # Preconditioner, required on CPU with cvode.solve_type = precGMRES
     cvode.max_order     = 2       # Maximum order of the BDF method
-    cvode.max_substeps  = 10000   # Maximum number of internal steps per call (only applied in GPU builds)
+    cvode.max_substeps  = 10000   # Maximum number of internal steps per call
+    cvode.abort_on_failure = 1    # Abort when a cell fails to integrate; 0 keeps the state reached and flags it (see CVODE page)
 
 The ``cvode.solve_type`` option controls the solution of the nonlinear system arising at each implicit step. The available choices
 are summarized in Table :numref:`tab:CvodeSolveTypes`, where AJ refers to the analytical Jacobian provided by the mechanism files and FD to the finite difference Jacobian approximation of CVODE.
