@@ -132,7 +132,20 @@ and ``cmake -C Support/testing/checked.cmake -B build`` (AddressSanitizer,
 UndefinedBehaviorSanitizer, and AMReX's assertions, ``Array4`` bounds checks
 and signalling-NaN initialisation), in which ctest runs the tests as usual.
 An initial cache only sets what the cache does not have yet: give it a new
-build directory, or add ``--fresh``. PelePhysics' CI also builds some of
+build directory, or add ``--fresh``.
+
+The tests run with floating-point exception traps (``PELE_ENABLE_FPE_TRAP_FOR_TESTS``, on by default) only when AMReX is
+built for them: configure with ``-DAMReX_TESTING=ON`` (as CI and the ``checked`` cache do), or make a GCC Debug build.
+Otherwise configure says that the tests run without traps: optimized builds of AMReX 26.12 and later compile with
+``-fno-trapping-math``, under which vectorized code may evaluate both sides of guarded expressions such as
+``b > 0 ? a / b : 0`` and raise exceptions that change no result. With ``AMReX_TESTING``, AMReX also fills new data
+with signalling NaNs, so that reading data that was never set traps.
+
+``-DPELE_PRECISION=SINGLE`` builds everything in single precision (``PRECISION = FLOAT`` in a ``GNUmakefile``). CI
+compiles single-precision builds (gcc in 2D, clang in 3D with EB) to keep the code free of narrowing conversions, but
+does not run them: the tests' checks and tolerances are set for double precision.
+
+PelePhysics' CI also builds some of
 the tests (``ReactEval``, ``TranEval``, ``Soot``, ``Spray``, one
 ``Radiation`` test and ``UtilityUnitTest``) with their ``GNUmakefile``
 (built, not run), to check ``Make.PelePhysics`` and the ``Make.package``
