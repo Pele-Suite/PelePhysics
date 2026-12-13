@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <fstream>
 #include <functional>
 #include <iomanip>
@@ -456,13 +457,16 @@ addElement(
   }
   a_surf.elts.insert(a_surf.elts.end(), a_ids.begin(), a_ids.end());
 
-  const amrex::Real* p0 = &a_surf.nodes[a_ids[0] * a_nNodeComp];
-  const amrex::Real* p1 = &a_surf.nodes[a_ids[1] * a_nNodeComp];
+  const amrex::Real* p0 =
+    &a_surf.nodes[static_cast<std::size_t>(a_ids[0]) * a_nNodeComp];
+  const amrex::Real* p1 =
+    &a_surf.nodes[static_cast<std::size_t>(a_ids[1]) * a_nNodeComp];
 #if AMREX_SPACEDIM == 2
   a_surf.measure += std::sqrt(
     (p1[0] - p0[0]) * (p1[0] - p0[0]) + (p1[1] - p0[1]) * (p1[1] - p0[1]));
 #else
-  const amrex::Real* p2 = &a_surf.nodes[a_ids[2] * a_nNodeComp];
+  const amrex::Real* p2 =
+    &a_surf.nodes[static_cast<std::size_t>(a_ids[2]) * a_nNodeComp];
   const amrex::Real ax = p1[0] - p0[0];
   const amrex::Real ay = p1[1] - p0[1];
   const amrex::Real az = p1[2] - p0[2];
@@ -788,13 +792,14 @@ DiagIsosurface::collateAndWrite(
   nodes.reserve(nodesAll.size());
   for (int g = 0; g < nNodesTot; ++g) {
     EdgeKey key;
-    std::copy_n(&keysAll[g * keySize], keySize, key.begin());
+    std::copy_n(
+      &keysAll[static_cast<std::size_t>(g) * keySize], keySize, key.begin());
     const int next = static_cast<int>(keyToNode.size());
     const auto res = keyToNode.emplace(key, next);
     if (res.second) {
       nodes.insert(
-        nodes.end(), nodesAll.begin() + g * nNC,
-        nodesAll.begin() + (g + 1) * nNC);
+        nodes.end(), nodesAll.begin() + static_cast<std::ptrdiff_t>(g) * nNC,
+        nodesAll.begin() + static_cast<std::ptrdiff_t>(g + 1) * nNC);
     }
     remap[g] = res.first->second;
   }
