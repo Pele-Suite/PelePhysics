@@ -122,6 +122,35 @@ PeleC's MASA), which ``pele-tests.yml`` builds with the code's own script
 and caches (a configuration's ``install``, ``install_path`` and
 ``install_key``).
 
+Shared tests
+------------
+
+The codes' tests are registered with the same CMake functions, in
+``Support/testing/PeleTesting.cmake``, which PeleC and PeleLMeX include
+from their PelePhysics submodule:
+
+* ``pele_add_test`` runs one executable on one input, and its exit code is
+  the check (for example a ``pele::testing::Checker`` in a unit test).
+  PelePhysics' own tests use it.
+* ``pele_add_case`` runs one of a code's cases for a few steps and checks
+  the run. A code first describes how its runs are driven
+  (``pele_testing_setup``), then lists its cases, each with the checks it
+  needs: ``conservation`` (constant volume integrals in a closed domain,
+  closed budgets in an open one), ``bounds`` (finite fields, positive
+  temperature and density, mass fractions in [0, 1]), ``value`` (summary
+  values within a case's tolerances), ``restart`` (a restarted run matches
+  an unbroken one exactly), ``ranks`` (a run on one rank matches the
+  parallel run), ``order`` (the observed order of accuracy over a set of
+  resolutions) and ``script`` (a case's own check).
+
+The numbers the checks read come from :ref:`DiagSummary <sec_diagnostics>`:
+``pele_add_case`` adds one to each case's run, so that a case needs no set up
+of its own. Both functions run the tests in the same way: on ``PELE_NP``
+MPI ranks, with the FPE traps when AMReX is built for them, and with the
+OpenMP threads of ``PELE_OMP_THREADS``. ``Support/testing/README.md``
+documents the functions' arguments, the checks' tolerances, the format of
+the values files, and how gold plot files are saved and compared.
+
 
 Python
 ------
