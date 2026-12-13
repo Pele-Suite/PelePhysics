@@ -1,6 +1,7 @@
 #include <turbinflow.H>
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <limits>
 
@@ -761,10 +762,10 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
   }
 
   // DAT holds kmax planes of component 0, then kmax planes of component 1,
-  // and so on; a_tp.offset gives where each starts.  Read the chunk on the
-  // host, then move it to the device in one copy.
+  // and so on; a_tp.offset gives where each starts.  Read in that order, so
+  // the reads are nearly sequential.
   const std::string turb_data = a_tp.m_turb_file + "/DAT";
-  std::ifstream ifs(turb_data.c_str());
+  std::ifstream ifs(turb_data.c_str(), std::ios::binary);
   if (!ifs.is_open()) {
     amrex::Abort("Unable to open input file " + turb_data);
   }
@@ -778,21 +779,22 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
         a_tp.nplane - 1)));
     a_tp.sdata = make_plane_chunk(sbx, a_tp.ncomp);
   }
-#ifdef AMREX_USE_GPU
-  amrex::FArrayBox host(
-    a_tp.sdata->box(), a_tp.ncomp, amrex::The_Pinned_Arena());
-#else
-  amrex::FArrayBox& host = *a_tp.sdata;
-#endif
-
-  for (int iplane = 0; iplane < a_tp.nplane; ++iplane) {
-    int k = a_tp.izlo + iplane;
-    if (!a_tp.istimeplanes) {
-      k = (a_tp.kmax + k) % a_tp.kmax; // "wrap" planes if data is periodic
-    }
-    amrex::Box dstBox = host.box();
-    dstBox.setRange(AMREX_SPACEDIM - 1, iplane);
-    for (int n = 0; n < a_tp.ncomp; ++n) {
+  // Kernels launched by earlier add_turb() calls may still be reading the
+  // chunk, possibly on other streams (callers loop over boxes inside an
+  // MFIter, which switches streams); let them finish before overwriting it.
+  amrex::Gpu::synchronize();
+  // A file plane has the layout of one contiguous (plane, component) slice
+  // of the chunk: copy it straight there from one reused pinned buffer.
+  amrex::Box pbx = a_tp.sdata->box();
+  pbx.setRange(AMREX_SPACEDIM - 1, 0);
+  const auto plane_pts = static_cast<std::size_t>(pbx.numPts());
+  amrex::FArrayBox tmp(amrex::The_Pinned_Arena());
+  for (int n = 0; n < a_tp.ncomp; ++n) {
+    for (int iplane = 0; iplane < a_tp.nplane; ++iplane) {
+      int k = a_tp.izlo + iplane;
+      if (!a_tp.istimeplanes) {
+        k = (a_tp.kmax + k) % a_tp.kmax; // "wrap" planes if data is periodic
+      }
       const long offset_idx = k + (static_cast<long>(n) * a_tp.kmax);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         offset_idx < a_tp.offset.size(), "Bad turb fab offset idx");
@@ -801,8 +803,6 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
         amrex::Abort(
           "TurbInflow::read_turb_planes(): seekg() failed in " + turb_data);
       }
-
-      amrex::FArrayBox tmp(amrex::The_Pinned_Arena());
       tmp.readFrom(ifs);
       if (a_tp.verbose > 2) {
         amrex::Print() << "   for d = " << n << " and k = " << k
@@ -810,22 +810,20 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Real z)
                        << ", maxval = " << tmp.max<amrex::RunOn::Host>(0)
                        << std::endl;
       }
-      host.copy<amrex::RunOn::Host>(tmp, tmp.box(), 0, dstBox, n, 1);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        tmp.box().size() == pbx.size() && tmp.nComp() == 1,
+        "TurbInflow: plane FAB does not match the chunk layout");
+      amrex::Real* dst = a_tp.sdata->dataPtr(n) + (iplane * plane_pts);
+#ifdef AMREX_USE_GPU
+      // Blocking: tmp is reused for the next plane
+      amrex::Gpu::htod_memcpy(
+        dst, tmp.dataPtr(), plane_pts * sizeof(amrex::Real));
+#else
+      std::memcpy(dst, tmp.dataPtr(), plane_pts * sizeof(amrex::Real));
+#endif
     }
   }
-
-  // Kernels launched by earlier add_turb() calls may still be reading the
-  // chunk, possibly on other streams (callers loop over boxes inside an
-  // MFIter, which switches streams); let them finish before overwriting it.
-  amrex::Gpu::synchronize();
-#ifdef AMREX_USE_GPU
-  amrex::Gpu::htod_memcpy_async(
-    a_tp.sdata->dataPtr(), host.dataPtr(), host.nBytes());
-#endif
   a_tp.chunk_generation = ++last_chunk_generation;
-  // The chunk may next be read from another stream, and the host buffer
-  // must outlive the copy.
-  amrex::Gpu::streamSynchronize();
 }
 
 void
