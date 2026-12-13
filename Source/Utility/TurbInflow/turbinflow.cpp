@@ -271,9 +271,6 @@ file_coordinates(
   return xf;
 }
 
-// Source of TurbParm::chunk_generation: one counter for all files and all
-// init() calls, so that a sampler never matches a chunk it did not come from
-int last_chunk_generation = 0;
 } // namespace
 
 void
@@ -524,7 +521,6 @@ TurbInflow::file_sampler(
     if (keep) {
       s.sd = keep->const_array();
     }
-    s.generation = a_tp.chunk_generation;
   }
   return s;
 }
@@ -1020,7 +1016,6 @@ TurbInflow::read_turb_planes(TurbParm& a_tp, const amrex::Box& win)
 #endif
     }
   }
-  a_tp.chunk_generation = ++last_chunk_generation;
 }
 
 } // namespace pele::physics::turbinflow
