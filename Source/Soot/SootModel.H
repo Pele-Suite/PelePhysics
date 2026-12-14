@@ -215,6 +215,7 @@ public:
   /// Mass is not conserved during OH oxidation
   /// Mass can be conserved again by adding remaining lost mass to H2
   bool m_conserveMass = false;
+  amrex::Real m_closureSplit = 0.;
 
   /// Species index of PAH
   int m_PAHindx = -1;

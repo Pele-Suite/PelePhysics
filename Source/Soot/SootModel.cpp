@@ -40,6 +40,7 @@ SootModel::define()
   // This should be called after readSootParams()
   AMREX_ASSERT(m_readSootParams);
   m_sootData = new SootData{};
+  m_sootData->closureSplit = m_closureSplit;
   // -1 marks a soot gas species not (yet) found in the mechanism
   m_sootData->refIndx.fill(-1);
   m_sootReact = new SootReaction{};
@@ -171,6 +172,25 @@ SootModel::readSootParams()
   pp.query("cvode_max_steps", m_cvodeMaxSteps);
   // Determines if mass is conserved by adding lost mass to H2
   pp.query("conserve_mass", m_conserveMass);
+  // 6 moments: split a broad second mode (SootData::splitWeight)
+  pp.query("closure_split", m_closureSplit);
+  if (m_closureSplit != 0.) {
+#if NUM_SOOT_MOMENTS == 6
+    if (m_closureSplit <= 0.25) {
+      Abort("soot.closure_split must be 0 (no split) or above 0.25");
+    }
+#else
+    Abort("soot.closure_split needs 6 moments");
+#endif
+  }
+#if NUM_SOOT_MOMENTS == 6
+  if (m_useCvode && m_closureSplit == 0.) {
+    Print() << "WARNING: soot.integrator = cvode with 6 moments and no "
+               "soot.closure_split: a broad second mode makes the source "
+               "too stiff for CVODE, which then fails. soot.closure_split = "
+               "2 prevents it.\n";
+  }
+#endif
   m_readSootParams = true;
 }
 
@@ -186,6 +206,8 @@ SootModel::defineMemberData(const Real dimerVol)
   Real nuclSurf = std::pow(nuclVol, 2. / 3.);
   m_sootData->nuclVol = nuclVol;
   m_sootData->nuclSurf = nuclSurf;
+  m_sootData->splitVol = 2. * nuclVol;
+  m_sootData->splitSurf = std::pow(2. * nuclVol, 2. / 3.);
   setSootDeriveNuclVol(nuclVol);
   // Compute V_nucl and V_dimer to fractional powers
   for (int i = 0; i < 9; ++i) {
@@ -392,13 +414,15 @@ SootModel::computeSootSourceImpl(
       These are the values inside the terms in fracMom
       momFV[NUM_SOOT_MOMENTS] - Weight of the delta function
       momFV[NUM_SOOT_MOMENTS+1] - modeCoef
+      momFV[NUM_SOOT_MOMENTS+2] - weight of the small aggregates (6 moments,
+                                  soot.closure_split)
       where modeCoef signifies the number of modes to be used
       If the moments are effectively zero, modeCoef = 0 and only 1 mode is used
       Otherwise, modeCoef = 1 and both modes are used
       The rest of the momFV values are used in fracMom fact1 = momFV[0],
       fact2 = momFV[1]^volOrd, fact2 = momFV[2]^surfOrd, etc.
     */
-    GpuArray<Real, NUM_SOOT_MOMENTS + 2> mom_fv;
+    GpuArray<Real, NUM_SOOT_FV> mom_fv;
     Real* mom_fvPtr = mom_fv.data();
     // Array of source terms for moment equations
     GpuArray<Real, NUM_SOOT_MOMENTS + 1> mom_src;
@@ -734,7 +758,7 @@ sootCvodeRHS(sunrealtype /*t*/, N_Vector y_in, N_Vector ydot_in, void* udata)
     }
     amrex::GpuArray<amrex::Real, nmom> moments;
     amrex::GpuArray<amrex::Real, nmom> mom_src = {{0.0}};
-    amrex::GpuArray<amrex::Real, NUM_SOOT_MOMENTS + 2> mom_fv;
+    amrex::GpuArray<amrex::Real, NUM_SOOT_FV> mom_fv;
     amrex::GpuArray<amrex::Real, NUM_SOOT_GS> xi;
     amrex::GpuArray<amrex::Real, NUM_SOOT_GS> omega_src = {{0.0}};
     for (int mom = 0; mom < nmom; ++mom) {
@@ -855,9 +879,16 @@ SootModel::computeSootSourceCvode(
     Real tout = 0.0;
     flag = CVode(cvode_mem, dt, y, &tout, CV_NORMAL);
     if (flag < 0) {
+      std::string hint;
+#if NUM_SOOT_MOMENTS == 6
+      if (m_closureSplit == 0.) {
+        hint = " (with 6 moments, a broad second mode makes the source too "
+               "stiff: soot.closure_split = 2 prevents it)";
+      }
+#endif
       Abort(
         "SootModel::computeSootSourceCvode(): CVODE failed with flag " +
-        std::to_string(flag));
+        std::to_string(flag) + hint);
     }
     if (m_sootVerbosity >= 2) {
       long int nsteps = 0;
@@ -914,7 +945,7 @@ SootModel::estSootDt(const Box& vbox, Array4<const Real> const& Qstate) const
       GpuArray<Real, NUM_SOOT_GS> xi_n;
       GpuArray<Real, NUM_SOOT_MOMENTS + 1> moments;
       Real* momentsPtr = moments.data();
-      GpuArray<Real, NUM_SOOT_MOMENTS + 2> mom_fv;
+      GpuArray<Real, NUM_SOOT_FV> mom_fv;
       Real* mom_fvPtr = mom_fv.data();
 #ifndef PELELM_USE_SOOT
       const Real rho = Qstate(i, j, k, qRhoIndx) * sc.rho_conv;

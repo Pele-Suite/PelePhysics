@@ -3,6 +3,8 @@
 
 #include <array>
 #include <cmath>
+#include <iomanip>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +33,25 @@ sootIndices()
 
 } // namespace
 
+namespace {
+// A real as an input, in full (std::to_string has 6 decimals)
+std::string
+realString(const amrex::Real x)
+{
+  std::ostringstream os;
+  os << std::setprecision(17) << x;
+  return os.str();
+}
+} // namespace
+
+std::string
+str(const amrex::Real x)
+{
+  std::ostringstream os;
+  os << std::setprecision(3) << x;
+  return os.str();
+}
+
 void
 defineSoot(SootModel& soot, const SootOptions& opt)
 {
@@ -42,7 +63,8 @@ defineSoot(SootModel& soot, const SootOptions& opt)
     {"conserve_mass", opt.conserve_mass ? "true" : "false"},
     {"num_subcycles", std::to_string(opt.num_subcycles)},
     {"max_subcycles", std::to_string(opt.max_subcycles)},
-    {"temp_cutoff", std::to_string(opt.temp_cutoff)}};
+    {"temp_cutoff", std::to_string(opt.temp_cutoff)},
+    {"closure_split", realString(opt.closure_split)}};
   for (const auto& [key, value] : keys) {
     pp.add(key, value);
   }

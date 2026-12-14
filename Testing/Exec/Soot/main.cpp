@@ -11,6 +11,7 @@
 //   test_timestep.cpp  estSootDt
 //   test_derive.cpp    the derived plot variables
 //   test_reactor.cpp   closed reactor: conservation and realizability
+//   test_closure.cpp   the 6-moment closure's split of a broad second mode
 // Prints a line per check (PASS, FAIL, or XFAIL/XPASS for checks tagged with
 // the fix they need) and returns non-zero on any FAIL or XPASS.
 
@@ -35,7 +36,7 @@ main(int argc, char* argv[])
       {{"Moments", testMoments},    {"Reactions", testReactions},
        {"Source term", testSource}, {"Options", testOptions},
        {"Time step", testTimeStep}, {"Derive", testDerive},
-       {"Reactor", testReactor}};
+       {"Reactor", testReactor},    {"Closure", testClosure}};
     for (const auto& [name, test] : tests) {
       amrex::Print() << "\n-- " << name << " --\n";
       test(soot, check);

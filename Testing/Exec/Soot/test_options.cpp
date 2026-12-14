@@ -191,7 +191,7 @@ checkOneSubcycle(Checker& check)
     }
     Moments m0;
     amrex::Real src[NMOM] = {0.};
-    amrex::Real fv[NMOM + 1];
+    amrex::Real fv[NUM_SOOT_FV];
     for (int mom = 0; mom < NMOM; ++mom) {
       m0[mom] = q(i, j, k, qSoot + mom);
     }
