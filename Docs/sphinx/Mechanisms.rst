@@ -122,9 +122,9 @@ Methane, natural gas and small hydrocarbons
      - Luo et al. [#luo_no]_
    * - ``C3MechLite``
      - 61
-     - 518
-     - Compact mechanism for natural gas combustion with NOx chemistry (H2, CO, NH3, CH4, CH3OH, natural gas), generated from C3MechV4.0. Contains PLOG reactions, at the runtime pressure, and at 1 atm in ``1_000atm``
-     - C3MechLite [#c3mech]_
+     - 519
+     - Compact mechanism for natural gas combustion with NOx chemistry (H2, CO, NH3, CH4, CH3OH, natural gas), C3MechLiteV4.0.1, generated from C3MechV4.0.1, with the transport data of the corrigendum. Contains PLOG reactions, at the runtime pressure, and at 1 atm in ``1_000atm``
+     - C3MechLite [#c3mech]_ [#c3mech_corrigendum]_
    * - ``CH4_lean``
      - 17
      - 73
@@ -409,7 +409,8 @@ These mechanisms do not contain any reaction, and only provide the thermodynamic
 
 .. [#alzueta2023] M. U. Alzueta, I. Salas, H. Hashemi, P. Glarborg, "CO-assisted NH3 oxidation", Combust. Flame 257 (2023) 112438.
 .. [#singal2024] P. J. Singal, J. Lee, L. Lei, R. L. Speth, M. P. Burke, "Implementation of New Mixture Rules Has a Substantial Impact on Combustion Predictions for H2 and NH3", Proc. Combust. Inst. 40 (2024).
-.. [#c3mech] "C3MechLite: An Integrated Component Library of Compact Kinetic Mechanisms for Low-Carbon, Carbon Neutral and Zero-Carbon Fuels", https://doi.org/10.1016/j.combustflame.2025.114410. C3MechV4.0 is available at https://github.com/C3Mech/C3MechV4.0
+.. [#c3mech] "C3MechLite: An Integrated Component Library of Compact Kinetic Mechanisms for Low-Carbon, Carbon Neutral and Zero-Carbon Fuels", https://doi.org/10.1016/j.combustflame.2025.114410. C3MechLite is available at https://github.com/C3Mech/C3Mech_reduced
+.. [#c3mech_corrigendum] Corrigendum to "C3MechLite: An integrated component library of compact kinetic mechanisms for low-carbon, carbon neutral and zero-carbon fuels" [Combustion and Flame 282 (2025) 114410], Combustion and Flame, 114912, https://doi.org/10.1016/j.combustflame.2026.114912
 
 .. [#sankaran] "Structure of a spatially developing turbulent lean methane-air Bunsen flame", R. Sankaran and E. R. Hawkes and J. H. Chen and T. F. Lu and C. K. Law, Proc. Combust. Inst., Vol. 31, pp. 1291-1298 (2007)
 
