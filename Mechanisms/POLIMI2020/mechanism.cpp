@@ -272,7 +272,7 @@ sparsity_jacobian(const int consP, const bool precond)
   } else {
     aJacobian(Jac.data(), conc.data(), 1500.0, consP);
   }
-  // the PLOG rates through the pressure, whatever their slope at this state
+  // the PLOG rates through the pressure, in every column
   if (!precond && consP == 0) {
     const int plog_rows[17] = {3,  4,  7,  8,  11, 14, 15, 16, 18,
                                19, 21, 22, 23, 27, 28, 29, 30};

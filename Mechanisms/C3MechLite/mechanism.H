@@ -27141,8 +27141,8 @@ aJacobian_impl(
     alpha;
   [[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;
   amrex::Real dlnkfdlnP = 0.0;
-  // d wdot/d ln P of the PLOG rates
-  amrex::Real dwdotdlnP[61] = {};
+  // d wdot/d C_k through the rates' pressures, the same for every k
+  amrex::Real dwdotdC[61] = {};
   [[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[61];
   [[maybe_unused]] amrex::Real Pr, fPr, F, k_0, lnPr;
   [[maybe_unused]] amrex::Real lnFcent, troe_c, troe_n, troePr_den, troePr,
@@ -32415,9 +32415,9 @@ aJacobian_impl(
   J[3784] -= dqdT; // dwdot[H]/dT
   J[3788] -= dqdT; // dwdot[O2]/dT
   J[3792] += dqdT; // dwdot[HO2]/dT
-  dwdotdlnP[2] -= dlnkfdlnP * q;
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[10] += dlnkfdlnP * q;
+  dwdotdC[2] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 124: CH2O + H => CO + H2 + H
   // a third-body and non-pressure-fall-off reaction
@@ -34327,10 +34327,10 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3807] += dqdT;  // dwdot[CO2]/dT
   J[3808] -= dqdT;  // dwdot[CO]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[25] += dlnkfdlnP * q;
-  dwdotdlnP[26] -= dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[25] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 32: CO + HO2 <=> CO2 + OH
   // a non-third-body and non-pressure-fall-off reaction
@@ -35191,9 +35191,9 @@ aJacobian_impl(
   J[3786] += dqdT;  // dwdot[OH]/dT
   J[3811] -= dqdT;  // dwdot[CH3O2]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[29] -= dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[29] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 55: CH3O2 <=> CH2O2H
   // a non-third-body and non-pressure-fall-off reaction
@@ -35375,10 +35375,10 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3810] -= dqdT;  // dwdot[CH3]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
-  dwdotdlnP[1] += dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[28] -= dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
+  dwdotdC[1] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 59: CH3 + OH <=> CH2OH + H
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -35439,10 +35439,10 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3810] -= dqdT;  // dwdot[CH3]/dT
   J[3826] += dqdT;  // dwdot[CH2OH]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[28] -= dlnkfdlnP * q;
-  dwdotdlnP[44] += dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[44] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 60: CH3 + OH <=> CH3O + H
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -35503,10 +35503,10 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3810] -= dqdT;  // dwdot[CH3]/dT
   J[3817] += dqdT;  // dwdot[CH3O]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[28] -= dlnkfdlnP * q;
-  dwdotdlnP[35] += dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[35] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 61: CH3 + HO2 <=> CH3O + OH
   // a non-third-body and non-pressure-fall-off reaction
@@ -35802,10 +35802,10 @@ aJacobian_impl(
   J[3788] += dqdT;  // dwdot[O2]/dT
   J[3811] -= dqdT;  // dwdot[CH3O2]/dT
   J[3819] += dqdT;  // dwdot[CH3OH]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[6] += dlnkfdlnP * q;
-  dwdotdlnP[29] -= dlnkfdlnP * q;
-  dwdotdlnP[37] += dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[6] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[29] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[37] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 67: CH3 + CH3O2 <=> CH2O + CH3OH
   // a non-third-body and non-pressure-fall-off reaction
@@ -36215,9 +36215,9 @@ aJacobian_impl(
   J[3786] += dqdT;  // dwdot[OH]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3818] -= dqdT;  // dwdot[CH2O2H]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[36] -= dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[36] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 78: CH3O + OH <=> CH2O + H2O
   // a non-third-body and non-pressure-fall-off reaction
@@ -38564,9 +38564,9 @@ aJacobian_impl(
   J[3784] += dqdT;       // dwdot[H]/dT
   J[3810] += -2 * dqdT;  // dwdot[CH3]/dT
   J[3820] += dqdT;       // dwdot[C2H5]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[28] += -2 * dlnkfdlnP * q;
-  dwdotdlnP[38] += dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += -2 * dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 140: C2H6 + O2 <=> C2H5 + HO2
   // a non-third-body and non-pressure-fall-off reaction
@@ -39312,10 +39312,10 @@ aJacobian_impl(
   J[3787] += dqdT;  // dwdot[H2O]/dT
   J[3816] += dqdT;  // dwdot[C2H4]/dT
   J[3820] -= dqdT;  // dwdot[C2H5]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[5] += dlnkfdlnP * q;
-  dwdotdlnP[34] += dlnkfdlnP * q;
-  dwdotdlnP[38] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[5] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 157: C2H5 + OH <=> CH2OH + CH3
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -39377,10 +39377,10 @@ aJacobian_impl(
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3820] -= dqdT;  // dwdot[C2H5]/dT
   J[3826] += dqdT;  // dwdot[CH2OH]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[38] -= dlnkfdlnP * q;
-  dwdotdlnP[44] += dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[44] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 158: C2H5 + HO2 <=> C2H5O + OH
   // a non-third-body and non-pressure-fall-off reaction
@@ -39579,9 +39579,9 @@ aJacobian_impl(
   J[3788] -= dqdT;  // dwdot[O2]/dT
   J[3820] -= dqdT;  // dwdot[C2H5]/dT
   J[3827] += dqdT;  // dwdot[C2H5O2]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[38] -= dlnkfdlnP * q;
-  dwdotdlnP[45] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[45] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 162: C2H4 + HO2 <=> C2H5 + O2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -39639,10 +39639,10 @@ aJacobian_impl(
   J[3792] -= dqdT;  // dwdot[HO2]/dT
   J[3816] -= dqdT;  // dwdot[C2H4]/dT
   J[3820] += dqdT;  // dwdot[C2H5]/dT
-  dwdotdlnP[6] += dlnkfdlnP * q;
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[34] -= dlnkfdlnP * q;
-  dwdotdlnP[38] += dlnkfdlnP * q;
+  dwdotdC[6] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 163: C2H4 + HO2 <=> C2H5O2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -39689,9 +39689,9 @@ aJacobian_impl(
   J[3792] -= dqdT;  // dwdot[HO2]/dT
   J[3816] -= dqdT;  // dwdot[C2H4]/dT
   J[3827] += dqdT;  // dwdot[C2H5O2]/dT
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[34] -= dlnkfdlnP * q;
-  dwdotdlnP[45] += dlnkfdlnP * q;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[45] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 164: C2H5O2 + H <=> C2H5O + OH
   // a non-third-body and non-pressure-fall-off reaction
@@ -40437,9 +40437,9 @@ aJacobian_impl(
   J[3786] += dqdT;  // dwdot[OH]/dT
   J[3828] -= dqdT;  // dwdot[C2H5O2H]/dT
   J[3829] += dqdT;  // dwdot[C2H5O]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[46] -= dlnkfdlnP * q;
-  dwdotdlnP[47] += dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[46] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[47] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 180: C2H3 + H <=> C2H4
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -40489,9 +40489,9 @@ aJacobian_impl(
   J[3784] -= dqdT;  // dwdot[H]/dT
   J[3816] += dqdT;  // dwdot[C2H4]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
-  dwdotdlnP[2] -= dlnkfdlnP * q;
-  dwdotdlnP[34] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
+  dwdotdC[2] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 181: C2H4 + O2 <=> C2H3 + HO2
   // a non-third-body and non-pressure-fall-off reaction
@@ -41257,10 +41257,10 @@ aJacobian_impl(
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3816] -= dqdT;  // dwdot[C2H4]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[34] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 197: C2H4 + OH <=> CH3CHO + H
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41321,10 +41321,10 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3816] -= dqdT;  // dwdot[C2H4]/dT
   J[3830] += dqdT;  // dwdot[CH3CHO]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[34] -= dlnkfdlnP * q;
-  dwdotdlnP[48] += dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[48] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 199: C2H3 + O2 <=> CH2CHO + O
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41395,10 +41395,10 @@ aJacobian_impl(
   J[3788] -= dqdT;  // dwdot[O2]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
   J[3823] += dqdT;  // dwdot[CH2CHO]/dT
-  dwdotdlnP[3] += dlnkfdlnP * q;
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
-  dwdotdlnP[41] += dlnkfdlnP * q;
+  dwdotdC[3] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[41] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 200: C2H3 + O2 <=> C2H2 + HO2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41468,10 +41468,10 @@ aJacobian_impl(
   J[3792] += dqdT;  // dwdot[HO2]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
   J[3825] += dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[10] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
-  dwdotdlnP[43] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 201: C2H3 + O2 <=> CH2CO + OH
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41543,10 +41543,10 @@ aJacobian_impl(
   J[3788] -= dqdT;  // dwdot[O2]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
   J[3824] += dqdT;  // dwdot[CH2CO]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
-  dwdotdlnP[42] += dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[42] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 202: C2H3 + O2 <=> CH2O + HCO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41617,10 +41617,10 @@ aJacobian_impl(
   J[3814] += dqdT;  // dwdot[HCO]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[32] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[32] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 203: C2H3 + O2 => CH2O + CO + H
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41677,11 +41677,11 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 204: C2H3 + O2 <=> CH3O + CO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41752,10 +41752,10 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3817] += dqdT;  // dwdot[CH3O]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[35] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[35] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 205: C2H3 + O2 <=> CH3 + CO2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -41826,10 +41826,10 @@ aJacobian_impl(
   J[3807] += dqdT;  // dwdot[CO2]/dT
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[25] += dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[25] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 206: C2H3 + H <=> C2H2 + H2
   // a non-third-body and non-pressure-fall-off reaction
@@ -42301,10 +42301,10 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3824] += dqdT;  // dwdot[CH2CO]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[42] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[42] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 217: C2H2 + OH <=> CH3 + CO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42365,10 +42365,10 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 218: C2H2 + O <=> CH2 + CO
   // a non-third-body and non-pressure-fall-off reaction
@@ -42533,10 +42533,10 @@ aJacobian_impl(
   J[3792] -= dqdT;  // dwdot[HO2]/dT
   J[3823] += dqdT;  // dwdot[CH2CHO]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[3] += dlnkfdlnP * q;
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[41] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[3] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[41] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 221: C2H2 + HO2 <=> CH2CO + OH
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42608,10 +42608,10 @@ aJacobian_impl(
   J[3792] -= dqdT;  // dwdot[HO2]/dT
   J[3824] += dqdT;  // dwdot[CH2CO]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[42] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[42] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 222: C2H2 + HO2 <=> CH2O + HCO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42684,10 +42684,10 @@ aJacobian_impl(
   J[3814] += dqdT;  // dwdot[HCO]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[32] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[32] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 223: C2H2 + HO2 => CH2O + CO + H
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42746,11 +42746,11 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 224: C2H2 + HO2 <=> CH3O + CO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42821,10 +42821,10 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3817] += dqdT;  // dwdot[CH3O]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[35] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[35] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 225: C2H2 + HO2 <=> CH3 + CO2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42897,10 +42897,10 @@ aJacobian_impl(
   J[3807] += dqdT;  // dwdot[CO2]/dT
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[10] -= dlnkfdlnP * q;
-  dwdotdlnP[25] += dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[10] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[25] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 227: CH3CHO <=> CH4 + CO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42947,9 +42947,9 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3809] += dqdT;  // dwdot[CH4]/dT
   J[3830] -= dqdT;  // dwdot[CH3CHO]/dT
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[27] += dlnkfdlnP * q;
-  dwdotdlnP[48] -= dlnkfdlnP * q;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[27] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[48] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 228: CH3CHO <=> CH2CO + H2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -42996,9 +42996,9 @@ aJacobian_impl(
   J[3783] += dqdT;  // dwdot[H2]/dT
   J[3824] += dqdT;  // dwdot[CH2CO]/dT
   J[3830] -= dqdT;  // dwdot[CH3CHO]/dT
-  dwdotdlnP[1] += dlnkfdlnP * q;
-  dwdotdlnP[42] += dlnkfdlnP * q;
-  dwdotdlnP[48] -= dlnkfdlnP * q;
+  dwdotdC[1] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[42] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[48] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 229: CH3CHO + H <=> CH2CHO + H2
   // a non-third-body and non-pressure-fall-off reaction
@@ -43396,9 +43396,9 @@ aJacobian_impl(
   J[3784] += dqdT;  // dwdot[H]/dT
   J[3823] -= dqdT;  // dwdot[CH2CHO]/dT
   J[3824] += dqdT;  // dwdot[CH2CO]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[41] -= dlnkfdlnP * q;
-  dwdotdlnP[42] += dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[41] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[42] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 238: CH2CHO <=> CH3 + CO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -43448,9 +43448,9 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3823] -= dqdT;  // dwdot[CH2CHO]/dT
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[41] -= dlnkfdlnP * q;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[41] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 239: CH2CHO + H <=> CH3 + HCO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -43511,10 +43511,10 @@ aJacobian_impl(
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3814] += dqdT;  // dwdot[HCO]/dT
   J[3823] -= dqdT;  // dwdot[CH2CHO]/dT
-  dwdotdlnP[2] -= dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[32] += dlnkfdlnP * q;
-  dwdotdlnP[41] -= dlnkfdlnP * q;
+  dwdotdC[2] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[32] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[41] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 240: CH2CHO + OH <=> CH2CO + H2O
   // a non-third-body and non-pressure-fall-off reaction
@@ -43714,10 +43714,10 @@ aJacobian_impl(
   J[3792] += dqdT;  // dwdot[HO2]/dT
   J[3823] -= dqdT;  // dwdot[CH2CHO]/dT
   J[3824] += dqdT;  // dwdot[CH2CO]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[10] += dlnkfdlnP * q;
-  dwdotdlnP[41] -= dlnkfdlnP * q;
-  dwdotdlnP[42] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[41] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[42] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 244: CH2CHO + O2 => CH2O + CO + OH
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -43761,11 +43761,11 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3823] -= dqdT;  // dwdot[CH2CHO]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[41] -= dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[41] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 246: CH2CO + H <=> H2 + HCCO
   // a non-third-body and non-pressure-fall-off reaction
@@ -44019,10 +44019,10 @@ aJacobian_impl(
   J[3807] += dqdT;  // dwdot[CO2]/dT
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3824] -= dqdT;  // dwdot[CH2CO]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[25] += dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[42] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[25] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[42] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 252: CH2CO + H <=> CH3 + CO
   // a non-third-body and non-pressure-fall-off reaction
@@ -44451,10 +44451,10 @@ aJacobian_impl(
   J[3808] += dqdT;  // dwdot[CO]/dT
   J[3815] += dqdT;  // dwdot[CH2O]/dT
   J[3831] -= dqdT;  // dwdot[HCCO]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[33] += dlnkfdlnP * q;
-  dwdotdlnP[49] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[49] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 263: HCCO + OH => 2 CO + 2 H
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -44497,10 +44497,10 @@ aJacobian_impl(
   J[3786] -= dqdT;      // dwdot[OH]/dT
   J[3808] += 2 * dqdT;  // dwdot[CO]/dT
   J[3831] -= dqdT;      // dwdot[HCCO]/dT
-  dwdotdlnP[2] += 2 * dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[26] += 2 * dlnkfdlnP * q;
-  dwdotdlnP[49] -= dlnkfdlnP * q;
+  dwdotdC[2] += 2 * dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[26] += 2 * dlnkfdlnP * q * dlnPdC;
+  dwdotdC[49] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 264: HCCO + OH <=> CH2 + CO2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -44563,10 +44563,10 @@ aJacobian_impl(
   J[3807] += dqdT;  // dwdot[CO2]/dT
   J[3813] += dqdT;  // dwdot[CH2]/dT
   J[3831] -= dqdT;  // dwdot[HCCO]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[25] += dlnkfdlnP * q;
-  dwdotdlnP[31] += dlnkfdlnP * q;
-  dwdotdlnP[49] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[25] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[31] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[49] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 265: HCCO + O => 2 CO + H
   // a non-third-body and non-pressure-fall-off reaction
@@ -46048,10 +46048,10 @@ aJacobian_impl(
   J[3792] += dqdT;  // dwdot[HO2]/dT
   J[3833] -= dqdT;  // dwdot[NC3H7]/dT
   J[3838] += dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[10] += dlnkfdlnP * q;
-  dwdotdlnP[51] -= dlnkfdlnP * q;
-  dwdotdlnP[56] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[51] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 301: IC3H7 + O2 <=> C3H6 + HO2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46112,10 +46112,10 @@ aJacobian_impl(
   J[3792] += dqdT;  // dwdot[HO2]/dT
   J[3837] -= dqdT;  // dwdot[IC3H7]/dT
   J[3838] += dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[10] += dlnkfdlnP * q;
-  dwdotdlnP[55] -= dlnkfdlnP * q;
-  dwdotdlnP[56] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[10] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[55] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 302: NC3H7 + O2 <=> C3H6OOH1-3
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46172,9 +46172,9 @@ aJacobian_impl(
   J[3788] -= dqdT;  // dwdot[O2]/dT
   J[3833] -= dqdT;  // dwdot[NC3H7]/dT
   J[3839] += dqdT;  // dwdot[C3H6OOH1-3]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[51] -= dlnkfdlnP * q;
-  dwdotdlnP[57] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[51] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[57] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 303: NC3H7 + O2 <=> NC3H7O2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46224,9 +46224,9 @@ aJacobian_impl(
   J[3788] -= dqdT;  // dwdot[O2]/dT
   J[3833] -= dqdT;  // dwdot[NC3H7]/dT
   J[3836] += dqdT;  // dwdot[NC3H7O2]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[51] -= dlnkfdlnP * q;
-  dwdotdlnP[54] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[51] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[54] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 304: NC3H7O2 <=> C3H6OOH1-3
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46264,8 +46264,8 @@ aJacobian_impl(
   J[3591] += dqdci; // dwdot[C3H6OOH1-3]/d[C3H6OOH1-3]
   J[3836] -= dqdT;  // dwdot[NC3H7O2]/dT
   J[3839] += dqdT;  // dwdot[C3H6OOH1-3]/dT
-  dwdotdlnP[54] -= dlnkfdlnP * q;
-  dwdotdlnP[57] += dlnkfdlnP * q;
+  dwdotdC[54] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[57] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 305: C3H6OOH1-3 <=> C3H6 + HO2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46315,9 +46315,9 @@ aJacobian_impl(
   J[3792] += dqdT;  // dwdot[HO2]/dT
   J[3838] += dqdT;  // dwdot[C3H6]/dT
   J[3839] -= dqdT;  // dwdot[C3H6OOH1-3]/dT
-  dwdotdlnP[10] += dlnkfdlnP * q;
-  dwdotdlnP[56] += dlnkfdlnP * q;
-  dwdotdlnP[57] -= dlnkfdlnP * q;
+  dwdotdC[10] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[57] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 306: C3H6OOH1-3 + O2 <=> C3H6OOH1-3O2
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46367,9 +46367,9 @@ aJacobian_impl(
   J[3788] -= dqdT;  // dwdot[O2]/dT
   J[3839] -= dqdT;  // dwdot[C3H6OOH1-3]/dT
   J[3840] += dqdT;  // dwdot[C3H6OOH1-3O2]/dT
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[57] -= dlnkfdlnP * q;
-  dwdotdlnP[58] += dlnkfdlnP * q;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[57] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[58] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 307: C3H6OOH1-3 + O2 => OCHCH2CH2O + 2 OH
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46412,10 +46412,10 @@ aJacobian_impl(
   J[3788] -= dqdT;      // dwdot[O2]/dT
   J[3839] -= dqdT;      // dwdot[C3H6OOH1-3]/dT
   J[3841] += dqdT;      // dwdot[OCHCH2CH2O]/dT
-  dwdotdlnP[4] += 2 * dlnkfdlnP * q;
-  dwdotdlnP[6] -= dlnkfdlnP * q;
-  dwdotdlnP[57] -= dlnkfdlnP * q;
-  dwdotdlnP[59] += dlnkfdlnP * q;
+  dwdotdC[4] += 2 * dlnkfdlnP * q * dlnPdC;
+  dwdotdC[6] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[57] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[59] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 308: C3H6OOH1-3O2 <=> C3KET13 + OH
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -46462,9 +46462,9 @@ aJacobian_impl(
   J[3786] += dqdT;  // dwdot[OH]/dT
   J[3840] -= dqdT;  // dwdot[C3H6OOH1-3O2]/dT
   J[3842] += dqdT;  // dwdot[C3KET13]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[58] -= dlnkfdlnP * q;
-  dwdotdlnP[60] += dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[58] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[60] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 309: NC3H7O2 <=> C3H6 + HO2
   // a non-third-body and non-pressure-fall-off reaction
@@ -46550,9 +46550,9 @@ aJacobian_impl(
   J[3786] += dqdT;  // dwdot[OH]/dT
   J[3841] += dqdT;  // dwdot[OCHCH2CH2O]/dT
   J[3842] -= dqdT;  // dwdot[C3KET13]/dT
-  dwdotdlnP[4] += dlnkfdlnP * q;
-  dwdotdlnP[59] += dlnkfdlnP * q;
-  dwdotdlnP[60] -= dlnkfdlnP * q;
+  dwdotdC[4] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[59] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[60] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 311: OCHCH2CH2O <=> CH2CHO + CH2O
   // a non-third-body and non-pressure-fall-off reaction
@@ -46974,9 +46974,9 @@ aJacobian_impl(
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3822] += dqdT;  // dwdot[C2H3]/dT
   J[3838] -= dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[40] += dlnkfdlnP * q;
-  dwdotdlnP[56] -= dlnkfdlnP * q;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 321: C3H6 + O <=> CH2CHO + CH3
   // a non-third-body and non-pressure-fall-off reaction
@@ -47167,9 +47167,9 @@ aJacobian_impl(
   J[3784] -= dqdT;  // dwdot[H]/dT
   J[3833] += dqdT;  // dwdot[NC3H7]/dT
   J[3838] -= dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[2] -= dlnkfdlnP * q;
-  dwdotdlnP[51] += dlnkfdlnP * q;
-  dwdotdlnP[56] -= dlnkfdlnP * q;
+  dwdotdC[2] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[51] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 325: C3H6 + H <=> C2H4 + CH3
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47238,10 +47238,10 @@ aJacobian_impl(
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3816] += dqdT;  // dwdot[C2H4]/dT
   J[3838] -= dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[2] -= dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[34] += dlnkfdlnP * q;
-  dwdotdlnP[56] -= dlnkfdlnP * q;
+  dwdotdC[2] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 326: C3H6 + H <=> IC3H7
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47291,9 +47291,9 @@ aJacobian_impl(
   J[3784] -= dqdT;  // dwdot[H]/dT
   J[3837] += dqdT;  // dwdot[IC3H7]/dT
   J[3838] -= dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[2] -= dlnkfdlnP * q;
-  dwdotdlnP[55] += dlnkfdlnP * q;
-  dwdotdlnP[56] -= dlnkfdlnP * q;
+  dwdotdC[2] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[55] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 327: NC3H7 <=> C2H4 + CH3
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47343,9 +47343,9 @@ aJacobian_impl(
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3816] += dqdT;  // dwdot[C2H4]/dT
   J[3833] -= dqdT;  // dwdot[NC3H7]/dT
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[34] += dlnkfdlnP * q;
-  dwdotdlnP[51] -= dlnkfdlnP * q;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[51] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 328: C2H3 + CH2O <=> C2H4 + HCO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47406,10 +47406,10 @@ aJacobian_impl(
   J[3815] -= dqdT;  // dwdot[CH2O]/dT
   J[3816] += dqdT;  // dwdot[C2H4]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
-  dwdotdlnP[32] += dlnkfdlnP * q;
-  dwdotdlnP[33] -= dlnkfdlnP * q;
-  dwdotdlnP[34] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
+  dwdotdC[32] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[33] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 329: C3H6 + OH <=> CH3 + CH3CHO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47474,10 +47474,10 @@ aJacobian_impl(
   J[3810] += dqdT;  // dwdot[CH3]/dT
   J[3830] += dqdT;  // dwdot[CH3CHO]/dT
   J[3838] -= dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[48] += dlnkfdlnP * q;
-  dwdotdlnP[56] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[48] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 330: C2H2 + HCO <=> C2H3 + CO
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47536,10 +47536,10 @@ aJacobian_impl(
   J[3814] -= dqdT;  // dwdot[HCO]/dT
   J[3822] += dqdT;  // dwdot[C2H3]/dT
   J[3825] -= dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[26] += dlnkfdlnP * q;
-  dwdotdlnP[32] -= dlnkfdlnP * q;
-  dwdotdlnP[40] += dlnkfdlnP * q;
-  dwdotdlnP[43] -= dlnkfdlnP * q;
+  dwdotdC[26] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[32] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 331: C2H4 + C2H5 <=> C3H6 + CH3
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47600,10 +47600,10 @@ aJacobian_impl(
   J[3816] -= dqdT;  // dwdot[C2H4]/dT
   J[3820] -= dqdT;  // dwdot[C2H5]/dT
   J[3838] += dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[28] += dlnkfdlnP * q;
-  dwdotdlnP[34] -= dlnkfdlnP * q;
-  dwdotdlnP[38] -= dlnkfdlnP * q;
-  dwdotdlnP[56] += dlnkfdlnP * q;
+  dwdotdC[28] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[34] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 332: C2H3 + C2H4 <=> C2H2 + C2H5
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47671,10 +47671,10 @@ aJacobian_impl(
   J[3820] += dqdT;  // dwdot[C2H5]/dT
   J[3822] -= dqdT;  // dwdot[C2H3]/dT
   J[3825] += dqdT;  // dwdot[C2H2]/dT
-  dwdotdlnP[34] -= dlnkfdlnP * q;
-  dwdotdlnP[38] += dlnkfdlnP * q;
-  dwdotdlnP[40] -= dlnkfdlnP * q;
-  dwdotdlnP[43] += dlnkfdlnP * q;
+  dwdotdC[34] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[40] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[43] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 333: C2H4 + NC3H7 <=> C2H5 + C3H6
   // a non-third-body and non-pressure-fall-off reaction (PLOG)
@@ -47735,10 +47735,10 @@ aJacobian_impl(
   J[3820] += dqdT;  // dwdot[C2H5]/dT
   J[3833] -= dqdT;  // dwdot[NC3H7]/dT
   J[3838] += dqdT;  // dwdot[C3H6]/dT
-  dwdotdlnP[34] -= dlnkfdlnP * q;
-  dwdotdlnP[38] += dlnkfdlnP * q;
-  dwdotdlnP[51] -= dlnkfdlnP * q;
-  dwdotdlnP[56] += dlnkfdlnP * q;
+  dwdotdC[34] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[38] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[51] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[56] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 335: H + NH3 <=> H2 + NH2
   // a non-third-body and non-pressure-fall-off reaction
@@ -52391,9 +52391,9 @@ aJacobian_impl(
   J[3784] += dqdT;  // dwdot[H]/dT
   J[3799] -= dqdT;  // dwdot[HNO]/dT
   J[3800] += dqdT;  // dwdot[NO]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[17] -= dlnkfdlnP * q;
-  dwdotdlnP[18] += dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[17] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[18] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 447: H + HNO <=> H2 + NO
   // a non-third-body and non-pressure-fall-off reaction
@@ -52642,10 +52642,10 @@ aJacobian_impl(
   J[3787] += dqdT;  // dwdot[H2O]/dT
   J[3799] -= dqdT;  // dwdot[HNO]/dT
   J[3800] += dqdT;  // dwdot[NO]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[5] += dlnkfdlnP * q;
-  dwdotdlnP[17] -= dlnkfdlnP * q;
-  dwdotdlnP[18] += dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[5] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[17] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[18] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 452: HNO + O2 <=> HO2 + NO
   // a non-third-body and non-pressure-fall-off reaction
@@ -52801,10 +52801,10 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3796] += dqdT;  // dwdot[HONO]/dT
   J[3799] -= dqdT;  // dwdot[HNO]/dT
-  dwdotdlnP[2] += dlnkfdlnP * q;
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[14] += dlnkfdlnP * q;
-  dwdotdlnP[17] -= dlnkfdlnP * q;
+  dwdotdC[2] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[14] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[17] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 455: 2 HNO <=> H2O + N2O
   // a non-third-body and non-pressure-fall-off reaction
@@ -53258,9 +53258,9 @@ aJacobian_impl(
   J[3786] -= dqdT;  // dwdot[OH]/dT
   J[3796] += dqdT;  // dwdot[HONO]/dT
   J[3800] -= dqdT;  // dwdot[NO]/dT
-  dwdotdlnP[4] -= dlnkfdlnP * q;
-  dwdotdlnP[14] += dlnkfdlnP * q;
-  dwdotdlnP[18] -= dlnkfdlnP * q;
+  dwdotdC[4] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[14] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[18] -= dlnkfdlnP * q * dlnPdC;
 
   // reaction 466: HONO + O <=> NO2 + OH
   // a non-third-body and non-pressure-fall-off reaction
@@ -53463,10 +53463,10 @@ aJacobian_impl(
   J[3787] += dqdT;  // dwdot[H2O]/dT
   J[3796] -= dqdT;  // dwdot[HONO]/dT
   J[3800] += dqdT;  // dwdot[NO]/dT
-  dwdotdlnP[2] -= dlnkfdlnP * q;
-  dwdotdlnP[5] += dlnkfdlnP * q;
-  dwdotdlnP[14] -= dlnkfdlnP * q;
-  dwdotdlnP[18] += dlnkfdlnP * q;
+  dwdotdC[2] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[5] += dlnkfdlnP * q * dlnPdC;
+  dwdotdC[14] -= dlnkfdlnP * q * dlnPdC;
+  dwdotdC[18] += dlnkfdlnP * q * dlnPdC;
 
   // reaction 470: CO + NO2 <=> CO2 + NO
   // a non-third-body and non-pressure-fall-off reaction
@@ -55692,14 +55692,11 @@ aJacobian_impl(
   J[3832] += dqdT;  // dwdot[C3H8]/dT
   J[3837] -= dqdT;  // dwdot[IC3H7]/dT
 
-  // the PLOG rates through the pressure
+  // the rates through the pressure, in every column
   if (!Precond && consP == 0) {
-    for (auto& dw : dwdotdlnP) {
-      dw *= dlnPdC;
-    }
     for (int k = 0; k < 61; ++k) {
       for (int m = 0; m < 61; ++m) {
-        J[62 * k + m] += dwdotdlnP[m];
+        J[62 * k + m] += dwdotdC[m];
       }
     }
   }

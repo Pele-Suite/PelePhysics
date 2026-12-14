@@ -213,6 +213,29 @@ if(PELE_DIM EQUAL 2)
     pele_test_run(ReactEval.C3MechLite.Cvode.denseAJ_direct ReactEval-C3MechLite
                   inputs.3d_Array4 ${c3_cvode} cvode.solve_type=denseAJ_direct)
   endif()
+  # Alzueta2023_LMRR: LMR-R (linear-Burke) rates, ReactEval's H2 fuel, in the
+  # covering set; on the CPU with the analytical Jacobian at constant volume
+  # (e reactor) and at constant pressure (h reactor, consP = 1), and the
+  # simplified one as the preconditioner.
+  pele_physics_lib(pp_Alzueta2023_LMRR_Simple EOS Fuego CHEMISTRY
+                   Alzueta2023_LMRR TRANSPORT Simple DEFINITIONS MOD_REACTOR)
+  pele_test_exe(ReactEval-Alzueta2023_LMRR ReactEval
+                pp_Alzueta2023_LMRR_Simple)
+  pele_cover(ReactEval-Alzueta2023_LMRR)
+  if(AMReX_GPU_BACKEND STREQUAL "NONE")
+    set(lmrr_cvode chem_integrator=ReactorCvode ode.dt=1.e-05 ode.ndt=10
+                   fuel_name=H2)
+    pele_test_run(ReactEval.Alzueta2023_LMRR.Cvode.denseAJ_direct
+                  ReactEval-Alzueta2023_LMRR inputs.3d_Array4 ${lmrr_cvode}
+                  cvode.solve_type=denseAJ_direct)
+    pele_test_run(ReactEval.Alzueta2023_LMRR.Cvode.denseAJ_direct.h
+                  ReactEval-Alzueta2023_LMRR inputs.3d_Array4 ${lmrr_cvode}
+                  cvode.solve_type=denseAJ_direct ode.reactor_type=2)
+    pele_test_run(ReactEval.Alzueta2023_LMRR.Cvode.precGMRES
+                  ReactEval-Alzueta2023_LMRR inputs.3d_Array4 ${lmrr_cvode}
+                  cvode.solve_type=precGMRES
+                  cvode.precond_type=dense_simplified_AJacobian)
+  endif()
   # The reactors' run-time options, with drm19. Smoke tests: ReactEval checks
   # no result, so a run fails only on an abort, an FPE trap, or (in the
   # checked build) a sanitizer's or AMReX's report. 10 steps each: an option

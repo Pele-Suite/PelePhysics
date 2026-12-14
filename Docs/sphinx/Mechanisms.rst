@@ -276,6 +276,12 @@ Other reacting mechanisms
      - 203
      - Mechanism for ammonia pyrolysis and oxidation. Contains PLOG reactions, at the runtime pressure, and at 1 atm in ``1_000atm``
      - Stagni et al. [#stagni]_
+   * - ``Alzueta2023_LMRR``
+     - 42
+     - 281
+     - CO-assisted NH3 oxidation, the "linear-Burke" variant distributed with Cantera: six complex-forming reactions use
+       the reduced-pressure linear mixture rule (LMR-R), with temperature-dependent collider efficiencies
+     - Alzueta et al. [#alzueta2023]_, Singal et al. [#singal2024]_
 
 Reduced mechanisms with QSS species
 -----------------------------------
@@ -401,6 +407,8 @@ These mechanisms do not contain any reaction, and only provide the thermodynamic
 
 .. [#luo_no] "A Reduced Mechanism for Ethylene/Methane Mixtures with Excessive NO Enrichment", Z. Luo and T. Lu et al., Combust. Flame, Vol. 158, No. 7, pp. 1245-1254 (2011)
 
+.. [#alzueta2023] M. U. Alzueta, I. Salas, H. Hashemi, P. Glarborg, "CO-assisted NH3 oxidation", Combust. Flame 257 (2023) 112438.
+.. [#singal2024] P. J. Singal, J. Lee, L. Lei, R. L. Speth, M. P. Burke, "Implementation of New Mixture Rules Has a Substantial Impact on Combustion Predictions for H2 and NH3", Proc. Combust. Inst. 40 (2024).
 .. [#c3mech] "C3MechLite: An Integrated Component Library of Compact Kinetic Mechanisms for Low-Carbon, Carbon Neutral and Zero-Carbon Fuels", https://doi.org/10.1016/j.combustflame.2025.114410. C3MechV4.0 is available at https://github.com/C3Mech/C3MechV4.0
 
 .. [#sankaran] "Structure of a spatially developing turbulent lean methane-air Bunsen flame", R. Sankaran and E. R. Hawkes and J. H. Chen and T. F. Lu and C. K. Law, Proc. Combust. Inst., Vol. 31, pp. 1291-1298 (2007)
