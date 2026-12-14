@@ -30,13 +30,13 @@ The directories of the reduced mechanisms relying on the quasi-steady state (QSS
 
 There is no ``convert.sh`` in these directories; see :ref:`sec:tutorials` for the procedure to regenerate a QSS mechanism.
 
-For mechanisms with pressure-dependent Arrhenius (PLOG) reactions, the generated code is only valid at the pressure provided to CEPTR, and ``mechanism.H``, ``mechanism.cpp`` and ``Make.package`` are saved in a pressure-specific subdirectory, for example ``Mechanisms/POLIMI2020/1_000atm``.
+Mechanisms with pressure-dependent Arrhenius (PLOG) reactions are evaluated at the runtime (ideal-gas) pressure (see :ref:`sec:ceptr`). Generated at a fixed pressure, the code is valid at that pressure only, and ``mechanism.H``, ``mechanism.cpp`` and ``Make.package`` are saved in a pressure-specific subdirectory, for example ``Mechanisms/POLIMI2020/1_000atm``.
 
 The ``Mechanisms`` directory itself also contains:
 
 * ``PPHYS_CONSTANTS.H``: a header of constants (e.g. the universal gas constant and the atomic weights), which is part of the build for every mechanism.
 * ``converter.sh``: the script called by the ``convert.sh`` of each mechanism.
-* ``list_mech``: the list of the ``mechanism.yaml`` files used for the batched generation of the mechanisms with CEPTR. A PLOG pressure (in Pa) can be appended to a line with ``--plog=``.
+* ``list_mech``: the list of the ``mechanism.yaml`` files used for the batched generation of the mechanisms with CEPTR. A fixed PLOG pressure (in Pa) can be appended to a line with ``--plog=``.
 * ``list_qss_mech``: the equivalent list for the QSS mechanisms. Each line provides ``qssa.yaml``, ``qssa_input.toml``, ``skeletal.yaml`` and ``non_qssa_list.yaml``.
 
 The mechanisms in these two lists can all be regenerated at once, as described in :ref:`sec:ceptr`.
@@ -123,7 +123,7 @@ Methane, natural gas and small hydrocarbons
    * - ``C3MechLite``
      - 61
      - 519
-     - Compact mechanism for natural gas combustion with NOx chemistry (H2, CO, NH3, CH4, CH3OH, natural gas), C3MechLiteV4.0.1, generated from C3MechV4.0.1, with the transport data of the corrigendum. Contains PLOG reactions, generated at 1 atm
+     - Compact mechanism for natural gas combustion with NOx chemistry (H2, CO, NH3, CH4, CH3OH, natural gas), C3MechLiteV4.0.1, generated from C3MechV4.0.1, with the transport data of the corrigendum. Contains PLOG reactions, at the runtime pressure, and at 1 atm in ``1_000atm``
      - C3MechLite [#c3mech]_ [#c3mech_corrigendum]_
    * - ``CH4_lean``
      - 17
@@ -274,7 +274,7 @@ Other reacting mechanisms
    * - ``POLIMI2020``
      - 31
      - 203
-     - Mechanism for ammonia pyrolysis and oxidation. Contains PLOG reactions, generated at 1 atm
+     - Mechanism for ammonia pyrolysis and oxidation. Contains PLOG reactions, at the runtime pressure, and at 1 atm in ``1_000atm``
      - Stagni et al. [#stagni]_
 
 Reduced mechanisms with QSS species
