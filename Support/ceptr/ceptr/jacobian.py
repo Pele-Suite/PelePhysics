@@ -786,7 +786,7 @@ def ajac_reaction_d(
         k_0, dlnk0dt, _ = cu.forward_rate_code(
             low_pef, low_beta, low_ae, beta_parens=False
         )
-        if is_troe:
+        if rp.uses_log_pr:
             ln_pr = cu.ln_reduced_pressure(
                 reaction,
                 ln_alpha,
@@ -808,7 +808,14 @@ def ajac_reaction_d(
         cw.writer(fstream, "dlnfPrdT = dlnPrdT / (1.0+Pr);")
         #
         if is_sri:
-            raise NotImplementedError("FIXME: sri not supported in _ajac_reaction yet")
+            decls, ln_f, dln_f_dln_pr, dln_f_dt = cu.sri_code(rp.falloff_coeffs, "lnPr")
+            cw.writer(fstream, "{")
+            for decl in decls:
+                cw.writer(fstream, decl)
+            cw.writer(fstream, f"F = exp({ln_f});")
+            cw.writer(fstream, f"dlnFdlnPr = {dln_f_dln_pr};")
+            cw.writer(fstream, f"dlnFdT = {dln_f_dt} + dlnFdlnPr * dlnPrdT;")
+            cw.writer(fstream, "}")
         elif is_troe:
             troe = reaction.rate.falloff_coeffs
             ntroe = len(troe)

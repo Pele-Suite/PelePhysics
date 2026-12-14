@@ -209,12 +209,9 @@ def production_rate(
             rp = cu.rate_params(mechanism, reaction)
             third_body = rp.third_body
             falloff = rp.falloff
-            is_troe = rp.is_troe
             pef, beta, ae = rp.pef, rp.beta, rp.ae
             low_pef, low_beta, low_ae = rp.low_pef, rp.low_beta, rp.low_ae
             plog_sums = rp.plog_sums
-            if rp.is_troe:
-                troe = rp.falloff_coeffs
 
             cw.writer(
                 fstream,
@@ -392,12 +389,9 @@ def production_rate(
             rp = cu.rate_params(mechanism, reaction)
             third_body = rp.third_body
             falloff = rp.falloff
-            is_troe = rp.is_troe
             pef, beta, ae = rp.pef, rp.beta, rp.ae
             low_pef, low_beta, low_ae = rp.low_pef, rp.low_beta, rp.low_ae
             plog_sums = rp.plog_sums
-            if rp.is_troe:
-                troe = rp.falloff_coeffs
             if falloff:
                 low_beta = syms.convert_number_to_int(low_beta)
 
@@ -434,11 +428,7 @@ def production_rate(
                 redp_smp = alpha_smp / k_f_smp * low_pef.m
                 coeff = (1.0 / cc.Rc / cc.ureg.kelvin * low_ae).magnitude
                 redp_smp *= sme.exp(low_beta * syms.logT_smp - coeff * syms.invT_smp)
-                if is_troe:
-                    f_smp = redp_smp / (1.0 + redp_smp)
-                    corr_smp = f_smp * cu.troe_smp(troe, redp_smp, syms)
-                else:
-                    corr_smp = redp_smp / (1.0 + redp_smp)
+                corr_smp = cu.falloff_corr_smp(rp, redp_smp, syms)
                 qf_smp = corr_smp * k_f_smp * forward_sc_smp
             if not remove_forward:
                 factor = "" if alpha is None else "Corr * "

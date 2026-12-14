@@ -95,6 +95,46 @@ reactions:
 """
 
 
+# The SRI forms on their own, for the Jacobian: 3 and 5 parameters, and c = 0,
+# which drops exp(-T/c). The colliders share their efficiencies: where one
+# reaction's collider leaves out a species that another's counts, that
+# species' column has exact zeros, which the differences of the production
+# rates resolve only to their round-off.
+SRI_JACOBIAN_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, C, N, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, H2O2, CH3, CH4, N2, AR]
+  kinetics: gas
+  transport: mixture-averaged
+  reactions: all
+reactions:
+- equation: CH3 + H (+M) <=> CH4 (+M)
+  type: falloff
+  low-P-rate-constant: {A: 2.62e+33, b: -4.76, Ea: 2440.0}
+  high-P-rate-constant: {A: 1.39e+16, b: -0.534, Ea: 536.0}
+  SRI: {A: 0.783, B: 74.0, C: 2941.0}
+  efficiencies: {H2: 2.0, H2O: 6.0, CH4: 2.0, AR: 0.7}
+- equation: H + O2 (+M) <=> HO2 (+M)
+  type: falloff
+  low-P-rate-constant: {A: 2.8e+18, b: -0.86, Ea: 0.0}
+  high-P-rate-constant: {A: 4.65e+12, b: 0.44, Ea: 0.0}
+  SRI: {A: 0.45, B: 797.0, C: 979.0, D: 1.2, E: 0.1}
+  efficiencies: {H2: 2.0, H2O: 6.0, CH4: 2.0, AR: 0.7}
+- equation: 2 OH (+M) <=> H2O2 (+M)
+  type: falloff
+  low-P-rate-constant: {A: 2.3e+18, b: -0.9, Ea: -1700.0}
+  high-P-rate-constant: {A: 7.4e+13, b: -0.37, Ea: 0.0}
+  SRI: {A: 1.1, B: -50.0, C: 0.0}
+  efficiencies: {H2: 2.0, H2O: 6.0, CH4: 2.0, AR: 0.7}
+- equation: H2 + O <=> H + OH
+  rate-constant: {A: 3.87e+04, b: 2.7, Ea: 6260.0}
+"""
+
+
 # Falloff reactions with a specific collider, as in C3MechLite
 COLLIDER_YAML = """
 units: {length: cm, quantity: mol, activation-energy: cal/mol}
@@ -274,10 +314,11 @@ CASES = {
     "SRI": Case(
         "SRI falloff (3 and 5 parameters), Troe, Lindemann, third bodies",
         SRI_YAML,
-        xfail=(
-            "SRI falloff is not supported yet: CEPTR stops on it",
-            "SRI falloff reactions are not supported",
-        ),
+    ),
+    "SRI-jacobian": Case(
+        "SRI falloff (3 and 5 parameters, c = 0), and its Jacobian",
+        SRI_JACOBIAN_YAML,
+        jacobian=True,
     ),
 }
 
@@ -310,7 +351,8 @@ SEED = 20261124
 # (viscosity, thermal_conductivity, rho_mix_diff_coeffs_rule), to 1.1e-14.
 #
 # The analytical Jacobian against central differences of the production
-# rates (relative steps of 1e-6): up to 1.6e-7 of each column's largest entry.
+# rates (relative steps of 1e-6): up to 1.6e-7 of each column's largest entry
+# for falloff-orders, 9.1e-7 for SRI-jacobian.
 TOLERANCES = dict.fromkeys(
     (
         "cp_R",
