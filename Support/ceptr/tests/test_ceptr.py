@@ -977,8 +977,8 @@ def test_lmrr_not_a_third_body(tmp_path):
     assert info.index[4] == info.index[3]
     rp = cu.rate_params(reaction)
     assert not rp.third_body
-    assert [c.symbol for c in rp.lmrr.colliders] == ["H2O"]
-    collider = rp.lmrr.colliders[0]
+    assert [c.symbol for c in rp.rate.colliders] == ["H2O"]
+    collider = rp.rate.colliders[0]
     assert collider.rate is None
     assert collider.ea == pytest.approx(50.0 * 4.184 / cc.R_si)
     converter.Converter(gas, None, "homogeneous").writer()

@@ -9,6 +9,7 @@ import numpy as np
 import symengine as sme
 
 import ceptr.constants as cc
+import ceptr.pressure_rates as cpr
 import ceptr.reaction_info as cri
 import ceptr.writer as cw
 
@@ -1289,16 +1290,29 @@ def runtime_plog_rows(mechanism, species_info, reaction_info):
     return reaction_rows(mechanism, species_info, cri.is_plog)
 
 
+@dataclasses.dataclass
+class PlogTables(cpr.PressureRate):
+    """A PLOG rate at a pressure of the state: its tables (see plog_tables)."""
+
+    tables: list
+
+    def device_functions(self):
+        """Return the device functions the rate calls: plog_rate."""
+        return ("plog",)
+
+    def write(self, fstream, log_pressure, target, derivatives):
+        """Write target = the rate at log_pressure (see write_plog_rate)."""
+        write_plog_rate(fstream, self.tables, derivatives, log_pressure, target)
+
+
 def write_plog_rate(
     fstream, tables, derivatives=None, log_pressure="logP", target="k_f"
 ):
     """Write target = plog_rate(...), a PLOG rate at a pressure of the state.
 
     tables are the rate's tables (see plog_tables), and log_pressure the
-    variable that holds ln P (Pa): logP, the ideal-gas pressure, or an LMR-R
-    rate's effective pressure (see cu.lmrr_params). derivatives: the
-    variables (declared by the caller) for d ln k/dT and d ln k/d ln P, or
-    None to drop them.
+    C++ of ln P (Pa). derivatives: the variables (declared by the caller) for
+    d ln k/dT and d ln k/d ln P, or None to drop them.
     """
     flat = [t for _, ts in tables for t in ts]
     # Sums only where a pressure has several expressions
@@ -1431,23 +1445,14 @@ class RateParams:
     beta: float
     ae: object
     plog_sums: list | None = None
-    # A PLOG rate at the runtime pressure: its tables (see plog_tables)
-    plog_tables: list | None = None
-    # An LMR-R rate (see lmrr_params)
-    lmrr: object = None
+    # A rate written as a call (a cpr.PressureRate), not an Arrhenius
+    # expression: PLOG at the runtime pressure (PlogTables), LMR-R
+    # (lmrr.Lmrr)
+    rate: object = None
     low_pef: object = None
     low_beta: float | None = None
     low_ae: object = None
     falloff_coeffs: object = None
-
-    @property
-    def runtime_pressure(self):
-        """Whether the rate is evaluated at a pressure of the state.
-
-        A PLOG rate at the runtime pressure, or an LMR-R rate (see
-        lmrr.write_runtime_rate).
-        """
-        return self.plog_tables is not None or self.lmrr is not None
 
     @property
     def is_troe(self):
@@ -1474,9 +1479,9 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
     low_pressure_pef). The activation energies (ae, low_ae) are in
     activation_energy_units. A PLOG rate is evaluated at plog_pressure (Pa,
     see plog_rate) if given, else at the runtime pressure: then pef and ae are
-    None and its tables are in plog_tables (see write_plog_rate). An LMR-R
-    rate is returned by lmrr_params. The emitters that don't support PLOG
-    refuse PLOG and LMR-R (allow_plog).
+    None and rate, a PlogTables, writes it (see cpr.PressureRate). An LMR-R
+    rate is returned by lmrr.lmrr_params. The emitters that don't support
+    PLOG refuse PLOG and LMR-R (allow_plog).
     """
     dim = phase_space_units(reaction.orders or reaction.reactants)
     if cri.is_lmrr(reaction):
@@ -1484,7 +1489,10 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
             raise NotImplementedError(
                 f"LMR-R reaction not supported: {reaction.equation}"
             )
-        return lmrr_params(reaction, dim)
+        # here: lmrr imports this module
+        import ceptr.lmrr as clm
+
+        return clm.lmrr_params(reaction, dim)
     third_body = reaction.third_body is not None
     plog = cri.is_plog(reaction)
     if reaction.reaction_type == "three-body-pressure-dependent-Arrhenius" and (
@@ -1533,7 +1541,7 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
                 pef=None,
                 beta=0.0,
                 ae=None,
-                plog_tables=plog_tables(reaction.rate.rates, ctuc, aeuc),
+                rate=PlogTables(plog_tables(reaction.rate.rates, ctuc, aeuc)),
             )
         pef, beta, ae, plog_sums = plog_rate(
             reaction.rate.rates, plog_pressure, ctuc, aeuc
@@ -1551,144 +1559,6 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
         (rate.pre_exponential_factor * ctuc).to_base_units(),
         rate.temperature_exponent,
         energy(rate),
-    )
-
-
-@dataclasses.dataclass
-class LmrrTroe:
-    """A Troe falloff rate of an LMR-R rate (see lmrr_params).
-
-    low and high are the low- and high-pressure Arrhenius expressions, as
-    (ln A, b, Ea/R) with A in base units; coeffs are the Troe parameters as
-    (1 - A, 1/T3, A, 1/T1, T2), as Cantera evaluates them: a term of
-    T3 or T1 = 0 is dropped (its weight 0), as is that of T2 = 0.
-    """
-
-    low: tuple
-    high: tuple
-    coeffs: tuple
-
-
-@dataclasses.dataclass
-class LmrrCollider:
-    """A collider of an LMR-R rate other than the reference M (see lmrr_params).
-
-    Its efficiency relative to M, A T^b exp(-ea/T) (ea = Ea/R, K), and its
-    own rate: PLOG tables (see plog_tables), an LmrrTroe, or None if it takes
-    M's.
-    """
-
-    symbol: str
-    a: float
-    b: float
-    ea: float
-    rate: object = None
-
-
-@dataclasses.dataclass
-class Lmrr:
-    """An LMR-R rate (see lmrr_params): M's rate, and the other colliders."""
-
-    m_rate: object
-    colliders: list
-
-
-def lmrr_params(reaction, dim):
-    """Return the RateParams of an LMR-R rate (Cantera's linear-Burke).
-
-    The reduced-pressure linear mixture rule of Burke and coworkers (Lei and
-    Burke, JPCA 2018; Singal et al., PROCI 40, 2024), as Cantera evaluates
-    it. With the efficiencies eps_k(T) relative to the reference collider M
-    (1 for M and for the species not listed), S = sum_k eps_k C_k and the
-    effective pressure Peff = S R T,
-
-        k = sum_i w_i k_i(T, Peff / eps_i) + (1 - sum_i w_i) k_M(T, Peff),
-
-    over the colliders i with their own rate, of weights w_i = eps_i C_i / S.
-    A collider given by its efficiency alone takes M's rate at Peff, so with
-    only those k = k_M(T, Peff). The rates are PLOG tables (plog_tables) or
-    Troe falloffs (LmrrTroe), whose third-body concentration is Peff / (R T).
-    The efficiencies are given as such (efficiency, M's 1) or as eig0, each
-    relative to M's. Chebyshev rates are refused. The rule is always at the
-    runtime pressure: a fixed PLOG pressure does not apply to it.
-    """
-    import cantera as ct
-
-    equation = reaction.equation
-    colliders = reaction.input_data["colliders"]
-    # Cantera's input data are in SI (Pa, kmol, m, J/kmol)
-    ctuc = prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
-    low_ctuc = prefactor_units(cc.ureg("kmol/m**3"), -dim)
-    aeuc = activation_energy_units()
-    j_kmol_k = cc.R_si * 1e3
-
-    def arrhenius(params, units, name):
-        if params["A"] <= 0:
-            raise ValueError(f"{equation}: collider {name}: a Troe rate needs A > 0")
-        ((pef, beta, ea_r),) = plog_arrhenius(
-            [ct.ArrheniusRate(params["A"], params["b"], params["Ea"])], units, aeuc
-        )
-        return (log(pef), beta, ea_r)
-
-    def rate(collider):
-        name = collider["name"]
-        kind = collider.get("type")
-        if kind == "pressure-dependent-Arrhenius":
-            rates = [
-                (r["P"], ct.ArrheniusRate(r["A"], r["b"], r["Ea"]))
-                for r in collider["rate-constants"]
-            ]
-            return plog_tables(rates, ctuc, aeuc)
-        if kind == "falloff" and "Troe" in collider:
-            troe = collider["Troe"]
-
-            def weight_rate(weight, t):
-                # Cantera drops the term of |T| < SmallNumber
-                return (0.0, 0.0) if abs(t) < 1e-300 else (weight, 1.0 / t)
-
-            a = troe["A"]
-            return LmrrTroe(
-                arrhenius(collider["low-P-rate-constant"], low_ctuc, name),
-                arrhenius(collider["high-P-rate-constant"], ctuc, name),
-                (
-                    *weight_rate(1.0 - a, troe["T3"]),
-                    *weight_rate(a, troe["T1"]),
-                    troe.get("T2", 0.0),
-                ),
-            )
-        raise NotImplementedError(
-            f"{equation}: collider {name}: CEPTR supports LMR-R rates given as"
-            " PLOG (pressure-dependent-Arrhenius) or Troe falloff, not"
-            f" {kind or 'none'}"
-        )
-
-    key = "eig0" if "eig0" in colliders[0] else "efficiency"
-    ref = colliders[0][key] if key == "eig0" else {"A": 1.0, "b": 0.0, "Ea": 0.0}
-    others = []
-    for collider in colliders[1:]:
-        eff = collider[key]
-        a = eff["A"] / ref["A"]
-        if a < 0:
-            raise ValueError(f"{equation}: negative efficiency of {collider['name']}")
-        others.append(
-            LmrrCollider(
-                collider["name"],
-                a,
-                eff["b"] - ref["b"],
-                (eff["Ea"] - ref["Ea"]) / j_kmol_k,
-                rate(collider) if "type" in collider else None,
-            )
-        )
-    return RateParams(
-        dim,
-        False,
-        False,
-        False,
-        None,
-        pef=None,
-        beta=0.0,
-        ae=None,
-        lmrr=Lmrr(rate(colliders[0]), others),
     )
 
 
