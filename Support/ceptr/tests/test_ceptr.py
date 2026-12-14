@@ -20,6 +20,7 @@ import sympy
 import yaml
 
 import ceptr.ceptr as ceptr_cli
+import ceptr.chebyshev as cch
 import ceptr.constants as cc
 import ceptr.converter as converter
 import ceptr.jacobian as cj
@@ -979,8 +980,8 @@ def test_lmrr_not_a_third_body(tmp_path):
     assert info.index[4] == info.index[3]
     rp = cu.rate_params(reaction)
     assert not rp.third_body
-    assert [c.symbol for c in rp.lmrr.colliders] == ["H2O"]
-    collider = rp.lmrr.colliders[0]
+    assert [c.symbol for c in rp.rate.colliders] == ["H2O"]
+    collider = rp.rate.colliders[0]
     assert collider.rate is None
     assert collider.ea == pytest.approx(50.0 * 4.184 / cc.R_si)
     converter.Converter(gas, None, "homogeneous").writer()
@@ -993,7 +994,7 @@ def test_lmrr_chebyshev(tmp_path):
     """An LMR-R collider may have a Chebyshev rate, at the effective pressure."""
     gas = ct.Solution(lmrr_mechanism(tmp_path, LMRR_CHEBYSHEV))
     rp = cu.rate_params(gas.reaction(0))
-    assert isinstance(rp.lmrr.m_rate, cu.Chebyshev)
+    assert isinstance(rp.rate.m_rate, cch.Chebyshev)
     converter.Converter(gas, None, "homogeneous").writer()
     text = (tmp_path / "mechanism.H").read_text()
     assert "k_f = chebyshev_rate<2, 2>(logPeff_lmr0, invT, c, norm," in text
@@ -1040,9 +1041,9 @@ def test_chebyshev_params(tmp_path):
     reaction = gas.reaction(0)
     rp = cu.rate_params(reaction)
     assert not rp.third_body
-    assert rp.runtime_pressure
-    assert rp.rate_function
-    cheb = rp.chebyshev
+    cheb = rp.rate
+    assert isinstance(cheb, cch.Chebyshev)
+    assert cheb.pressure_dependent
     # Cantera's rate constant of a unimolecular reaction is in 1/s
     for t, p in [(300.0, 1e3), (1234.0, 3e5), (2900.0, 9e6), (3500.0, 1e8)]:
         tr = cheb.norm[0] + cheb.norm[1] / t
@@ -1051,9 +1052,8 @@ def test_chebyshev_params(tmp_path):
         assert lnk == pytest.approx(math.log(reaction.rate(t, p)), rel=1e-12)
     # At a fixed pressure, a single column: the rate there, a function of T
     rp = cu.rate_params(reaction, plog_pressure=cc.Patm_pa)
-    assert not rp.runtime_pressure
-    assert rp.rate_function
-    cheb = rp.chebyshev
+    cheb = rp.rate
+    assert not cheb.pressure_dependent
     assert len(cheb.coeffs[0]) == 1
     for t in (300.0, 1234.0, 2900.0):
         lnk = chebval2d(cheb.norm[0] + cheb.norm[1] / t, 0.0, cheb.coeffs)
@@ -1074,7 +1074,7 @@ def test_chebyshev_single_row_or_column(tmp_path):
         )
 
     one = cc.ureg.Quantity(1.0)
-    cheb = cu.chebyshev_params(rate([[5.0], [8.0]]), one)
+    cheb = cch.chebyshev_params(rate([[5.0], [8.0]]), one)
     assert cheb.norm[2:] == (0.0, 0.0)
     assert not cheb.pressure_dependent
     t = 1000.0
@@ -1084,7 +1084,7 @@ def test_chebyshev_single_row_or_column(tmp_path):
     assert lnk == pytest.approx(expected, rel=1e-12)
     # Several polynomials over an empty range are an error, not a division
     with pytest.raises(ValueError, match="empty range"):
-        cu.chebyshev_params(rate([[5.0, 0.1], [8.0, 0.2]]), one)
+        cch.chebyshev_params(rate([[5.0, 0.1], [8.0, 0.2]]), one)
 
 
 def test_chebyshev_runtime_and_fixed_pressure(tmp_path):

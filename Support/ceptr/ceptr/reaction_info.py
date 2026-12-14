@@ -35,7 +35,7 @@ def is_lmrr(reaction):
 
     The reduced-pressure linear mixture rule of Burke and coworkers. Cantera
     gives these reactions a third body M without efficiencies: the
-    colliders' efficiencies and rates are in the rate (see cu.lmrr_params).
+    colliders' efficiencies and rates are in the rate (see lmrr.lmrr_params).
     """
     return reaction.rate.type == "linear-Burke"
 
@@ -66,15 +66,6 @@ class ReactionInfo:
 
         self.has_plog_reactions = has_plog_reactions(self.rs_unsorted)
         self.has_chebyshev_reactions = any(map(is_chebyshev, self.rs_unsorted))
-        # The kinds of the LMR-R rates' PLOG or Troe evaluations (Cantera's
-        # collider types), whose evaluators the generated code needs
-        self.lmrr_rate_types = {
-            collider["type"]
-            for r in self.rs_unsorted
-            if is_lmrr(r)
-            for collider in r.input_data["colliders"]
-            if "type" in collider
-        }
         self.has_lmrr_reactions = any(map(is_lmrr, self.rs_unsorted))
         # The pressure (Pa) of the PLOG and Chebyshev rates, or None for the
         # runtime pressure
@@ -86,11 +77,6 @@ class ReactionInfo:
     def has_pdep_reactions(self):
         """Whether any reaction has a PLOG or Chebyshev rate (see is_pdep)."""
         return self.has_plog_reactions or self.has_chebyshev_reactions
-
-    @property
-    def runtime_plog(self):
-        """Whether the PLOG rates are evaluated at the runtime pressure."""
-        return self.has_plog_reactions and self.plog_pressure is None
 
     @property
     def runtime_pdep(self):
@@ -109,23 +95,6 @@ class ReactionInfo:
         concentration.
         """
         return self.runtime_pdep or self.has_lmrr_reactions
-
-    @property
-    def uses_plog_rate(self):
-        """Whether the generated code evaluates PLOG tables (plog_rate)."""
-        return (
-            self.runtime_plog or "pressure-dependent-Arrhenius" in self.lmrr_rate_types
-        )
-
-    @property
-    def uses_troe_rate(self):
-        """Whether the generated code evaluates LMR-R Troe rates (troe_rate)."""
-        return "falloff" in self.lmrr_rate_types
-
-    @property
-    def uses_chebyshev_rate(self):
-        """Whether the generated code evaluates Chebyshev rates."""
-        return self.has_chebyshev_reactions or "Chebyshev" in self.lmrr_rate_types
 
 
 def sort_reactions(mechanism, interface):

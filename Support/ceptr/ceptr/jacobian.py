@@ -4,7 +4,7 @@ import copy
 from collections import OrderedDict
 
 import ceptr.constants as cc
-import ceptr.lmrr as clm
+import ceptr.reaction_info as cri
 import ceptr.utilities as cu
 import ceptr.writer as cw
 
@@ -683,7 +683,7 @@ def ajac_reaction_d(
         comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
     elif plog:
         comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
-    elif rp.chebyshev is not None:
+    elif cri.is_chebyshev(reaction):
         comment = "a Chebyshev reaction" + (" with a third body" if third_body else "")
     elif third_body:
         comment = "a third-body and non-pressure-fall-off reaction"
@@ -815,11 +815,10 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    if rp.rate_function:
+    if rp.rate is not None:
         # QSS mechanisms, the only ones that remove forward reactions, have
-        # neither runtime PLOG, Chebyshev nor LMR-R (the converter refuses
-        # them)
-        clm.write_runtime_rate(fstream, rp, species_info, orig_idx, derivatives=True)
+        # no rates written as calls (the converter refuses them)
+        rp.rate.write_reaction_rate(fstream, species_info, orig_idx, derivatives=True)
     else:
         k_f, dlnkfdt, _ = cu.forward_rate_code(
             pef, beta, ae, plog_sums, beta_parens=False
@@ -1294,8 +1293,8 @@ def ajac_reaction_d(
                 s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/dT")
                 cw.writer(fstream, s1.ljust(30) + s2)
 
-    if rp.runtime_pressure:
-        clm.write_runtime_jacobian_terms(fstream, rp, species_info, orig_idx, all_dict)
+    if rp.rate is not None:
+        rp.rate.write_jacobian_terms(fstream, species_info, orig_idx, all_dict)
 
 
 def dqdc_d(

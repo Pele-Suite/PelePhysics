@@ -1,30 +1,26 @@
-"""Rates that are functions: PLOG and Chebyshev at a pressure, and LMR-R.
+"""LMR-R rates, the reduced-pressure linear mixture rule (Cantera's linear-Burke).
 
-PLOG at the runtime pressure, Chebyshev at the runtime or a fixed pressure.
-
-LMR-R is the reduced-pressure linear mixture rule (Cantera's linear-Burke).
-The rate of a reaction is a weighted sum of its colliders' rates, each at an
-effective pressure (see cu.lmrr_params):
+An LMR-R rate (Lmrr, a cpr.PressureRate) is a weighted sum of its
+colliders' rates, each at an effective pressure (see lmrr_params):
 
     S = sum_k eps_k(T) C_k,  Peff = S R T,
     k = k_M(T, Peff) + sum_i w_i (k_i(T, Peff / eps_i) - k_M(T, Peff)),
 
 with w_i = eps_i C_i / S over the colliders i that have their own rate. The
-rates are PLOG tables, evaluated by plog_rate (cu.write_plog_rate_function),
-or Troe falloffs at the third-body concentration Peff / (R T), evaluated by
-troe_rate (write_troe_rate_function). Both take ln P and give d ln k/dT at
-fixed P and d ln k/d ln P.
-
-A Chebyshev rate is evaluated by chebyshev_rate (cu.write_chebyshev_rate_function),
-which may also be the rate of an LMR-R collider.
+rates are PressureRates, at ln P: PLOG tables (cu.PlogTables), Chebyshev
+fits (chebyshev.Chebyshev) or Troe falloffs at the third-body concentration
+Peff / (R T) (LmrrTroe, evaluated by troe_rate, write_troe_rate_function).
 
 The generated variables of LMR-R reaction n are suffixed _lmr{n}: the
 Jacobian writes its reactions in one scope and uses them after the rate.
 """
 
+import dataclasses
 from math import log
 
+import ceptr.chebyshev as cch
 import ceptr.constants as cc
+import ceptr.pressure_rates as cpr
 import ceptr.utilities as cu
 import ceptr.writer as cw
 
@@ -37,12 +33,6 @@ def _name(var, orig_idx, species=None):
     """
     name = f"{var}_lmr{orig_idx}"
     return name if species is None else f"{name}_{species}"
-
-
-def _accumulate(fstream, target, nu, expr):
-    """Write target += nu * expr, without a factor of 1 or -1."""
-    line = f"{target} += {nu:.15g} * {expr};"
-    cw.writer(fstream, line.replace("+= 1 *", "+=").replace("+= -1 *", "-="))
 
 
 def _constant(collider):
@@ -70,14 +60,14 @@ def _dlneps_code(collider):
     return f"({' + '.join(terms)}) * invT".replace("+ -", "- ")
 
 
-def _colliders(rp, species_info):
+def _colliders(lmrr, species_info):
     """Return the colliders other than M, with their species indices.
 
     And those of them with their own rate, whose weight is not always 0 (an
     efficiency of 0 takes no part).
     """
     colliders = []
-    for collider in rp.lmrr.colliders:
+    for collider in lmrr.colliders:
         if collider.symbol not in species_info.ordered_idx_map:
             raise ValueError(f"LMR-R collider {collider.symbol} is not a species")
         colliders.append((collider, species_info.ordered_idx_map[collider.symbol]))
@@ -85,46 +75,18 @@ def _colliders(rp, species_info):
     return colliders, own
 
 
-def write_runtime_rate(fstream, rp, species_info, orig_idx, derivatives=False):
-    """Write k_f, a rate that is a function (rp.rate_function), into k_f.
-
-    A PLOG rate at the runtime (ideal-gas) pressure, a Chebyshev rate at the
-    runtime or a fixed pressure (a single column, see rate_params), or an
-    LMR-R rate. With derivatives (the Jacobian), also dlnkfdT, d ln k/dT at
-    fixed concentrations, and for a rate at a pressure of the state
-    dlnkfdlnP, which write_runtime_jacobian_terms uses.
-    """
-    if rp.lmrr is not None:
-        _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives)
-        return
-    # a PLOG or Chebyshev rate: at the runtime pressure, unless the rate
-    # does not depend on it (a Chebyshev single column, at a fixed pressure)
-    at_p = rp.runtime_pressure
-    derivs = ("dlnkfdT", "dlnkfdlnP" if at_p else None) if derivatives else None
-    write_rate_at(
-        fstream,
-        rp.chebyshev if rp.chebyshev is not None else rp.plog_tables,
-        "logP" if at_p else "0.0",
-        "k_f",
-        derivs,
-    )
-    if derivatives and at_p:
-        cw.writer(
-            fstream,
-            cw.comment("the ideal-gas pressure is proportional to T at fixed sc"),
-        )
-        cw.writer(fstream, "dlnkfdT += dlnkfdlnP * invT;")
-
-
-def _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives):
+def _write_rate(fstream, lmrr, species_info, orig_idx, derivatives):
     """Write k_f of an LMR-R rate (see the module).
+
+    With derivatives (the Jacobian), also dlnkfdT, d ln k/dT at fixed
+    concentrations.
 
     With derivatives, dlnkfdlnP is the coefficient of d ln S in d ln k:
 
         d ln k/d C_k = dlnkfdlnP * d ln S/d C_k
                        + (k_k - k_M) eps_k / (S k)  (collider with its rate)
     """
-    colliders, own = _colliders(rp, species_info)
+    colliders, own = _colliders(lmrr, species_info)
     own_ids = {k for _, k in own}
     s_var = _name("S", orig_idx)
     log_peff = _name("logPeff", orig_idx)
@@ -192,7 +154,7 @@ def _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives):
         if own:
             for var in m_derivs:
                 cw.writer(fstream, f"amrex::Real {var} = 0.0;")
-    write_rate_at(fstream, rp.lmrr.m_rate, log_peff, "k_f", m_derivs)
+    lmrr.m_rate.write(fstream, log_peff, "k_f", m_derivs)
     if derivatives and not own:
         cw.writer(
             fstream,
@@ -222,9 +184,8 @@ def _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives):
             f"const amrex::Real {_name('w', orig_idx, k)} ="
             f" {_name('eps', orig_idx, k)} * sc[{k}] * {inv_s};",
         )
-        write_rate_at(
+        collider.rate.write(
             fstream,
-            collider.rate,
             f"{log_peff} - {_name('logeps', orig_idx, k)}",
             k_i,
             i_derivs,
@@ -268,54 +229,6 @@ def _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives):
         fstream,
         f"dlnkfdlnP = ({' + '.join(dkdlnp)} - (k_f - {k_m})) * {inv_k};",
     )
-
-
-def write_rate_at(fstream, rate, log_peff, target, derivatives):
-    """Write target = a rate at ln P: a reaction's, or an LMR-R collider's.
-
-    PLOG tables, a Chebyshev or an LmrrTroe, at log_peff, the C++ of ln P
-    (Pa). derivatives: the variables (declared) for d ln k/dT at fixed P and
-    d ln k/d ln P, or None (for a Chebyshev, either may be None).
-    """
-    if isinstance(rate, cu.Chebyshev):
-        cu.write_chebyshev_rate(
-            fstream,
-            rate,
-            derivatives=derivatives,
-            log_pressure=log_peff,
-            target=target,
-        )
-        return
-    if not isinstance(rate, cu.LmrrTroe):
-        cu.write_plog_rate(
-            fstream,
-            rate,
-            derivatives=derivatives,
-            log_pressure=log_peff,
-            target=target,
-        )
-        return
-    cw.writer(fstream, "{")
-    for name, values in (
-        ("low", rate.low),
-        ("high", rate.high),
-        ("troe_fc", rate.coeffs),
-    ):
-        cw.writer(
-            fstream,
-            f"const amrex::Real {name}[{len(values)}] ="
-            f" {{{', '.join(cu.real_literal(v) for v in values)}}};",
-        )
-    if derivatives is None:
-        cw.writer(fstream, "amrex::Real dlnkdT_troe = 0.0;")
-        cw.writer(fstream, "amrex::Real dlnkdlnP_troe = 0.0;")
-        derivatives = ("dlnkdT_troe", "dlnkdlnP_troe")
-    cw.writer(
-        fstream,
-        f"{target} = troe_rate({log_peff}, T, logT, invT, low, high, troe_fc,"
-        f" {derivatives[0]}, {derivatives[1]});",
-    )
-    cw.writer(fstream, "}")
 
 
 def write_troe_rate_function(fstream):
@@ -385,27 +298,22 @@ def write_troe_rate_function(fstream):
     cw.writer(fstream)
 
 
-def write_runtime_jacobian_terms(fstream, rp, species_info, orig_idx, all_dict):
-    """Write a runtime-pressure rate's Jacobian terms through the concentrations.
+def _write_jacobian_terms(fstream, lmrr, species_info, orig_idx, all_dict):
+    """Write an LMR-R rate's Jacobian terms through the concentrations, after q.
 
-    After q. Their part the same in every concentration column at constant
-    volume goes into dwdotdC: d ln P/d C_k = 1/mixture (dlnPdC) for PLOG and
-    Chebyshev at the runtime pressure, d ln S/d C_k = 1/S for LMR-R. For LMR-R, also
-    d ln k/d C_k = dlnkfdlnP * (eps_k - 1) / S, plus (k_k - k_M) eps_k /
-    (S k) for a collider with its own rate (see _write_lmrr_rate), into the
-    listed colliders' columns: at constant pressure too (where the mixture
-    is held fixed), but not in the approximation (Precond), which leaves
-    them out, as it does the falloffs'.
+    Their part the same in every concentration column at constant volume,
+    with d ln S/d C_k = 1/S, goes into dwdotdC. Also d ln k/d C_k =
+    dlnkfdlnP * (eps_k - 1) / S, plus (k_k - k_M) eps_k / (S k) for a
+    collider with its own rate (see _write_rate), into the listed colliders'
+    columns: at constant pressure too (where the mixture is held fixed), but
+    not in the approximation (Precond), which leaves them out, as it does
+    the falloffs'.
     """
     rows = [(m, nu) for m, (_, nu) in sorted(all_dict.items()) if nu != 0]
-    lmrr = rp.lmrr is not None
     inv_s = _name("invS", orig_idx)
-    per_c = f"dlnkfdlnP * q * {inv_s if lmrr else 'dlnPdC'}"
     for m, nu in rows:
-        _accumulate(fstream, f"dwdotdC[{m}]", nu, per_c)
-    if not lmrr:
-        return
-    colliders, own = _colliders(rp, species_info)
+        cpr.accumulate(fstream, f"dwdotdC[{m}]", nu, f"dlnkfdlnP * q * {inv_s}")
+    colliders, own = _colliders(lmrr, species_info)
     if not colliders:
         return
     n_species = species_info.n_species
@@ -421,5 +329,196 @@ def write_runtime_jacobian_terms(fstream, rp, species_info, orig_idx, all_dict):
             )
         cw.writer(fstream, f"dqdci = {dqdc});")
         for m, nu in rows:
-            _accumulate(fstream, f"J[{k * (n_species + 1) + m}]", nu, "dqdci")
+            cpr.accumulate(fstream, f"J[{k * (n_species + 1) + m}]", nu, "dqdci")
     cw.writer(fstream, "}")
+
+
+@dataclasses.dataclass
+class LmrrTroe(cpr.PressureRate):
+    """A Troe falloff rate of an LMR-R rate (see lmrr_params).
+
+    low and high are the low- and high-pressure Arrhenius expressions, as
+    (ln A, b, Ea/R) with A in base units; coeffs are the Troe parameters as
+    (1 - A, 1/T3, A, 1/T1, T2), as Cantera evaluates them: a term of
+    T3 or T1 = 0 is dropped (its weight 0), as is that of T2 = 0.
+    """
+
+    low: tuple
+    high: tuple
+    coeffs: tuple
+
+    def device_functions(self):
+        """Return the device functions the rate calls: troe_rate."""
+        return ("troe",)
+
+    def write(self, fstream, log_pressure, target, derivatives):
+        """Write target = troe_rate(...) at log_pressure."""
+        cw.writer(fstream, "{")
+        for name, values in (
+            ("low", self.low),
+            ("high", self.high),
+            ("troe_fc", self.coeffs),
+        ):
+            cw.writer(
+                fstream,
+                f"const amrex::Real {name}[{len(values)}] ="
+                f" {{{', '.join(cu.real_literal(v) for v in values)}}};",
+            )
+        if derivatives is None:
+            cw.writer(fstream, "amrex::Real dlnkdT_troe = 0.0;")
+            cw.writer(fstream, "amrex::Real dlnkdlnP_troe = 0.0;")
+            derivatives = ("dlnkdT_troe", "dlnkdlnP_troe")
+        cw.writer(
+            fstream,
+            f"{target} = troe_rate({log_pressure}, T, logT, invT, low, high,"
+            f" troe_fc, {derivatives[0]}, {derivatives[1]});",
+        )
+        cw.writer(fstream, "}")
+
+
+@dataclasses.dataclass
+class LmrrCollider:
+    """A collider of an LMR-R rate other than the reference M (see lmrr_params).
+
+    Its efficiency relative to M, A T^b exp(-ea/T) (ea = Ea/R, K), and its
+    own rate: a cpr.PressureRate (cu.PlogTables, LmrrTroe), or None if it
+    takes M's.
+    """
+
+    symbol: str
+    a: float
+    b: float
+    ea: float
+    rate: object = None
+
+
+@dataclasses.dataclass
+class Lmrr(cpr.PressureRate):
+    """An LMR-R rate (see lmrr_params): M's rate, and the other colliders.
+
+    The rates of M and of the colliders are PressureRates, at the effective
+    pressure (write_reaction_rate). An LMR-R rate is a reaction's only: it
+    is not a collider's (no write).
+    """
+
+    m_rate: object
+    colliders: list
+
+    def device_functions(self):
+        """Return the device functions of M's and the colliders' rates."""
+        rates = [self.m_rate] + [c.rate for c in self.colliders if c.rate]
+        return tuple(sorted({f for r in rates for f in r.device_functions()}))
+
+    def write_reaction_rate(self, fstream, species_info, orig_idx, derivatives=False):
+        """Write k_f (see _write_rate)."""
+        _write_rate(fstream, self, species_info, orig_idx, derivatives)
+
+    def write_jacobian_terms(self, fstream, species_info, orig_idx, all_dict):
+        """Write the Jacobian terms through the concentrations (see the module)."""
+        _write_jacobian_terms(fstream, self, species_info, orig_idx, all_dict)
+
+
+def lmrr_params(reaction, dim):
+    """Return the RateParams of an LMR-R rate (Cantera's linear-Burke).
+
+    The reduced-pressure linear mixture rule of Burke and coworkers (Lei and
+    Burke, JPCA 2018; Singal et al., PROCI 40, 2024), as Cantera evaluates
+    it. With the efficiencies eps_k(T) relative to the reference collider M
+    (1 for M and for the species not listed), S = sum_k eps_k C_k and the
+    effective pressure Peff = S R T,
+
+        k = sum_i w_i k_i(T, Peff / eps_i) + (1 - sum_i w_i) k_M(T, Peff),
+
+    over the colliders i with their own rate, of weights w_i = eps_i C_i / S.
+    A collider given by its efficiency alone takes M's rate at Peff, so with
+    only those k = k_M(T, Peff). The rates are PLOG tables (plog_tables),
+    Chebyshev fits (cch.Chebyshev) or Troe falloffs (LmrrTroe), whose
+    third-body concentration is Peff / (R T). The efficiencies are given as
+    such (efficiency, M's 1) or as eig0, each relative to M's. The rule is
+    always at the runtime pressure: a fixed PLOG pressure does not apply to
+    it.
+    """
+    import cantera as ct
+
+    equation = reaction.equation
+    colliders = reaction.input_data["colliders"]
+    # Cantera's input data are in SI (Pa, kmol, m, J/kmol)
+    ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), 1 - dim)
+    low_ctuc = cu.prefactor_units(cc.ureg("kmol/m**3"), -dim)
+    aeuc = cu.activation_energy_units()
+    j_kmol_k = cc.R_si * 1e3
+
+    def arrhenius(params, units, name):
+        if params["A"] <= 0:
+            raise ValueError(f"{equation}: collider {name}: a Troe rate needs A > 0")
+        ((pef, beta, ea_r),) = cu.plog_arrhenius(
+            [ct.ArrheniusRate(params["A"], params["b"], params["Ea"])], units, aeuc
+        )
+        return (log(pef), beta, ea_r)
+
+    def rate(collider):
+        name = collider["name"]
+        kind = collider.get("type")
+        if kind == "pressure-dependent-Arrhenius":
+            rates = [
+                (r["P"], ct.ArrheniusRate(r["A"], r["b"], r["Ea"]))
+                for r in collider["rate-constants"]
+            ]
+            return cu.PlogTables(cu.plog_tables(rates, ctuc, aeuc))
+        if kind == "Chebyshev":
+            fit = {
+                key: collider[key]
+                for key in ("type", "temperature-range", "pressure-range", "data")
+            }
+            return cch.chebyshev_params(ct.ReactionRate.from_dict(fit), ctuc)
+        if kind == "falloff" and "Troe" in collider:
+            troe = collider["Troe"]
+
+            def weight_rate(weight, t):
+                # Cantera drops the term of |T| < SmallNumber
+                return (0.0, 0.0) if abs(t) < 1e-300 else (weight, 1.0 / t)
+
+            a = troe["A"]
+            return LmrrTroe(
+                arrhenius(collider["low-P-rate-constant"], low_ctuc, name),
+                arrhenius(collider["high-P-rate-constant"], ctuc, name),
+                (
+                    *weight_rate(1.0 - a, troe["T3"]),
+                    *weight_rate(a, troe["T1"]),
+                    troe.get("T2", 0.0),
+                ),
+            )
+        raise NotImplementedError(
+            f"{equation}: collider {name}: CEPTR supports LMR-R rates given as"
+            " PLOG (pressure-dependent-Arrhenius), Chebyshev or Troe falloff, not"
+            f" {kind or 'none'}"
+        )
+
+    key = "eig0" if "eig0" in colliders[0] else "efficiency"
+    ref = colliders[0][key] if key == "eig0" else {"A": 1.0, "b": 0.0, "Ea": 0.0}
+    others = []
+    for collider in colliders[1:]:
+        eff = collider[key]
+        a = eff["A"] / ref["A"]
+        if a < 0:
+            raise ValueError(f"{equation}: negative efficiency of {collider['name']}")
+        others.append(
+            LmrrCollider(
+                collider["name"],
+                a,
+                eff["b"] - ref["b"],
+                (eff["Ea"] - ref["Ea"]) / j_kmol_k,
+                rate(collider) if "type" in collider else None,
+            )
+        )
+    return cu.RateParams(
+        dim,
+        False,
+        False,
+        False,
+        None,
+        pef=None,
+        beta=0.0,
+        ae=None,
+        rate=Lmrr(rate(colliders[0]), others),
+    )
