@@ -109,16 +109,23 @@ There are three ways to use CEPTR to generate C++ mechanism files for a given ch
              generated code, valid at that pressure only, is saved in a pressure-specific directory, for example
              ``${PELE_PHYSICS_HOME}/Mechanisms/POLIMI2020/1_000atm/``.
 
+   .. note:: Chebyshev reactions are evaluated as Cantera does, at the same pressure as the PLOG reactions (the runtime
+             ideal-gas pressure, or that of ``--plog_pressure``): :math:`\log_{10} k` is the sum of the coefficients times the
+             Chebyshev polynomials of the reduced inverse temperature and reduced :math:`\log_{10} P` over the fit's ranges.
+             Like Cantera, the polynomials are extrapolated outside the ranges, where a fit may be far off: a mechanism's fits
+             should cover the conditions it is used at. A Chebyshev reaction with an explicit collider (``+ AR``) is a
+             three-body reaction, as in Cantera; QSS mechanisms with Chebyshev reactions are not supported.
+
    .. note:: CEPTR supports the reduced-pressure linear mixture rule LMR-R of Burke and coworkers (Cantera's ``linear-Burke``
              reactions), evaluated as Cantera does. The colliders' efficiencies :math:`\epsilon_k(T)`, relative to the
              reference collider ``M``, give the effective pressure :math:`P_\mathrm{eff} = R T \sum_k \epsilon_k C_k`
              (:math:`\epsilon_k = 1` for the species not listed); a collider given by its efficiency alone takes the rate of
              ``M`` at :math:`P_\mathrm{eff}`, and one with its own rate is weighted by its share
              :math:`\epsilon_i C_i / \sum_k \epsilon_k C_k`, at :math:`P_\mathrm{eff}/\epsilon_i`. The efficiencies may
-             also be given as ``eig0``, relative to that of ``M``. The rates of ``M`` and of the colliders are PLOG or Troe
-             falloffs (as in C3MechV4, whose ``LOWMX``/``LOWSP`` rates Cantera reads as such), a Troe rate at the third-body
-             concentration :math:`P_\mathrm{eff}/(R T)`; Chebyshev rates are not supported, and neither are QSS mechanisms
-             with LMR-R reactions. LMR-R rates are always at the runtime pressure: ``--plog_pressure`` is refused for a
+             also be given as ``eig0``, relative to that of ``M``. The rates of ``M`` and of the colliders are PLOG,
+             Chebyshev or Troe falloffs (as in C3MechV4, whose ``LOWMX``/``LOWSP`` rates Cantera reads as such), a Troe rate
+             at the third-body concentration :math:`P_\mathrm{eff}/(R T)`; QSS mechanisms with LMR-R reactions are not
+             supported. LMR-R rates are always at the runtime pressure: ``--plog_pressure`` is refused for a
              mechanism that also has PLOG reactions, and ignored otherwise. The analytical Jacobian has the rates' dependence on the
              temperature and the concentrations through the efficiencies and the effective pressure.
 

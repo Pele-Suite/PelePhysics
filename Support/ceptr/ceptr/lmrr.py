@@ -1,4 +1,6 @@
-"""Rates at a pressure of the state: PLOG at the runtime pressure, and LMR-R.
+"""Rates that are functions: PLOG and Chebyshev at a pressure, and LMR-R.
+
+PLOG at the runtime pressure, Chebyshev at the runtime or a fixed pressure.
 
 LMR-R is the reduced-pressure linear mixture rule (Cantera's linear-Burke).
 The rate of a reaction is a weighted sum of its colliders' rates, each at an
@@ -12,6 +14,9 @@ rates are PLOG tables, evaluated by plog_rate (cu.write_plog_rate_function),
 or Troe falloffs at the third-body concentration Peff / (R T), evaluated by
 troe_rate (write_troe_rate_function). Both take ln P and give d ln k/dT at
 fixed P and d ln k/d ln P.
+
+A Chebyshev rate is evaluated by chebyshev_rate (cu.write_chebyshev_rate_function),
+which may also be the rate of an LMR-R collider.
 
 The generated variables of LMR-R reaction n are suffixed _lmr{n}: the
 Jacobian writes its reactions in one scope and uses them after the rate.
@@ -81,21 +86,29 @@ def _colliders(rp, species_info):
 
 
 def write_runtime_rate(fstream, rp, species_info, orig_idx, derivatives=False):
-    """Write k_f, a rate at a pressure of the state, into the declared k_f.
+    """Write k_f, a rate that is a function (rp.rate_function), into k_f.
 
-    A PLOG rate at the runtime (ideal-gas) pressure, or an LMR-R rate. With
-    derivatives (the Jacobian), also dlnkfdT, d ln k/dT at fixed
-    concentrations, and dlnkfdlnP, which write_runtime_jacobian_terms uses.
+    A PLOG rate at the runtime (ideal-gas) pressure, a Chebyshev rate at the
+    runtime or a fixed pressure (a single column, see rate_params), or an
+    LMR-R rate. With derivatives (the Jacobian), also dlnkfdT, d ln k/dT at
+    fixed concentrations, and for a rate at a pressure of the state
+    dlnkfdlnP, which write_runtime_jacobian_terms uses.
     """
     if rp.lmrr is not None:
         _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives)
         return
-    cu.write_plog_rate(
+    # a PLOG or Chebyshev rate: at the runtime pressure, unless the rate
+    # does not depend on it (a Chebyshev single column, at a fixed pressure)
+    at_p = rp.runtime_pressure
+    derivs = ("dlnkfdT", "dlnkfdlnP" if at_p else None) if derivatives else None
+    write_rate_at(
         fstream,
-        rp.plog_tables,
-        derivatives=("dlnkfdT", "dlnkfdlnP") if derivatives else None,
+        rp.chebyshev if rp.chebyshev is not None else rp.plog_tables,
+        "logP" if at_p else "0.0",
+        "k_f",
+        derivs,
     )
-    if derivatives:
+    if derivatives and at_p:
         cw.writer(
             fstream,
             cw.comment("the ideal-gas pressure is proportional to T at fixed sc"),
@@ -179,7 +192,7 @@ def _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives):
         if own:
             for var in m_derivs:
                 cw.writer(fstream, f"amrex::Real {var} = 0.0;")
-    _write_collider_rate(fstream, rp.lmrr.m_rate, log_peff, "k_f", m_derivs)
+    write_rate_at(fstream, rp.lmrr.m_rate, log_peff, "k_f", m_derivs)
     if derivatives and not own:
         cw.writer(
             fstream,
@@ -209,7 +222,7 @@ def _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives):
             f"const amrex::Real {_name('w', orig_idx, k)} ="
             f" {_name('eps', orig_idx, k)} * sc[{k}] * {inv_s};",
         )
-        _write_collider_rate(
+        write_rate_at(
             fstream,
             collider.rate,
             f"{log_peff} - {_name('logeps', orig_idx, k)}",
@@ -257,12 +270,22 @@ def _write_lmrr_rate(fstream, rp, species_info, orig_idx, derivatives):
     )
 
 
-def _write_collider_rate(fstream, rate, log_peff, target, derivatives):
-    """Write target = a collider's rate (PLOG tables or LmrrTroe) at ln Peff.
+def write_rate_at(fstream, rate, log_peff, target, derivatives):
+    """Write target = a rate at ln P: a reaction's, or an LMR-R collider's.
 
-    derivatives: the variables (declared) for d ln k/dT at fixed Peff and
-    d ln k/d ln Peff, or None.
+    PLOG tables, a Chebyshev or an LmrrTroe, at log_peff, the C++ of ln P
+    (Pa). derivatives: the variables (declared) for d ln k/dT at fixed P and
+    d ln k/d ln P, or None (for a Chebyshev, either may be None).
     """
+    if isinstance(rate, cu.Chebyshev):
+        cu.write_chebyshev_rate(
+            fstream,
+            rate,
+            derivatives=derivatives,
+            log_pressure=log_peff,
+            target=target,
+        )
+        return
     if not isinstance(rate, cu.LmrrTroe):
         cu.write_plog_rate(
             fstream,
@@ -366,8 +389,8 @@ def write_runtime_jacobian_terms(fstream, rp, species_info, orig_idx, all_dict):
     """Write a runtime-pressure rate's Jacobian terms through the concentrations.
 
     After q. Their part the same in every concentration column at constant
-    volume goes into dwdotdC: d ln P/d C_k = 1/mixture (dlnPdC) for PLOG at
-    the runtime pressure, d ln S/d C_k = 1/S for LMR-R. For LMR-R, also
+    volume goes into dwdotdC: d ln P/d C_k = 1/mixture (dlnPdC) for PLOG and
+    Chebyshev at the runtime pressure, d ln S/d C_k = 1/S for LMR-R. For LMR-R, also
     d ln k/d C_k = dlnkfdlnP * (eps_k - 1) / S, plus (k_k - k_M) eps_k /
     (S k) for a collider with its own rate (see _write_lmrr_rate), into the
     listed colliders' columns: at constant pressure too (where the mixture

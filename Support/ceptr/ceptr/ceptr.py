@@ -91,8 +91,8 @@ def convert(
 ):
     """Convert a mechanism file.
 
-    PLOG reactions are evaluated at plog_pressure (Pa) if given, at the
-    runtime pressure otherwise.
+    PLOG and Chebyshev reactions are evaluated at plog_pressure (Pa) if
+    given, at the runtime pressure otherwise.
     """
     print(f"""Converting file {fname}""")
 
@@ -270,7 +270,8 @@ def main():
         "-p",
         "--plog_pressure",
         help=(
-            "Pressure in Pascal at which to evaluate the PLOG reactions"
+            "Pressure in Pascal at which to evaluate the PLOG and Chebyshev"
+            " reactions"
             " (default: at the runtime pressure)"
         ),
         type=pressure,

@@ -867,7 +867,7 @@ def test_plog_runtime(tmp_path, equation):
         assert cu.real_literal(math.log(atm * cc.Patm_pa)) in text
     # The sparsity pattern has the rows of H, O and OH in every column, the
     # pressure's terms: not AR's, whose wdot the third body leaves alone
-    rows = cu.runtime_plog_rows(conv.mechanism, conv.species_info, conv.reaction_info)
+    rows = cu.runtime_pdep_rows(conv.mechanism, conv.species_info, conv.reaction_info)
     assert rows == [0, 1, 2]
     assert (
         "const int plog_rows[3] = {0, 1, 2};"
@@ -892,10 +892,7 @@ def test_plog_fixed_pressure(tmp_path):
 
 def test_plog_qss_not_supported(tmp_path):
     """A QSS mechanism with PLOG stops the conversion, naming the mechanism."""
-    yaml_file = tmp_path / "mechanism.yaml"
-    # A QSS mechanism's phase lists its QSS species (as qssa.yaml)
-    qss = "  kinetics: gas\n  qssa_species: [OH]\n  n_qssa_species: 1\n"
-    yaml_file.write_text((PLOG_YAML % "H + O <=> OH").replace("  kinetics: gas\n", qss))
+    yaml_file = mechanism_file(tmp_path, PLOG_YAML % "H + O <=> OH", qss=True)
     with pytest.raises(NotImplementedError, match=re.escape(str(yaml_file))):
         converter.Converter(ct.Solution(yaml_file), None, "homogeneous")
 
@@ -952,11 +949,11 @@ LMRR_CHEBYSHEV = """Chebyshev
     - [-0.3, 0.1]"""
 
 
-def lmrr_mechanism(tmp_path, collider_m=LMRR_PLOG, qss=False):
-    """Return the converter of a mechanism with an LMR-R reaction."""
+def mechanism_file(tmp_path, text, qss=False):
+    """Write a mechanism (and a Make.package) to convert, with OH QSS if qss."""
     yaml_file = tmp_path / "mechanism.yaml"
-    text = LMRR_YAML % collider_m
     if qss:
+        # A QSS mechanism's phase lists its QSS species (as qssa.yaml)
         text = text.replace(
             "  kinetics: gas\n",
             "  kinetics: gas\n  qssa_species: [OH]\n  n_qssa_species: 1\n",
@@ -964,6 +961,11 @@ def lmrr_mechanism(tmp_path, collider_m=LMRR_PLOG, qss=False):
     yaml_file.write_text(text)
     (tmp_path / "Make.package").touch()
     return yaml_file
+
+
+def lmrr_mechanism(tmp_path, collider_m=LMRR_PLOG, qss=False):
+    """Return a mechanism with an LMR-R reaction."""
+    return mechanism_file(tmp_path, LMRR_YAML % collider_m, qss)
 
 
 def test_lmrr_not_a_third_body(tmp_path):
@@ -987,11 +989,142 @@ def test_lmrr_not_a_third_body(tmp_path):
     assert "lmrr_rows" in (tmp_path / "mechanism.cpp").read_text()
 
 
-def test_lmrr_chebyshev_not_supported(tmp_path):
-    """An LMR-R collider with a Chebyshev rate is refused, naming it."""
+def test_lmrr_chebyshev(tmp_path):
+    """An LMR-R collider may have a Chebyshev rate, at the effective pressure."""
     gas = ct.Solution(lmrr_mechanism(tmp_path, LMRR_CHEBYSHEV))
-    with pytest.raises(NotImplementedError, match="collider M"):
-        cu.rate_params(gas.reaction(0))
+    rp = cu.rate_params(gas.reaction(0))
+    assert isinstance(rp.lmrr.m_rate, cu.Chebyshev)
+    converter.Converter(gas, None, "homogeneous").writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert "k_f = chebyshev_rate<2, 2>(logPeff_lmr0, invT, c, norm," in text
+    assert "plog_rate(" not in text
+
+
+CHEBYSHEV_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, C, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, CH3, CH4, AR]
+  kinetics: gas
+  reactions: all
+reactions:
+- equation: CH4 <=> CH3 + H
+  type: Chebyshev
+  temperature-range: [290.0, 3000.0]
+  pressure-range: [0.0098692326671601278 atm, 98.692326671601279 atm]
+  data:
+  - [-15.37, 1.296, 0.4325, 0.01034]
+  - [23.61, 0.8597, 0.07037, -0.03204]
+  - [-0.5183, 0.4038, 0.1072, -0.01015]
+- equation: H + O <=> OH
+  rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
+"""
+
+
+def chebyshev_mechanism(tmp_path, qss=False):
+    """Return a mechanism with a Chebyshev reaction."""
+    return mechanism_file(tmp_path, CHEBYSHEV_YAML, qss)
+
+
+def test_chebyshev_params(tmp_path):
+    """Chebyshev parameters give Cantera's rate, in the generated code's units.
+
+    Inside and outside the fit's ranges, where both extrapolate.
+    """
+    from numpy.polynomial.chebyshev import chebval2d
+
+    gas = ct.Solution(chebyshev_mechanism(tmp_path))
+    reaction = gas.reaction(0)
+    rp = cu.rate_params(reaction)
+    assert not rp.third_body
+    assert rp.runtime_pressure
+    assert rp.rate_function
+    cheb = rp.chebyshev
+    # Cantera's rate constant of a unimolecular reaction is in 1/s
+    for t, p in [(300.0, 1e3), (1234.0, 3e5), (2900.0, 9e6), (3500.0, 1e8)]:
+        tr = cheb.norm[0] + cheb.norm[1] / t
+        pr = cheb.norm[2] + cheb.norm[3] * math.log(p)
+        lnk = chebval2d(tr, pr, cheb.coeffs)
+        assert lnk == pytest.approx(math.log(reaction.rate(t, p)), rel=1e-12)
+    # At a fixed pressure, a single column: the rate there, a function of T
+    rp = cu.rate_params(reaction, plog_pressure=cc.Patm_pa)
+    assert not rp.runtime_pressure
+    assert rp.rate_function
+    cheb = rp.chebyshev
+    assert len(cheb.coeffs[0]) == 1
+    for t in (300.0, 1234.0, 2900.0):
+        lnk = chebval2d(cheb.norm[0] + cheb.norm[1] / t, 0.0, cheb.coeffs)
+        assert lnk == pytest.approx(math.log(reaction.rate(t, cc.Patm_pa)), rel=1e-12)
+
+
+def test_chebyshev_single_row_or_column(tmp_path):
+    """A single row or column needs no range: Cantera takes equal ends."""
+
+    def rate(data):
+        return ct.ReactionRate.from_dict(
+            {
+                "type": "Chebyshev",
+                "temperature-range": [300.0, 2000.0],
+                "pressure-range": [cc.Patm_pa, cc.Patm_pa],
+                "data": data,
+            }
+        )
+
+    one = cc.ureg.Quantity(1.0)
+    cheb = cu.chebyshev_params(rate([[5.0], [8.0]]), one)
+    assert cheb.norm[2:] == (0.0, 0.0)
+    assert not cheb.pressure_dependent
+    t = 1000.0
+    tr = cheb.norm[0] + cheb.norm[1] / t
+    lnk = cheb.coeffs[0][0] + cheb.coeffs[1][0] * tr
+    expected = math.log(rate([[5.0], [8.0]])(t, 5.0 * cc.Patm_pa))
+    assert lnk == pytest.approx(expected, rel=1e-12)
+    # Several polynomials over an empty range are an error, not a division
+    with pytest.raises(ValueError, match="empty range"):
+        cu.chebyshev_params(rate([[5.0, 0.1], [8.0, 0.2]]), one)
+
+
+def test_chebyshev_runtime_and_fixed_pressure(tmp_path):
+    """Chebyshev at the runtime pressure, with its terms, or at a fixed one."""
+    yaml_file = chebyshev_mechanism(tmp_path)
+    conv = converter.Converter(ct.Solution(yaml_file), None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert text.count("AMREX_FORCE_INLINE amrex::Real chebyshev_rate(") == 1
+    assert "plog_rate(" not in text
+    # comp_qfqr, productionRate and the Jacobian
+    assert text.count("const amrex::Real logP =") == 3
+    assert text.count("= chebyshev_rate<3, 4>(logP, invT, c, norm,") == 3
+    assert "dlnkfdT += dlnkfdlnP * invT;" in text
+    assert "dwdotdC[8] -= dlnkfdlnP * q * dlnPdC;" in text
+    # Without concentrations, at the fit's lowest pressure: no overflow
+    assert "chebyshev_polys(floored ? -1.0 :" in text
+    # CH4, CH3 and H
+    rows = cu.runtime_pdep_rows(conv.mechanism, conv.species_info, conv.reaction_info)
+    assert rows == [1, 7, 8]
+    assert "plog_rows" in (tmp_path / "mechanism.cpp").read_text()
+
+    conv = converter.Converter(
+        ct.Solution(yaml_file), None, "homogeneous", plog_pressure=cc.Patm_pa
+    )
+    assert conv.rootname == "1_000atm/mechanism"
+    conv.writer()
+    text = (tmp_path / "1_000atm" / "mechanism.H").read_text()
+    # a single column, at that pressure
+    assert text.count("= chebyshev_rate<3, 1>(0.0, invT, c, norm,") == 3
+    assert "const amrex::Real logP =" not in text
+    assert "dwdotdC" not in text
+    assert "plog_rows" not in (tmp_path / "1_000atm" / "mechanism.cpp").read_text()
+
+
+def test_chebyshev_qss_not_supported(tmp_path):
+    """A QSS mechanism with Chebyshev reactions stops the conversion."""
+    yaml_file = chebyshev_mechanism(tmp_path, qss=True)
+    with pytest.raises(NotImplementedError, match="Chebyshev"):
+        converter.Converter(ct.Solution(yaml_file), None, "homogeneous")
 
 
 def test_lmrr_qss_not_supported(tmp_path):

@@ -178,7 +178,7 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
     cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
     cw.writer(fstream, "mixture += sc[k];")
     cw.writer(fstream, "}")
-    if reaction_info.runtime_plog:
+    if reaction_info.runtime_pdep:
         cu.write_log_pressure(fstream, inverse_mixture=True)
 
     cw.writer(fstream)
@@ -683,6 +683,8 @@ def ajac_reaction_d(
         comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
     elif plog:
         comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
+    elif rp.chebyshev is not None:
+        comment = "a Chebyshev reaction" + (" with a third body" if third_body else "")
     elif third_body:
         comment = "a third-body and non-pressure-fall-off reaction"
     else:
@@ -813,9 +815,10 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    if rp.runtime_pressure:
+    if rp.rate_function:
         # QSS mechanisms, the only ones that remove forward reactions, have
-        # neither runtime PLOG nor LMR-R (the converter refuses them)
+        # neither runtime PLOG, Chebyshev nor LMR-R (the converter refuses
+        # them)
         clm.write_runtime_rate(fstream, rp, species_info, orig_idx, derivatives=True)
     else:
         k_f, dlnkfdt, _ = cu.forward_rate_code(

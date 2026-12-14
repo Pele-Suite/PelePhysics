@@ -85,26 +85,29 @@ class Converter:
         self.reaction_info = cri.sort_reactions(self.mechanism, self.interface)
 
         # LMR-R rates are always at the runtime pressure: a given PLOG
-        # pressure would put the PLOG rates at another, so it is refused
-        # (here, before any file is written). Without PLOG reactions it is
-        # ignored, as by every mechanism without them.
+        # pressure would put the PLOG and Chebyshev rates at another, so it is
+        # refused (here, before any file is written). Without PLOG nor
+        # Chebyshev reactions it is ignored, as by every mechanism without
+        # them.
         if (
             plog_pressure is not None
             and self.reaction_info.has_lmrr_reactions
-            and self.reaction_info.has_plog_reactions
+            and self.reaction_info.has_pdep_reactions
         ):
             raise NotImplementedError(
-                f"{self.mechpath}: a fixed PLOG pressure is not supported with"
-                " LMR-R reactions, which are evaluated at the runtime pressure"
+                f"{self.mechpath}: a fixed PLOG pressure (--plog_pressure, for"
+                " the PLOG and Chebyshev rates) is not supported with LMR-R"
+                " reactions, which are evaluated at the runtime pressure"
             )
 
-        # PLOG at the runtime (ideal-gas) pressure, or at a given pressure
-        # only, in a folder of its own (e.g. 1_000atm)
+        # PLOG and Chebyshev at the runtime (ideal-gas) pressure, or at a given
+        # pressure only, in a folder of its own (e.g. 1_000atm)
         self.reaction_info.plog_pressure = plog_pressure
         if self.species_info.n_qssa_species > 0:
             # Neither the QSS rates nor the symbolic Jacobian have them
             for kind, present in (
                 ("PLOG", self.reaction_info.has_plog_reactions),
+                ("Chebyshev", self.reaction_info.has_chebyshev_reactions),
                 ("LMR-R", self.reaction_info.has_lmrr_reactions),
             ):
                 if present:
@@ -112,9 +115,9 @@ class Converter:
                         f"{self.mechpath}: CEPTR does not support {kind}"
                         " reactions in QSS mechanisms"
                     )
-        if self.reaction_info.has_plog_reactions and plog_pressure is not None:
+        if self.reaction_info.has_pdep_reactions and plog_pressure is not None:
             print(
-                "\nWARNING: the PLOG reactions are evaluated at"
+                "\nWARNING: the PLOG and Chebyshev reactions are evaluated at"
                 f" {plog_pressure} Pa ({plog_pressure / 1e5} bar) only: the"
                 " compiled mechanism is valid at that pressure only, and not for"
                 " compressible solvers.\n"
@@ -311,7 +314,7 @@ class Converter:
             csp.sparsity(
                 cpp,
                 self.species_info,
-                cu.runtime_plog_rows(
+                cu.runtime_pdep_rows(
                     self.mechanism, self.species_info, self.reaction_info
                 ),
                 cu.reaction_rows(self.mechanism, self.species_info, cri.is_lmrr),

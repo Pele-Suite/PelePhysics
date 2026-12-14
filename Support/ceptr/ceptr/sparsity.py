@@ -7,7 +7,8 @@ def sparsity(fstream, species_info, plog_rows=(), lmrr_rows=()):
     """Write sparsity pattern of Jacobian.
 
     plog_rows are the species whose rows have the terms of the runtime PLOG
-    rates through the pressure (see cu.runtime_plog_rows): nonzero in every
+    and Chebyshev rates through the pressure (see cu.runtime_pdep_rows),
+    named for PLOG in the generated code: nonzero in every
     concentration column of the full Jacobian at constant volume, but zero
     at the state the pattern is taken at wherever the pressure lies outside a
     rate's tables. lmrr_rows are those of the LMR-R rates (see

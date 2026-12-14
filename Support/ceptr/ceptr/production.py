@@ -67,6 +67,9 @@ def production_rate(
     if reaction_info.uses_troe_rate:
         cw.writer(fstream)
         clm.write_troe_rate_function(fstream)
+    if reaction_info.uses_chebyshev_rate:
+        cw.writer(fstream)
+        cu.write_chebyshev_rate_function(fstream)
 
     # qdot
     cw.writer(fstream)
@@ -175,7 +178,7 @@ def production_rate(
             species_info,
             map(mechanism.reaction, reaction_info.idxmap),
         )
-        if reaction_info.runtime_plog:
+        if reaction_info.runtime_pdep:
             cu.write_log_pressure(fstream)
 
         # Kc stuff
@@ -230,7 +233,7 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            if rp.runtime_pressure:
+            if rp.rate_function:
                 clm.write_runtime_rate(fstream, rp, species_info, orig_idx)
             else:
                 k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
@@ -327,7 +330,7 @@ def production_rate(
         cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
         cw.writer(fstream, "mixture += sc[i];")
         cw.writer(fstream, "}")
-        if reaction_info.runtime_plog:
+        if reaction_info.runtime_pdep:
             cu.write_log_pressure(fstream)
         cw.writer(fstream)
 
@@ -422,11 +425,12 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            if rp.runtime_pressure:
+            if rp.rate_function:
                 cw.writer(fstream, "amrex::Real k_f = 0.0;")
                 clm.write_runtime_rate(fstream, rp, species_info, orig_idx)
                 # Only QSS mechanisms use the symbolic rates, and the converter
-                # refuses QSS mechanisms with PLOG or LMR-R: a placeholder
+                # refuses QSS mechanisms with PLOG, Chebyshev or LMR-R: a
+                # placeholder
                 assert species_info.n_qssa_species == 0
                 k_f_smp = sme.Symbol(f"k_f_plog_{orig_idx}")
             else:

@@ -3,7 +3,7 @@
 import dataclasses
 from collections import Counter
 from itertools import pairwise
-from math import exp, isclose, log
+from math import exp, isclose, log, log10
 
 import numpy as np
 import symengine as sme
@@ -1278,15 +1278,16 @@ def write_log_pressure(fstream, inverse_mixture=False):
         )
 
 
-def runtime_plog_rows(mechanism, species_info, reaction_info):
-    """Return the species whose wdot the runtime PLOG rates change, sorted.
+def runtime_pdep_rows(mechanism, species_info, reaction_info):
+    """Return the species whose wdot the runtime PLOG and Chebyshev rates change.
 
-    Their rows of the Jacobian (at constant volume) have the pressure's
-    terms in every concentration column; none without runtime PLOG.
+    Sorted. Their rows of the Jacobian (at constant volume) have the
+    pressure's terms in every concentration column; none at a fixed
+    pressure.
     """
-    if not reaction_info.runtime_plog:
+    if not reaction_info.runtime_pdep:
         return []
-    return reaction_rows(mechanism, species_info, cri.is_plog)
+    return reaction_rows(mechanism, species_info, cri.is_pdep)
 
 
 def write_plog_rate(
@@ -1344,6 +1345,182 @@ def write_plog_rate(
     cw.writer(
         fstream,
         f"{target} = plog_rate({log_pressure}, logT, invT, logp, {arrays},"
+        f" {dlnkdt}, {dlnkdlnp});",
+    )
+    cw.writer(fstream, "}")
+
+
+# Below this pressure (Pa), above the ideal-gas pressure's floor, the
+# Chebyshev rates are at the fit's lowest pressure (see chebyshev_rate)
+CHEBYSHEV_FLOOR = 1e-29
+
+
+@dataclasses.dataclass
+class Chebyshev:
+    """A Chebyshev rate, as Cantera's ChebyshevRate (see chebyshev_params).
+
+    ln k = sum_ij coeffs[i][j] T_i(Tr) T_j(Pr), with the Chebyshev
+    polynomials T_i of the reduced temperature Tr = norm[0] + norm[1] / T
+    and reduced pressure Pr = norm[2] + norm[3] ln P (Pa), in [-1, 1] over
+    the fit's ranges. The coefficients are those of log10 k times ln 10, in
+    the units of the generated code.
+    """
+
+    coeffs: tuple
+    norm: tuple
+
+    @property
+    def pressure_dependent(self):
+        """Whether the rate depends on the pressure: more than one column."""
+        return len(self.coeffs[0]) > 1
+
+    def at_pressure(self, pressure):
+        """Return the rate at a fixed pressure (Pa): a single column."""
+        pr = self.norm[2] + self.norm[3] * log(pressure)
+        return Chebyshev(
+            tuple(
+                (float(np.polynomial.chebyshev.chebval(pr, row)),)
+                for row in self.coeffs
+            ),
+            (*self.norm[:2], 0.0, 0.0),
+        )
+
+
+def chebyshev_params(rate, ctuc):
+    """Return the Chebyshev of a Cantera ChebyshevRate, whose data are in SI.
+
+    ctuc: the units of the rate constant in Cantera's SI (see rate_params).
+    Like Cantera, the polynomials are extrapolated outside the fit's ranges.
+    A fit of a single row (or column) is independent of T (or P), whatever
+    its range: its normalization is 0.
+    """
+    coeffs = [[float(c) for c in row] for row in rate.data]
+    coeffs[0][0] += log10((1.0 * ctuc).to_base_units().m)
+
+    def norm(low, high, n, name):
+        # x in [-1, 1] = a + b v for v (1/T or ln P) in [low, high]
+        if n == 1:
+            return (0.0, 0.0)
+        if low == high:
+            raise ValueError(
+                f"Chebyshev fit of {n} polynomials in {name} over an empty range"
+            )
+        return (-(low + high) / (high - low), 2.0 / (high - low))
+
+    tmin, tmax = rate.temperature_range
+    return Chebyshev(
+        tuple(tuple(cc.LN10 * c for c in row) for row in coeffs),
+        (
+            *norm(1.0 / tmin, 1.0 / tmax, len(coeffs), "temperature"),
+            *norm(*(log(p) for p in rate.pressure_range), len(coeffs[0]), "pressure"),
+        ),
+    )
+
+
+def write_chebyshev_rate_function(fstream):
+    """Write chebyshev_rate, which evaluates a Chebyshev rate at ln P."""
+    cw.writer(
+        fstream,
+        cw.comment("The Chebyshev polynomials T_n(x) and their derivatives, n < N"),
+    )
+    lines = [
+        "template <int N>",
+        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void chebyshev_polys("
+        "const amrex::Real x, amrex::Real (&t)[N], amrex::Real (&dt)[N])",
+        "{",
+        "t[0] = 1.0;",
+        "dt[0] = 0.0;",
+        "if constexpr (N > 1) {",
+        "t[1] = x;",
+        "dt[1] = 1.0;",
+        "}",
+        "for (int n = 2; n < N; ++n) {",
+        "t[n] = 2.0 * x * t[n - 1] - t[n - 2];",
+        "dt[n] = 2.0 * (t[n - 1] + x * dt[n - 1]) - dt[n - 2];",
+        "}",
+        "}",
+        "",
+    ]
+    for line in lines:
+        cw.writer(fstream, line)
+    cw.writer(
+        fstream,
+        cw.comment(
+            "A Chebyshev rate at ln P (Pa), as Cantera's ChebyshevRate: ln k ="
+            " sum_ij c[i NP + j] T_i(Tr) T_j(Pr), of Tr = norm[0] + norm[1] / T"
+            " and Pr = norm[2] + norm[3] ln P (see cu.Chebyshev). Also d ln k/dT"
+            " at fixed P and d ln k/d ln P, for the Jacobian. At the floor of"
+            " the pressure (no concentrations), at the fit's lowest pressure:"
+            " the polynomials extrapolated that far may overflow."
+        ),
+    )
+    lines = [
+        "template <int NT, int NP>",
+        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real chebyshev_rate("
+        "const amrex::Real logP, const amrex::Real invT,"
+        " const amrex::Real (&c)[NT * NP], const amrex::Real (&norm)[4],"
+        " amrex::Real& dlnkdT, amrex::Real& dlnkdlnP)",
+        "{",
+        f"const bool floored = logP < {real_literal(log(CHEBYSHEV_FLOOR))};",
+        "amrex::Real tt[NT];",
+        "amrex::Real dtt[NT];",
+        "amrex::Real tp[NP];",
+        "amrex::Real dtp[NP];",
+        "chebyshev_polys(norm[0] + norm[1] * invT, tt, dtt);",
+        "chebyshev_polys(floored ? -1.0 : norm[2] + norm[3] * logP, tp, dtp);",
+        "amrex::Real lnk = 0.0;",
+        "amrex::Real dlnkdTr = 0.0;",
+        "amrex::Real dlnkdPr = 0.0;",
+        "for (int i = 0; i < NT; ++i) {",
+        "for (int j = 0; j < NP; ++j) {",
+        "const amrex::Real cij = c[i * NP + j];",
+        "lnk += tt[i] * cij * tp[j];",
+        "dlnkdTr += dtt[i] * cij * tp[j];",
+        "dlnkdPr += tt[i] * cij * dtp[j];",
+        "}",
+        "}",
+        "dlnkdlnP = floored ? 0.0 : dlnkdPr * norm[3];",
+        "dlnkdT = -dlnkdTr * norm[1] * invT * invT;",
+        "return exp(lnk);",
+        "}",
+    ]
+    for line in lines:
+        cw.writer(fstream, line)
+    cw.writer(fstream)
+
+
+def write_chebyshev_rate(
+    fstream, chebyshev, derivatives=None, log_pressure="logP", target="k_f"
+):
+    """Write target = chebyshev_rate(...), a Chebyshev rate at ln P.
+
+    log_pressure: the C++ of ln P (Pa), a variable (see write_plog_rate).
+    derivatives: the variables (declared by the caller) for
+    d ln k/dT and d ln k/d ln P, or None to drop them (both, or one of them).
+    """
+    n_t, n_p = len(chebyshev.coeffs), len(chebyshev.coeffs[0])
+    flat = [c for row in chebyshev.coeffs for c in row]
+    cw.writer(fstream, "{")
+    cw.writer(
+        fstream,
+        f"const amrex::Real c[{len(flat)}] ="
+        f" {{{', '.join(real_literal(v) for v in flat)}}};",
+    )
+    cw.writer(
+        fstream,
+        "const amrex::Real norm[4] ="
+        f" {{{', '.join(real_literal(v) for v in chebyshev.norm)}}};",
+    )
+    dlnkdt, dlnkdlnp = derivatives or (None, None)
+    if dlnkdt is None:
+        dlnkdt = "dlnkdT_cheb"
+        cw.writer(fstream, f"amrex::Real {dlnkdt} = 0.0;")
+    if dlnkdlnp is None:
+        dlnkdlnp = "dlnkdlnP_cheb"
+        cw.writer(fstream, f"amrex::Real {dlnkdlnp} = 0.0;")
+    cw.writer(
+        fstream,
+        f"{target} = chebyshev_rate<{n_t}, {n_p}>({log_pressure}, invT, c, norm,"
         f" {dlnkdt}, {dlnkdlnp});",
     )
     cw.writer(fstream, "}")
@@ -1435,6 +1612,9 @@ class RateParams:
     plog_tables: list | None = None
     # An LMR-R rate (see lmrr_params)
     lmrr: object = None
+    # A Chebyshev rate (see chebyshev_params), at the runtime pressure, or a
+    # single column at a fixed pressure (Chebyshev.at_pressure)
+    chebyshev: object = None
     low_pef: object = None
     low_beta: float | None = None
     low_ae: object = None
@@ -1444,10 +1624,23 @@ class RateParams:
     def runtime_pressure(self):
         """Whether the rate is evaluated at a pressure of the state.
 
-        A PLOG rate at the runtime pressure, or an LMR-R rate (see
+        A PLOG or Chebyshev rate at the runtime pressure, or an LMR-R rate
+        (see lmrr.write_runtime_rate).
+        """
+        return (
+            self.plog_tables is not None
+            or self.lmrr is not None
+            or (self.chebyshev is not None and self.chebyshev.pressure_dependent)
+        )
+
+    @property
+    def rate_function(self):
+        """Whether k_f is a function call, not an Arrhenius expression.
+
+        A rate at a pressure of the state, or a Chebyshev rate (see
         lmrr.write_runtime_rate).
         """
-        return self.plog_tables is not None or self.lmrr is not None
+        return self.runtime_pressure or self.chebyshev is not None
 
     @property
     def is_troe(self):
@@ -1474,9 +1667,10 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
     low_pressure_pef). The activation energies (ae, low_ae) are in
     activation_energy_units. A PLOG rate is evaluated at plog_pressure (Pa,
     see plog_rate) if given, else at the runtime pressure: then pef and ae are
-    None and its tables are in plog_tables (see write_plog_rate). An LMR-R
-    rate is returned by lmrr_params. The emitters that don't support PLOG
-    refuse PLOG and LMR-R (allow_plog).
+    None and its tables are in plog_tables (see write_plog_rate). A Chebyshev
+    rate is in chebyshev (pef and ae None), at plog_pressure if given. An
+    LMR-R rate is returned by lmrr_params. The emitters that don't support
+    PLOG refuse PLOG, Chebyshev and LMR-R (allow_plog).
     """
     dim = phase_space_units(reaction.orders or reaction.reactants)
     if cri.is_lmrr(reaction):
@@ -1522,6 +1716,25 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
             falloff_coeffs=reaction.rate.falloff_coeffs,
         )
     ctuc = prefactor_units(cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim)
+    if cri.is_chebyshev(reaction):
+        chebyshev = chebyshev_params(reaction.rate, ctuc)
+        if not allow_plog:
+            raise NotImplementedError(
+                f"Chebyshev reaction not supported: {reaction.equation}"
+            )
+        return RateParams(
+            dim,
+            third_body,
+            falloff,
+            plog,
+            None,
+            pef=None,
+            beta=0.0,
+            ae=None,
+            chebyshev=chebyshev
+            if plog_pressure is None
+            else chebyshev.at_pressure(plog_pressure),
+        )
     if plog:
         if plog_pressure is None:
             return RateParams(
@@ -1606,11 +1819,12 @@ def lmrr_params(reaction, dim):
 
     over the colliders i with their own rate, of weights w_i = eps_i C_i / S.
     A collider given by its efficiency alone takes M's rate at Peff, so with
-    only those k = k_M(T, Peff). The rates are PLOG tables (plog_tables) or
-    Troe falloffs (LmrrTroe), whose third-body concentration is Peff / (R T).
-    The efficiencies are given as such (efficiency, M's 1) or as eig0, each
-    relative to M's. Chebyshev rates are refused. The rule is always at the
-    runtime pressure: a fixed PLOG pressure does not apply to it.
+    only those k = k_M(T, Peff). The rates are PLOG tables (plog_tables),
+    Chebyshev fits (Chebyshev) or Troe falloffs (LmrrTroe), whose
+    third-body concentration is Peff / (R T). The efficiencies are given as
+    such (efficiency, M's 1) or as eig0, each relative to M's. The rule is
+    always at the runtime pressure: a fixed PLOG pressure does not apply to
+    it.
     """
     import cantera as ct
 
@@ -1639,6 +1853,12 @@ def lmrr_params(reaction, dim):
                 for r in collider["rate-constants"]
             ]
             return plog_tables(rates, ctuc, aeuc)
+        if kind == "Chebyshev":
+            fit = {
+                key: collider[key]
+                for key in ("type", "temperature-range", "pressure-range", "data")
+            }
+            return chebyshev_params(ct.ReactionRate.from_dict(fit), ctuc)
         if kind == "falloff" and "Troe" in collider:
             troe = collider["Troe"]
 
@@ -1658,7 +1878,7 @@ def lmrr_params(reaction, dim):
             )
         raise NotImplementedError(
             f"{equation}: collider {name}: CEPTR supports LMR-R rates given as"
-            " PLOG (pressure-dependent-Arrhenius) or Troe falloff, not"
+            " PLOG (pressure-dependent-Arrhenius), Chebyshev or Troe falloff, not"
             f" {kind or 'none'}"
         )
 

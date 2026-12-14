@@ -236,6 +236,100 @@ reactions:
 """
 
 
+# Chebyshev rates of every shape: 3 x 4 (a fit to GRI-Mech 3.0's falloff of
+# CH3 + H (+M)), with a specific collider (termolecular), a single pressure
+# column (irreversible, unimolecular) and a single temperature row
+CHEBYSHEV_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, C, N, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, H2O2, CH3, CH4, N2, AR]
+  kinetics: gas
+  transport: mixture-averaged
+  reactions: all
+reactions:
+- equation: CH3 + H <=> CH4
+  type: Chebyshev
+  temperature-range: [290.0, 3000.0]
+  pressure-range: [0.01 atm, 100.0 atm]
+  data:
+  - [16.3475, 1.01583, -0.202932, 0.0136628]
+  - [-1.04485, 0.6984, 0.0326144, -0.052101]
+  - [-0.810053, 0.188943, 0.11158, 9.0351e-04]
+- equation: H + O2 + AR <=> HO2 + AR
+  type: Chebyshev
+  temperature-range: [300.0, 2500.0]
+  pressure-range: [0.01 atm, 100.0 atm]
+  data:
+  - [15.5, -0.3]
+  - [-0.5, 0.1]
+  - [0.05, -0.01]
+- equation: H2O2 => 2 OH
+  type: Chebyshev
+  temperature-range: [300.0, 2500.0]
+  pressure-range: [0.1 atm, 10.0 atm]
+  data:
+  - [5.0]
+  - [8.0]
+- equation: HO2 + H <=> H2 + O2
+  type: Chebyshev
+  temperature-range: [300.0, 2500.0]
+  pressure-range: [0.1 atm, 10.0 atm]
+  data:
+  - [13.4, 0.2, -0.05]
+- equation: H2 + O <=> H + OH
+  rate-constant: {A: 3.87e+04, b: 2.7, Ea: 6260.0}
+"""
+
+
+# LMR-R with Chebyshev rates, of M and of a collider, and a PLOG collider
+LMRR_CHEBYSHEV_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, N, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, H2O2, N2, AR]
+  kinetics: gas
+  transport: mixture-averaged
+  reactions: all
+reactions:
+- equation: H + O2 (+M) <=> HO2 (+M)
+  type: linear-Burke
+  colliders:
+  - name: M
+    type: Chebyshev
+    temperature-range: [300.0, 2500.0]
+    pressure-range: [0.01 atm, 100.0 atm]
+    data:
+    - [12.0, 0.6, -0.05]
+    - [-0.4, 0.1, 0.02]
+    - [0.05, -0.02, 0.01]
+  - name: AR
+    efficiency: {A: 0.5, b: 0.1, Ea: 200.0}
+    type: Chebyshev
+    temperature-range: [300.0, 2500.0]
+    pressure-range: [0.01 atm, 100.0 atm]
+    data:
+    - [11.8, 0.7]
+    - [-0.3, 0.12]
+  - name: H2O
+    efficiency: {A: 12.0, b: 0.0, Ea: 0.0}
+    type: pressure-dependent-Arrhenius
+    rate-constants:
+    - {P: 0.01 atm, A: 5.0e+15, b: -1.9, Ea: 100.0}
+    - {P: 100.0 atm, A: 4.0e+18, b: -1.85, Ea: 700.0}
+  - name: N2
+    efficiency: {A: 1.5, b: 0.0, Ea: 0.0}
+- equation: H2 + O <=> H + OH
+  rate-constant: {A: 3.87e+04, b: 2.7, Ea: 6260.0}
+"""
+
+
 # LMR-R (Cantera's linear-Burke): efficiencies that depend on T, colliders
 # given by their efficiency alone, and ones with their own PLOG rate (H2O, N2),
 # reversible and irreversible; the rates are illustrative.
@@ -407,7 +501,8 @@ class Case:
 # irreversible reactions (ck2yaml writes explicit reverse parameters as pairs
 # of irreversible reactions), duplicates, negative pre-exponential factors,
 # non-unity and non-reactant orders and fractional stoichiometric
-# coefficients, LMR-R (linear-Burke). CEPTR has no Chebyshev nor
+# coefficients, Chebyshev (at the runtime pressure and at a fixed one), LMR-R
+# (linear-Burke, with PLOG, Troe and Chebyshev rates). CEPTR has no
 # chemically-activated reactions.
 # QSS mechanisms are left out: QSS is an approximation, which Cantera does
 # not make.
@@ -468,6 +563,23 @@ CASES = {
         "LMR-R with Troe falloffs (C3MechV4's form), eig0 efficiencies, and"
         " its Jacobian",
         LMRR_TROE_YAML,
+        jacobian=True,
+    ),
+    "chebyshev": Case(
+        "Chebyshev at the runtime pressure (with a specific collider,"
+        " irreversible, single row and column) and its Jacobian",
+        CHEBYSHEV_YAML,
+        jacobian=True,
+    ),
+    "chebyshev-2atm": Case(
+        "Chebyshev at a fixed pressure, and its Jacobian",
+        CHEBYSHEV_YAML,
+        plog=2.0 * ct.one_atm,
+        jacobian=True,
+    ),
+    "lmrr-chebyshev": Case(
+        "LMR-R with Chebyshev rates of M and a collider, and its Jacobian",
+        LMRR_CHEBYSHEV_YAML,
         jacobian=True,
     ),
     "falloff-orders": Case(
@@ -582,8 +694,10 @@ JACOBIAN_MIN_X = 1e-3
 
 # The evaluator's central differences: the step, relative to the
 # concentration or temperature, and a bound on their round-off, in units of
-# eps * sum_r |nu_kr| (q_f + q_r) / step (the rates of progress that make up
-# wdot_k, each in error by a few eps)
+# eps * sum_r |nu_kr| (q_f + q_r) (1 + |ln k_r| / JACOBIAN_FD_ROUNDOFF) /
+# step: the rates of progress that make up wdot_k, each in error by a few
+# eps, and by |ln k| eps more through exp(ln k) (ln k of Cantera's units,
+# within about 10 of the evaluator's)
 JACOBIAN_FD_STEP = 1e-6
 JACOBIAN_FD_ROUNDOFF = 10.0
 
@@ -912,8 +1026,12 @@ def evaluate(name, case, workdir):
         record(errors, "jacobian_consp", (np.abs(shift) / scale).ravel(), n, temp, pres)
         gas.TPX = temp, pres, x
         # In the evaluator's SI units: mol/m^3/s, mol/m^3
+        lnk = np.abs(
+            np.log(np.maximum(gas.forward_rate_constants, np.finfo(float).tiny))
+        )
         rates = np.abs(nu) @ (
-            gas.forward_rates_of_progress + gas.reverse_rates_of_progress
+            (gas.forward_rates_of_progress + gas.reverse_rates_of_progress)
+            * (1.0 + lnk / JACOBIAN_FD_ROUNDOFF)
         )
         steps = JACOBIAN_FD_STEP * np.append(1e3 * gas.concentrations, temp)
         roundoff = (
