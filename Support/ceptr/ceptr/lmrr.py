@@ -186,12 +186,13 @@ def _write_rate(fstream, lmrr, species_info, orig_idx, derivatives):
             f"const amrex::Real {_name('w', orig_idx, k)} ="
             f" {_name('eps', orig_idx, k)} * sc[{k}] * {inv_s};",
         )
-        collider.rate.write(
-            fstream,
-            f"{log_peff} - {_name('logeps', orig_idx, k)}",
-            k_i,
-            i_derivs,
-        )
+        log_p = f"{log_peff} - {_name('logeps', orig_idx, k)}"
+        if isinstance(collider.rate, cch.Chebyshev):
+            # At the floor of Peff (no concentrations), Peff / eps is above
+            # chebyshev_rate's floor for eps < 0.1: the polynomials would be
+            # extrapolated there, and may overflow. Floor it with Peff.
+            log_p = f"({log_peff} < {cch.LOG_FLOOR_CODE} ? {log_peff} : {log_p})"
+        collider.rate.write(fstream, log_p, k_i, i_derivs)
         cw.writer(fstream, f"k_f += {_name('w', orig_idx, k)} * ({k_i} - {k_m});")
     if not derivatives:
         return

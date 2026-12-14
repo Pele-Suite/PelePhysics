@@ -1011,6 +1011,24 @@ def test_lmrr_chebyshev(tmp_path):
     assert "k_f = chebyshev_rate<2, 2>(logPeff_lmr0, invT, c, norm," in text
     assert "plog_rate(" not in text
 
+    # A collider's own Chebyshev rate is at Peff / eps, but at Peff's floor
+    # (no concentrations) at that floor: for eps < 0.1, Peff / eps would be
+    # above chebyshev_rate's, and the polynomials extrapolated there
+    yaml = (LMRR_YAML % LMRR_PLOG).replace(
+        "    efficiency: {A: 10.0, b: 0.1, Ea: 50.0}\n",
+        f"    efficiency: {{A: 0.02, b: 0.0, Ea: 0.0}}\n    type: {LMRR_CHEBYSHEV}\n",
+    )
+    gas = ct.Solution(mechanism_file(tmp_path, yaml))
+    (collider,) = cu.rate_params(gas.reaction(0)).rate.colliders
+    assert isinstance(collider.rate, cch.Chebyshev)
+    converter.Converter(gas, None, "homogeneous").writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    floor = cch.LOG_FLOOR_CODE
+    assert (
+        f"chebyshev_rate<2, 2>((logPeff_lmr0 < {floor} ? logPeff_lmr0 :"
+        " logPeff_lmr0 - logeps_lmr0_5)," in text
+    )
+
 
 CHEBYSHEV_YAML = """
 units: {length: cm, quantity: mol, activation-energy: cal/mol}

@@ -21,6 +21,7 @@ import ceptr.writer as cw
 # Below this pressure (Pa), above the ideal-gas pressure's floor, the
 # Chebyshev rates are at the fit's lowest pressure (see chebyshev_rate)
 CHEBYSHEV_FLOOR = 1e-29
+LOG_FLOOR_CODE = cu.real_literal(log(CHEBYSHEV_FLOOR))
 
 
 @dataclasses.dataclass
@@ -137,7 +138,7 @@ def write_chebyshev_rate_function(fstream):
         " const amrex::Real (&c)[NT * NP], const amrex::Real (&norm)[4],"
         " amrex::Real& dlnkdT, amrex::Real& dlnkdlnP)",
         "{",
-        f"const bool floored = logP < {cu.real_literal(log(CHEBYSHEV_FLOOR))};",
+        f"const bool floored = logP < {LOG_FLOOR_CODE};",
         "amrex::Real tt[NT];",
         "amrex::Real dtt[NT];",
         "amrex::Real tp[NP];",
