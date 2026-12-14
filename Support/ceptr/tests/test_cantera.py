@@ -262,6 +262,13 @@ class Case:
             raise ValueError("an xfail needs the error or the known reactions")
 
 
+# CEPTR fits transport over the temperatures all species' thermodynamics
+# cover, 200-5000 K for FFCM-1 (300-3000 K for GRI-Mech 3.0): its cubics in
+# ln(T) are further from Cantera's for the polar species (CH2O, CH3OH, H2O),
+# up to 1.3e-2 for the viscosities, 4.6e-2 for the conductivities, 1.0e-2 for
+# the binary and 8.6e-3 for the mixture-averaged diffusion coefficients
+FFCM_TRANSPORT = "transport fitted over 200-5000 K"
+
 # Together they cover the reaction types CEPTR supports: elementary,
 # three-body (with efficiencies and with a specific collider), falloff (Troe,
 # Lindemann, SRI, of orders 1 to 3 and fractional), PLOG (with and without a
@@ -310,6 +317,21 @@ CASES = {
         "falloff of orders 1, 1.25, 2 and 3, and its Jacobian",
         FALLOFF_ORDERS_YAML,
         jacobian=True,
+    ),
+    "FFCM": Case(
+        "SRI falloff in a published mechanism (FFCM-1), Troe, Lindemann,"
+        " and its Jacobian",
+        "FFCM/mechanism.yaml",
+        jacobian=True,
+        known_quantities={
+            quantity: (bound, FFCM_TRANSPORT)
+            for quantity, bound in (
+                ("species_viscosities", 2e-2),
+                ("species_conductivities", 7e-2),
+                ("binary_diff_coeffs_1atm", 1.5e-2),
+                ("rho_mix_diff_coeffs", 1.3e-2),
+            )
+        },
     ),
     "SRI": Case(
         "SRI falloff (3 and 5 parameters), Troe, Lindemann, third bodies",

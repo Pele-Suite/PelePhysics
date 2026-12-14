@@ -196,6 +196,23 @@ if(PELE_DIM EQUAL 2)
   endforeach()
   # drm19: ReactEval's CH4 fuel (#ifdef CH4_ID)
   pele_cover(ReactEval-drm19)
+  # FFCM (FFCM-1): the SRI falloff, which no other mechanism here has, in
+  # the covering set so that the GPU builds compile it, and run on the CPU
+  # with its analytical Jacobian, simplified as the preconditioner and in
+  # full (denseAJ_direct). Not with unpreconditioned GMRES (the inputs'
+  # default): 18 s for FFCM's 10 steps, where drm19 takes 2 s for 100.
+  pele_physics_lib(pp_FFCM_Simple EOS Fuego CHEMISTRY FFCM TRANSPORT Simple
+                   DEFINITIONS MOD_REACTOR)
+  pele_test_exe(ReactEval-FFCM ReactEval pp_FFCM_Simple)
+  pele_cover(ReactEval-FFCM)
+  if(AMReX_GPU_BACKEND STREQUAL "NONE")
+    set(ffcm_cvode chem_integrator=ReactorCvode ode.dt=1.e-05 ode.ndt=10)
+    pele_test_run(ReactEval.FFCM.Cvode.precGMRES ReactEval-FFCM inputs.3d_Array4
+                  ${ffcm_cvode} cvode.solve_type=precGMRES
+                  cvode.precond_type=dense_simplified_AJacobian)
+    pele_test_run(ReactEval.FFCM.Cvode.denseAJ_direct ReactEval-FFCM inputs.3d_Array4
+                  ${ffcm_cvode} cvode.solve_type=denseAJ_direct)
+  endif()
   # The reactors' run-time options, with drm19. Smoke tests: ReactEval checks
   # no result, so a run fails only on an abort, an FPE trap, or (in the
   # checked build) a sanitizer's or AMReX's report. 10 steps each: an option
