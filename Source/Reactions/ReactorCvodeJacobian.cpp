@@ -145,7 +145,8 @@ cJac(
     for (int i = 0; i < NUM_SPECIES; i++) {
       J_col[offset + i] = Jmat_tmp[NUM_SPECIES * (NUM_SPECIES + 1) + i] * mw(i);
     }
-    // J_col = SM_COLUMN_D(J, offset); // Never read
+    J_col[offset + NUM_SPECIES] =
+      Jmat_tmp[NUM_SPECIES * (NUM_SPECIES + 1) + NUM_SPECIES];
   }
 
   return (0);
