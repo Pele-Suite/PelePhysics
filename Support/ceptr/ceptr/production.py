@@ -3,6 +3,7 @@
 import symengine as sme
 
 import ceptr.constants as cc
+import ceptr.lmrr as clm
 import ceptr.utilities as cu
 import ceptr.writer as cw
 
@@ -60,9 +61,12 @@ def production_rate(
 
     assert len(reaction_info.index) == 7
 
-    if reaction_info.runtime_plog:
+    if reaction_info.uses_plog_rate:
         cw.writer(fstream)
         cu.write_plog_rate_function(fstream)
+    if reaction_info.uses_troe_rate:
+        cw.writer(fstream)
+        clm.write_troe_rate_function(fstream)
 
     # qdot
     cw.writer(fstream)
@@ -226,8 +230,8 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            if rp.plog_tables is not None:
-                cu.write_plog_rate(fstream, rp)
+            if rp.runtime_pressure:
+                clm.write_runtime_rate(fstream, rp, species_info, orig_idx)
             else:
                 k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
                 cw.writer(fstream, f"k_f = {k_f};")
@@ -418,11 +422,11 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            if rp.plog_tables is not None:
+            if rp.runtime_pressure:
                 cw.writer(fstream, "amrex::Real k_f = 0.0;")
-                cu.write_plog_rate(fstream, rp)
+                clm.write_runtime_rate(fstream, rp, species_info, orig_idx)
                 # Only QSS mechanisms use the symbolic rates, and the converter
-                # refuses QSS mechanisms with PLOG: a placeholder
+                # refuses QSS mechanisms with PLOG or LMR-R: a placeholder
                 assert species_info.n_qssa_species == 0
                 k_f_smp = sme.Symbol(f"k_f_plog_{orig_idx}")
             else:

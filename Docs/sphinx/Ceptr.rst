@@ -109,6 +109,18 @@ There are three ways to use CEPTR to generate C++ mechanism files for a given ch
              generated code, valid at that pressure only, is saved in a pressure-specific directory, for example
              ``${PELE_PHYSICS_HOME}/Mechanisms/POLIMI2020/1_000atm/``.
 
+   .. note:: CEPTR supports the reduced-pressure linear mixture rule LMR-R of Burke and coworkers (Cantera's ``linear-Burke``
+             reactions), evaluated as Cantera does. The colliders' efficiencies :math:`\epsilon_k(T)`, relative to the
+             reference collider ``M``, give the effective pressure :math:`P_\mathrm{eff} = R T \sum_k \epsilon_k C_k`
+             (:math:`\epsilon_k = 1` for the species not listed); a collider given by its efficiency alone takes the rate of
+             ``M`` at :math:`P_\mathrm{eff}`, and one with its own rate is weighted by its share
+             :math:`\epsilon_i C_i / \sum_k \epsilon_k C_k`, at :math:`P_\mathrm{eff}/\epsilon_i`. The efficiencies may
+             also be given as ``eig0``, relative to that of ``M``. The rates of ``M`` and of the colliders are PLOG or Troe
+             falloffs (as in C3MechV4, whose ``LOWMX``/``LOWSP`` rates Cantera reads as such), a Troe rate at the third-body
+             concentration :math:`P_\mathrm{eff}/(R T)`; Chebyshev rates are not supported, and neither are QSS mechanisms
+             with LMR-R reactions nor ``--plog_pressure``. The analytical Jacobian has the rates' dependence on the
+             temperature and the concentrations through the efficiencies and the effective pressure.
+
 
 2. Using a helper script in the directory containing the ``mechanism.yaml`` file::
 

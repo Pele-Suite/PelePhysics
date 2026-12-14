@@ -4,6 +4,7 @@ import copy
 from collections import OrderedDict
 
 import ceptr.constants as cc
+import ceptr.lmrr as clm
 import ceptr.utilities as cu
 import ceptr.writer as cw
 
@@ -244,10 +245,15 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
         fstream,
         "[[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;",
     )
-    if reaction_info.runtime_plog:
+    if reaction_info.runtime_pressure_rates:
         cw.writer(fstream, "amrex::Real dlnkfdlnP = 0.0;")
-        cw.writer(fstream, cw.comment("d wdot/d ln P of the PLOG rates"))
-        cw.writer(fstream, f"amrex::Real dwdotdlnP[{n_species}] = {{}};")
+        cw.writer(
+            fstream,
+            cw.comment(
+                "d wdot/d C_k through the rates' pressures, the same for every k"
+            ),
+        )
+        cw.writer(fstream, f"amrex::Real dwdotdC[{n_species}] = {{}};")
     cw.writer(
         fstream,
         f"[[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];",
@@ -286,24 +292,25 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
         )
         cw.writer(fstream)
 
-    if reaction_info.runtime_plog:
+    if reaction_info.runtime_pressure_rates:
         # At the runtime pressure, the PLOG rates depend on every
         # concentration through the ideal-gas pressure, by the same
-        # d ln P/d C_k = 1/mixture (dlnPdC): the same column for every
-        # species. Not at constant pressure (consP == 1, where the collider
-        # derivatives also hold mixture fixed), nor in the approximation,
-        # which leaves out the falloffs' dependence on the concentrations
-        # too.
-        cw.writer(fstream, cw.comment("the PLOG rates through the pressure"))
+        # d ln P/d C_k = 1/mixture, and the LMR-R rates through their
+        # effective pressure, by 1/S (and their listed colliders'
+        # columns, see clm.write_jacobian_terms): the same column for every
+        # species, dwdotdC. Not at constant pressure (consP == 1, where the
+        # collider derivatives also hold mixture fixed), nor in the
+        # approximation, which leaves out the falloffs' dependence on the
+        # concentrations too.
+        cw.writer(
+            fstream, cw.comment("the rates through the pressure, in every column")
+        )
         cw.writer(fstream, "if (!Precond && consP == 0) {")
-        # Every row, not only those of cu.runtime_plog_rows: contiguous, the
+        # Every row, not only those of cu.reaction_rows: contiguous, the
         # loop vectorizes, and is faster
-        cw.writer(fstream, "for (auto& dw : dwdotdlnP) {")
-        cw.writer(fstream, "dw *= dlnPdC;")
-        cw.writer(fstream, "}")
         cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
         cw.writer(fstream, f"for (int m = 0; m < {n_species}; ++m) {{")
-        cw.writer(fstream, f"J[{n_species + 1} * k + m] += dwdotdlnP[m];")
+        cw.writer(fstream, f"J[{n_species + 1} * k + m] += dwdotdC[m];")
         cw.writer(fstream, "}")
         cw.writer(fstream, "}")
         cw.writer(fstream, "}")
@@ -806,15 +813,10 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    if rp.plog_tables is not None:
-        # At the runtime pressure. QSS mechanisms, the only ones that remove
-        # forward reactions, have no PLOG (the converter refuses them)
-        cu.write_plog_rate(fstream, rp, derivatives=("dlnkfdT", "dlnkfdlnP"))
-        cw.writer(
-            fstream,
-            cw.comment("the ideal-gas pressure is proportional to T at fixed sc"),
-        )
-        cw.writer(fstream, "dlnkfdT += dlnkfdlnP * invT;")
+    if rp.runtime_pressure:
+        # QSS mechanisms, the only ones that remove forward reactions, have
+        # neither runtime PLOG nor LMR-R (the converter refuses them)
+        clm.write_runtime_rate(fstream, rp, species_info, orig_idx, derivatives=True)
     else:
         k_f, dlnkfdt, _ = cu.forward_rate_code(
             pef, beta, ae, plog_sums, beta_parens=False
@@ -1289,12 +1291,8 @@ def ajac_reaction_d(
                 s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/dT")
                 cw.writer(fstream, s1.ljust(30) + s2)
 
-    if rp.plog_tables is not None:
-        # d wdot/d ln P, for the pressure's dependence on the concentrations
-        for m in sorted(all_dict.keys()):
-            if all_dict[m][1] != 0:
-                s1 = f"dwdotdlnP[{m}] += {all_dict[m][1]:.15g} * dlnkfdlnP * q;"
-                cw.writer(fstream, s1.replace("+= 1 *", "+=").replace("+= -1 *", "-="))
+    if rp.runtime_pressure:
+        clm.write_runtime_jacobian_terms(fstream, rp, species_info, orig_idx, all_dict)
 
 
 def dqdc_d(

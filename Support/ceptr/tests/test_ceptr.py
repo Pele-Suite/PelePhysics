@@ -860,7 +860,8 @@ def test_plog_runtime(tmp_path, equation):
     # one expression per pressure: no sums
     assert text.count("= plog_rate(logP, logT, invT, logp, la, b, ea,") == 3
     assert "dlnkfdT += dlnkfdlnP * invT;" in text
-    assert "dw *= dlnPdC;" in text
+    # the terms through the pressure, the same in every column
+    assert "dwdotdC[0] -= dlnkfdlnP * q * dlnPdC;" in text
     # Both tabulated pressures, in ln(Pa)
     for atm in (0.01, 1.0):
         assert cu.real_literal(math.log(atm * cc.Patm_pa)) in text
@@ -916,6 +917,120 @@ def test_plog_runtime_sum_not_positive(tmp_path):
     assert cu.plog_rate(rates, 0.5 * atm, one, aeuc) is not None
     with pytest.raises(ValueError, match="not positive"):
         cu.plog_tables(rates, one, aeuc)
+
+
+LMRR_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, AR]
+  kinetics: gas
+  reactions: all
+reactions:
+- equation: H + O2 (+M) <=> HO2 (+M)
+  type: linear-Burke
+  colliders:
+  - name: M
+    type: %s
+  - name: H2O
+    efficiency: {A: 10.0, b: 0.1, Ea: 50.0}
+"""
+
+LMRR_PLOG = """pressure-dependent-Arrhenius
+    rate-constants:
+    - {P: 0.1 atm, A: 1.0e+16, b: -2.1, Ea: 80.0}
+    - {P: 10.0 atm, A: 6.0e+17, b: -2.1, Ea: 380.0}"""
+
+LMRR_CHEBYSHEV = """Chebyshev
+    temperature-range: [300.0, 2000.0]
+    pressure-range: [0.01 atm, 100.0 atm]
+    data:
+    - [12.0, 0.5]
+    - [-0.3, 0.1]"""
+
+
+def lmrr_mechanism(tmp_path, collider_m=LMRR_PLOG, qss=False):
+    """Return the converter of a mechanism with an LMR-R reaction."""
+    yaml_file = tmp_path / "mechanism.yaml"
+    text = LMRR_YAML % collider_m
+    if qss:
+        text = text.replace(
+            "  kinetics: gas\n",
+            "  kinetics: gas\n  qssa_species: [OH]\n  n_qssa_species: 1\n",
+        )
+    yaml_file.write_text(text)
+    (tmp_path / "Make.package").touch()
+    return yaml_file
+
+
+def test_lmrr_not_a_third_body(tmp_path):
+    """LMR-R reactions have no [M] factor: the colliders enter through Peff."""
+    gas = ct.Solution(lmrr_mechanism(tmp_path))
+    (reaction,) = gas.reactions()
+    assert cri.is_lmrr(reaction)
+    assert not cu.has_enhancement(reaction)
+    info = cri.sort_reactions(gas, None)
+    # neither in the three-body group
+    assert info.index[4] == info.index[3]
+    rp = cu.rate_params(reaction)
+    assert not rp.third_body
+    assert [c.symbol for c in rp.lmrr.colliders] == ["H2O"]
+    collider = rp.lmrr.colliders[0]
+    assert collider.rate is None
+    assert collider.ea == pytest.approx(50.0 * 4.184 / cc.R_si)
+    converter.Converter(gas, None, "homogeneous").writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert "logPeff_lmr0" in text
+    assert "lmrr_rows" in (tmp_path / "mechanism.cpp").read_text()
+
+
+def test_lmrr_chebyshev_not_supported(tmp_path):
+    """An LMR-R collider with a Chebyshev rate is refused, naming it."""
+    gas = ct.Solution(lmrr_mechanism(tmp_path, LMRR_CHEBYSHEV))
+    with pytest.raises(NotImplementedError, match="collider M"):
+        cu.rate_params(gas.reaction(0))
+
+
+def test_lmrr_qss_not_supported(tmp_path):
+    """A QSS mechanism with LMR-R stops the conversion."""
+    yaml_file = lmrr_mechanism(tmp_path, qss=True)
+    with pytest.raises(NotImplementedError, match="LMR-R"):
+        converter.Converter(ct.Solution(yaml_file), None, "homogeneous")
+
+
+def test_lmrr_fixed_pressure_before_writing(tmp_path):
+    """Given a PLOG pressure, LMR-R is decided on before any file is written.
+
+    Without PLOG reactions the pressure is ignored, as by every mechanism
+    without them (the LMR-R rates are at the runtime pressure); with them, it
+    is refused.
+    """
+    yaml_file = lmrr_mechanism(tmp_path)
+    conv = converter.Converter(
+        ct.Solution(yaml_file), None, "homogeneous", plog_pressure=cc.Patm_pa
+    )
+    assert conv.rootname == "mechanism"
+    conv.writer()
+    assert "logPeff_lmr0" in (tmp_path / "mechanism.H").read_text()
+    (tmp_path / "mechanism.H").unlink()
+    (tmp_path / "mechanism.cpp").unlink()
+    text = yaml_file.read_text().replace(
+        "reactions:\n",
+        "reactions:\n- equation: H + O <=> OH\n"
+        "  type: pressure-dependent-Arrhenius\n  rate-constants:\n"
+        "  - {P: 1.0 atm, A: 1.0e+13, b: 0.0, Ea: 0.0}\n",
+        1,
+    )
+    yaml_file.write_text(text)
+    with pytest.raises(NotImplementedError, match="fixed PLOG pressure"):
+        converter.Converter(
+            ct.Solution(yaml_file), None, "homogeneous", plog_pressure=cc.Patm_pa
+        )
+    assert not (tmp_path / "mechanism.H").exists()
+    assert not (tmp_path / "1_000atm").exists()
 
 
 def test_sri_not_supported(tmp_path):

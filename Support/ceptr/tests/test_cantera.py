@@ -236,6 +236,138 @@ reactions:
 """
 
 
+# LMR-R (Cantera's linear-Burke): efficiencies that depend on T, colliders
+# given by their efficiency alone, and ones with their own PLOG rate (H2O, N2),
+# reversible and irreversible; the rates are illustrative.
+LMRR_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, N, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, H2O2, N2, AR]
+  kinetics: gas
+  transport: mixture-averaged
+  reactions: all
+reactions:
+- equation: H + O2 (+M) <=> HO2 (+M)
+  type: linear-Burke
+  colliders:
+  - name: M
+    type: pressure-dependent-Arrhenius
+    rate-constants:
+    - {P: 0.01316 atm, A: 9.39968e+14, b: -2.14348, Ea: 77.273}
+    - {P: 1.0 atm, A: 7.72584e+16, b: -2.15195, Ea: 213.473}
+    - {P: 100.0 atm, A: 3.82218e+18, b: -2.07057, Ea: 665.984}
+  - name: H2
+    efficiency: {A: 31371.7, b: -1.25419, Ea: 1129.24}
+  - name: O2
+    efficiency: {A: 1.3, b: 0.0, Ea: 0.0}
+  - name: H2O
+    efficiency: {A: 36.9146, b: -0.0712902, Ea: 31.9087}
+    type: pressure-dependent-Arrhenius
+    rate-constants:
+    - {P: 0.01 atm, A: 5.0e+15, b: -1.9, Ea: 100.0}
+    - {P: 1.0 atm, A: 2.0e+17, b: -1.95, Ea: 250.0}
+    - {P: 100.0 atm, A: 4.0e+18, b: -1.85, Ea: 700.0}
+  - name: N2
+    efficiency: {A: 124.932, b: -0.593263, Ea: 540.921}
+    type: pressure-dependent-Arrhenius
+    rate-constants:
+    - {P: 0.1 atm, A: 2.0e+16, b: -2.0, Ea: 150.0}
+    - {P: 10.0 atm, A: 9.0e+17, b: -2.1, Ea: 400.0}
+- equation: H2O2 (+M) => 2 OH (+M)
+  type: linear-Burke
+  colliders:
+  - name: M
+    type: pressure-dependent-Arrhenius
+    rate-constants:
+    - {P: 0.1 atm, A: 2.1e+23, b: -2.3, Ea: 4.89e+04}
+    - {P: 1.0 atm, A: 3.4e+24, b: -2.5, Ea: 4.95e+04}
+    - {P: 10.0 atm, A: 1.9e+24, b: -2.2, Ea: 5.01e+04}
+  - name: H2O
+    efficiency: {A: 6.0, b: 0.2, Ea: -150.0}
+  - name: AR
+    efficiency: {A: 0.6, b: 0.0, Ea: 0.0}
+- equation: H2 + O <=> H + OH
+  rate-constant: {A: 3.87e+04, b: 2.7, Ea: 6260.0}
+"""
+
+
+# LMR-R with Troe falloffs, in the form of C3MechV4 (LOWMX/LOWSP, as its
+# compiler writes them for Cantera): M and colliders (N2, HE, NH3) with their
+# own Troe rate, of efficiency the ratio of their low-pressure rate to M's,
+# with T3 or T1 negligible, and efficiency-only colliders, one of them 0 (AR).
+# And eig0 efficiencies, relative to M's, with M as PLOG and a Troe collider.
+LMRR_TROE_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, N, Ar, He]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, H2O2, N2, AR]
+  - example_data/ammonia-CO-H2-Alzueta-2023.yaml/species: [HE, NH3]
+  kinetics: gas
+  transport: mixture-averaged
+  reactions: all
+reactions:
+- equation: H + O2 (+M) <=> HO2 (+M)
+  type: linear-Burke
+  colliders:
+  - name: M
+    type: falloff
+    low-P-rate-constant: {A: 4.0662e+19, b: -1.4, Ea: -180.537}
+    high-P-rate-constant: {A: 4.66e+12, b: 0.44, Ea: 0.0}
+    Troe: {A: 0.5, T3: 1.0, T1: 1.0e+10, T2: 1.0e+30}
+  - name: N2
+    efficiency: {A: 4.69726, b: -0.1568, Ea: 434.397}
+    type: falloff
+    low-P-rate-constant: {A: 1.91e+20, b: -1.5568, Ea: 253.86}
+    high-P-rate-constant: {A: 4.66e+12, b: 0.44, Ea: 0.0}
+    Troe: {A: 0.5, T3: 1.0, T1: 1.0e+10, T2: 1.0e+30}
+  - name: HE
+    efficiency: {A: 0.373813, b: 0.17, Ea: 180.537}
+    type: falloff
+    low-P-rate-constant: {A: 1.52e+19, b: -1.23, Ea: 0.0}
+    high-P-rate-constant: {A: 4.66e+12, b: 0.44, Ea: 0.0}
+    Troe: {A: 0.67, T3: 1.0e-30, T1: 1.0e+30, T2: 1.0e+30}
+  - name: NH3
+    efficiency: {A: 32390.0, b: -0.94666, Ea: 1339.18}
+    type: falloff
+    low-P-rate-constant: {A: 1.31705e+24, b: -2.34666, Ea: 1158.64}
+    high-P-rate-constant: {A: 4.66e+12, b: 0.44, Ea: 0.0}
+    Troe: {A: 0.5, T3: 1.0, T1: 1.0e+10}
+  - name: AR
+    efficiency: {A: 0.0, b: 0.0, Ea: 0.0}
+  - name: H2O
+    efficiency: {A: 17.6, b: 0.0, Ea: 0.0}
+  - name: H2
+    efficiency: {A: 2.0, b: 0.0, Ea: 0.0}
+- equation: H2O2 (+M) <=> 2 OH (+M)
+  type: linear-Burke
+  colliders:
+  - name: M
+    eig0: {A: 2.0, b: 0.1, Ea: 50.0}
+    type: pressure-dependent-Arrhenius
+    rate-constants:
+    - {P: 0.1 atm, A: 2.1e+23, b: -2.3, Ea: 4.89e+04}
+    - {P: 1.0 atm, A: 3.4e+24, b: -2.5, Ea: 4.95e+04}
+    - {P: 10.0 atm, A: 1.9e+24, b: -2.2, Ea: 5.01e+04}
+  - name: H2O
+    eig0: {A: 13.0, b: 0.25, Ea: -120.0}
+    type: falloff
+    low-P-rate-constant: {A: 2.5e+24, b: -2.3, Ea: 4.875e+04}
+    high-P-rate-constant: {A: 2.0e+12, b: 0.9, Ea: 4.875e+04}
+    Troe: {A: 0.42, T3: 1.0e-30, T1: 1.0e+30}
+  - name: N2
+    eig0: {A: 3.0, b: 0.0, Ea: 0.0}
+- equation: H2 + O <=> H + OH
+  rate-constant: {A: 3.87e+04, b: 2.7, Ea: 6260.0}
+"""
+
+
 @dataclasses.dataclass
 class Case:
     """A mechanism to compare, and what it covers."""
@@ -275,7 +407,8 @@ class Case:
 # irreversible reactions (ck2yaml writes explicit reverse parameters as pairs
 # of irreversible reactions), duplicates, negative pre-exponential factors,
 # non-unity and non-reactant orders and fractional stoichiometric
-# coefficients. CEPTR has no Chebyshev nor chemically-activated reactions.
+# coefficients, LMR-R (linear-Burke). CEPTR has no Chebyshev nor
+# chemically-activated reactions.
 # QSS mechanisms are left out: QSS is an approximation, which Cantera does
 # not make.
 CASES = {
@@ -319,6 +452,22 @@ CASES = {
         "PLOG at the runtime pressure (summed expressions, third body,"
         " irreversible) and its Jacobian",
         PLOG_RUNTIME_YAML,
+        jacobian=True,
+    ),
+    "LMR-R": Case(
+        "LMR-R (linear-Burke) rates, efficiency-only colliders",
+        "Alzueta2023_LMRR/mechanism.yaml",
+    ),
+    "lmrr-colliders": Case(
+        "LMR-R with T-dependent efficiencies and colliders with their own"
+        " PLOG, irreversible, and its Jacobian",
+        LMRR_YAML,
+        jacobian=True,
+    ),
+    "lmrr-troe": Case(
+        "LMR-R with Troe falloffs (C3MechV4's form), eig0 efficiencies, and"
+        " its Jacobian",
+        LMRR_TROE_YAML,
         jacobian=True,
     ),
     "falloff-orders": Case(
@@ -407,6 +556,7 @@ TOLERANCES = dict.fromkeys(
     "thermal_conductivity": 1e-13,
     "rho_mix_diff_coeffs_rule": 1e-13,
     "jacobian": 1e-7,
+    "jacobian_consp": 1e-12,
 }
 
 # The evaluator's output that a quantity is compared with, when it is not the
@@ -750,8 +900,16 @@ def evaluate(name, case, workdir):
         n1 = gas.n_species + 1
         jac = result.pop("jacobian").reshape(n1, gas.n_species)
         fd = result.pop("jacobian_fd").reshape(n1, gas.n_species)
+        consp = result.pop("jacobian_consp").reshape(n1, gas.n_species)
         if n >= N_RANDOM:
             return
+        # At constant pressure (consP = 1), the derivatives at a fixed mixture
+        # concentration: the difference with those at constant volume is
+        # d wdot/d mixture, the same in every concentration column, and 0 in
+        # that of T. Relative to each species' largest entry.
+        scale = np.maximum(np.abs(jac).max(axis=0), np.finfo(float).tiny)
+        shift = np.vstack([consp[:-1] - consp[0], consp[-1:]])
+        record(errors, "jacobian_consp", (np.abs(shift) / scale).ravel(), n, temp, pres)
         gas.TPX = temp, pres, x
         # In the evaluator's SI units: mol/m^3/s, mol/m^3
         rates = np.abs(nu) @ (
@@ -834,7 +992,7 @@ def where(gas, quantity, index, size):
     """Name the species, species pair or reaction of an error."""
     if "rates_of_progress" in quantity:
         return gas.reaction(index).equation
-    if quantity == "jacobian":
+    if quantity in ("jacobian", "jacobian_consp"):
         j, k = divmod(index, gas.n_species)
         wrt = gas.species_name(j) if j < gas.n_species else "T"
         return f"d {gas.species_name(k)} / d {wrt}"

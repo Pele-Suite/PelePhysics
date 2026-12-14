@@ -12,7 +12,10 @@
 //
 // Built with CHECK_JACOBIAN, it also writes the analytical Jacobian of the
 // production rates at constant volume (aJacobian) and central differences of
-// productionRate, for the comparison of the two.
+// productionRate, for the comparison of the two, and the difference of the
+// Jacobians at constant volume and at constant pressure (consP = 1), which
+// takes the derivatives with the mixture concentration held fixed: the same
+// in every concentration column, and 0 in that of T.
 
 #include <algorithm>
 #include <cmath>
@@ -228,7 +231,9 @@ main(int argc, char* argv[])
         sc[k] = 1e6 * c[k];
       }
       aJacobian(J.data(), sc, T, 0);
-      std::vector<amrex::Real> jac, fd;
+      std::vector<amrex::Real> Jp(N1 * N1);
+      aJacobian(Jp.data(), sc, T, 1);
+      std::vector<amrex::Real> jac, fd, consp;
       for (int jc = 0; jc <= NUM_SPECIES; ++jc) {
         const int j = jc < NUM_SPECIES ? sp[jc] : NUM_SPECIES;
         amrex::Real scp[NUM_SPECIES], scm[NUM_SPECIES];
@@ -253,9 +258,16 @@ main(int argc, char* argv[])
         const auto fd_j = species(dw);
         jac.insert(jac.end(), jac_j.begin(), jac_j.end());
         fd.insert(fd.end(), fd_j.begin(), fd_j.end());
+        amrex::Real dj[NUM_SPECIES];
+        for (int k = 0; k < NUM_SPECIES; ++k) {
+          dj[k] = J[j * N1 + k] - Jp[j * N1 + k];
+        }
+        const auto consp_j = species(dj);
+        consp.insert(consp.end(), consp_j.begin(), consp_j.end());
       }
       write("jacobian", jac);
       write("jacobian_fd", fd);
+      write("jacobian_consp", consp);
     }
 #endif
 

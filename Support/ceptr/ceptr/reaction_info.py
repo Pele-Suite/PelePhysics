@@ -16,6 +16,16 @@ def has_plog_reactions(reactions):
     return any(map(is_plog, reactions))
 
 
+def is_lmrr(reaction):
+    """Return whether the reaction has an LMR-R rate (Cantera's linear-Burke).
+
+    The reduced-pressure linear mixture rule of Burke and coworkers. Cantera
+    gives these reactions a third body M without efficiencies: the
+    colliders' efficiencies and rates are in the rate (see cu.lmrr_params).
+    """
+    return reaction.rate.type == "linear-Burke"
+
+
 class ReactionInfo:
     """Information on reactions."""
 
@@ -41,6 +51,16 @@ class ReactionInfo:
             self.rs_unsorted += interface.reactions()
 
         self.has_plog_reactions = has_plog_reactions(self.rs_unsorted)
+        # The kinds of the LMR-R rates' PLOG or Troe evaluations (Cantera's
+        # collider types), whose evaluators the generated code needs
+        self.lmrr_rate_types = {
+            collider["type"]
+            for r in self.rs_unsorted
+            if is_lmrr(r)
+            for collider in r.input_data["colliders"]
+            if "type" in collider
+        }
+        self.has_lmrr_reactions = any(map(is_lmrr, self.rs_unsorted))
         # The pressure (Pa) of the PLOG rates, or None for the runtime pressure
         self.plog_pressure = None
 
@@ -50,6 +70,27 @@ class ReactionInfo:
     def runtime_plog(self):
         """Whether the PLOG rates are evaluated at the runtime pressure."""
         return self.has_plog_reactions and self.plog_pressure is None
+
+    @property
+    def runtime_pressure_rates(self):
+        """Whether rates are evaluated at a pressure of the state.
+
+        The PLOG rates at the runtime pressure, and the LMR-R rates at their
+        effective pressure: the rates depend on every concentration.
+        """
+        return self.runtime_plog or self.has_lmrr_reactions
+
+    @property
+    def uses_plog_rate(self):
+        """Whether the generated code evaluates PLOG tables (plog_rate)."""
+        return (
+            self.runtime_plog or "pressure-dependent-Arrhenius" in self.lmrr_rate_types
+        )
+
+    @property
+    def uses_troe_rate(self):
+        """Whether the generated code evaluates LMR-R Troe rates (troe_rate)."""
+        return "falloff" in self.lmrr_rate_types
 
 
 def sort_reactions(mechanism, interface):
@@ -87,7 +128,7 @@ def sort_reactions(mechanism, interface):
     # three-body
     for k, r in enumerate(reaction_info.rs_unsorted):
         if r not in reaction_info.rs:
-            if r.third_body is not None:
+            if r.third_body is not None and not is_lmrr(r):
                 reaction_info.idxmap[k] = i
                 reaction_info.rs.append(r)
                 i += 1
