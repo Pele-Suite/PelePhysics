@@ -1,70 +1,203 @@
 description: |-
   ================================================================================================== !
+                                    !!! IMPORTANT NOTICE !!!                                         !
+  ================================================================================================== !
                                                                                                      !
-             C3MechLite: An Integrated Component Library of Compact Kinetic Mechanisms               !
-                       for Low-Carbon, Carbon Neutral and Zero-Carbon Fuels                          !
+  A corrigendum for the original article has been published:                                         !
+  "C3MechLite: An integrated component library of compact kinetic mechanisms for low-carbon,         !
+   carbon neutral and zero-carbon fuels" [Combustion and Flame 282 (2025) 114410].                   !
+                                                                                                     !
+  Please USE the updated mechanism files (C3MechLiteV4.0.1/C3MechCoreV4.0.1)                         !
+  available on GitHub repository (https://github.com/C3Mech/C3Mech_reduced).                         !
+                                                                                                     !
+  For more information, please visit fuelmech.org.                                                   !
+                                                                                                     !
+  How to cite C3MechLiteV4.0.1 and C3MechCoreV4.0.1                                                  !
+  1) Murakami, Y., Wang, Q. D., Liu, S., Zhu, Y., Wang, P., Pratali Maffei, L., Langer, R.,          !
+     Faravelli, T., Pitsch, H., Klippenstein, S. J., Bergthorson, J., Bourque, G., Wagnon, S. W.,    !
+     Senecal, P. K., & Curran, H. J. (2025). C3MechLite: An integrated component library of compact  !
+     kinetic mechanisms for low-carbon, carbon neutral and zero-carbon fuels,                        !
+     Combustion and Flame, 282, 114410. https://doi.org/10.1016/j.combustflame.2025.114410.          !
+  2) Murakami, Y., Wang, Q. D., Liu, S., Zhu, Y., Wang, P., Pratali Maffei, L., Langer, R.,          !
+     Faravelli, T., Pitsch, H., Klippenstein, S. J., Bergthorson, J., Bourque, G., Wagnon, S. W.,    !
+     Senecal, P. K., & Curran, H. J. (2026). Corrigendum to "C3MechLite: An integrated component     !
+     library of compact kinetic mechanisms for low-carbon, carbon neutral and zero-carbon fuels"     !
+     [Combustion and Flame 282 (2025) 114410], Combustion and Flame, 114912.                         !
+     https://doi.org/10.1016/j.combustflame.2026.114912.                                             !
                                                                                                      !
   ================================================================================================== !
                                                                                                      !
-  C3MechLite and C3MechCore have been generated based on C3MechV4.0 formulated                       !
+              C3MechLite: An integrated component library of compact kinetic mechanisms              !
+                         for low-carbon, carbon neutral and zero-carbon fuels                        !
+                                                                                                     !
+  ================================================================================================== !
+                                                                                                     !
+  C3MechLiteV4.0.1 and C3MechCoreV4.0.1 have been generated based on C3MechV4.0.1 formulated         !
   by the Computational Chemistry Consortium (C3), a collaborative research organization              !
   including the University of Galway, Politecnico di Milano, RWTH Aachen University,                 !
   Lawrence Livermore National Laboratory, Argonne National Laboratory and Convergent Science.        !
                                                                                                      !
-  < C3MechLite >                                                                                     !
-  - 61 species and 518 reactions                                                                     !
+  < C3MechLiteV4.0.1 >                                                                               !
+  - 61 species and 519 reactions                                                                     !
   - Intended to simulate natural gas combustion with NOx chemistry                                   !
-  - Targetting H2, CO, NH3, CH4, CH3OH, Natural gas(CH4+C2H6/C3H8), and NOx                          !
+  - Targeting H2, CO, NH3, CH4, CH3OH, Natural gas (CH4 + C2H6/C3H8), and NOx                        !
                                                                                                      !
-  < C3MechCore >                                                                                     !
-  - 118 species and 1005 reactions                                                                   !
+  < C3MechCoreV4.0.1 >                                                                               !
+  - 118 species and 1006 reactions                                                                   !
   - Covering a wider range of fuels up to C3                                                         !
-  - Targetting H2, CO, NH3, CH4, CH3OH, C2H6, DME, C2H5OH, C3H8, and NOx                             !
+  - Targeting H2, CO, NH3, CH4, CH3OH, C2H6, DME, C2H5OH, C3H8, and NOx                              !
                                                                                                      !
-  C3MechV4.0 is available from the github repository:                                                !
-  https://github.com/C3Mech/C3MechV4.0                                                               !
+  Reaction counts listed above refer to the Cantera-compatible mechanism files (reference values).   !
+  CHEMKIN-Pro files show different reaction counts because LOWMX/TROEMX and                          !
+  LOWSP/TROESP keywords encode species-specific falloff behavior within grouped reactions.           !
+                                                                                                     !
+  C3MechV4.0.1 is available from the GitHub repository:                                              !
+  https://github.com/C3Mech/C3Mech                                                                   !
                                                                                                      !
   For more information, please visit fuelmech.org.                                                   !
                                                                                                      !
-  ============================== Working Groups For C3MechLite/Core ================================ !
+  ================== Working Groups For C3MechLiteV4.0.1/C3MechCoreV4.0.1 ========================== !
                                                                                                      !
-  Combustion Chemistry Centre, University of Galway, Ireland                                         !
-  Yuki Murakami, Pengzhi Wang, Yuxiang Zhu,  Henry J. Curran                                         !
-                                                                                                     !
-  Carbon Neutrality Institute and School of Chemical Engineering,                                    !
-  China University of Mining and Technology, China                                                   !
-  Quan-De Wang                                                                                       !
-                                                                                                     !
-  Alternative Fuels Laboratory, Department of Mechanical Engineering,                                !
-  McGill University, Canada                                                                          !
-  Gilles Bourque, Jeff Bergthorson                                                                   !
-                                                                                                     !
-  CRECK Modeling Laboratory, Politecnico di Milano, Italy                                            !
-  Luna Pratali Maffei, Tiziano Faravelli                                                             !
-                                                                                                     !
-  Institute for Combustion Technology, RWTH Aachen University, Germany                               !
-  Raymond Langer, Heinz Pitsch                                                                       !
-                                                                                                     !
-  Argonne National Laboratory, United States of America                                              !
-  Stephen J. Klippenstein                                                                            !
-                                                                                                     !
-  Convergent Science, United States of America                                                       !
-  Shuaishuai Liu, Peter Kelly Senecal                                                                !
+  Author                  | Institution                                                              !
+  -------------------------------------------------------------------------------------------------- !
+  Yuki Murakami           | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
+  Quan-De Wang            | Carbon Neutrality Institute and School of Chemical Engineering,          !
+                          | China University of Mining and Technology, China                         !
+  Shuaishuai Liu          | Convergent Science, United States of America                             !
+                          |                                                                          !
+  Yuxiang Zhu             | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
+  Pengzhi Wang            | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
+  Luna Pratali Maffei     | Dipartimento di Chimica, Materiali ed Ingegneria Chimica "G. Natta",     !
+                          | Politecnico di Milano, Italy                                             !
+  Raymond Langer          | Institute for Combustion Technology,                                     !
+                          | RWTH Aachen University, Germany                                          !
+  Tiziano Faravelli       | Dipartimento di Chimica, Materiali ed Ingegneria Chimica "G. Natta",     !
+                          | Politecnico di Milano, Italy                                             !
+  Heinz Pitsch            | Institute for Combustion Technology,                                     !
+                          | RWTH Aachen University, Germany                                          !
+  Stephen J. Klippenstein | Chemical Sciences and Engineering Division,                              !
+                          | Argonne National Laboratory, United States of America                    !
+  Jeff Bergthorson        | Alternative Fuels Laboratory, Department of Mechanical Engineering,      !
+                          | McGill University, Canada                                                !
+  Gilles Bourque          | Alternative Fuels Laboratory, Department of Mechanical Engineering,      !
+                          | McGill University, Canada                                                !
+  Scott W. Wagnon         | Lawrence Livermore National Laboratory, United States of America         !
+                          |                                                                          !
+  Peter Kelly Senecal     | Convergent Science, United States of America                             !
+                          |                                                                          !
+  Henry J. Curran         | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
                                                                                                      !
   ================================================================================================== !
                                !!! Please do not remove this header !!!                              !
   ================================================================================================== !
 
-  C3MechLite
+  C3MechLiteV4.0.1
 
-  https://doi.org/10.1016/j.combustflame.2025.114410
-
-  Thermodynamic data for C3MechLite
+  ================================================================================================== !
+                                    !!! IMPORTANT NOTICE !!!                                         !
+  ================================================================================================== !
+                                                                                                     !
+  A corrigendum for the original article has been published:                                         !
+  "C3MechLite: An integrated component library of compact kinetic mechanisms for low-carbon,         !
+   carbon neutral and zero-carbon fuels" [Combustion and Flame 282 (2025) 114410].                   !
+                                                                                                     !
+  Please USE the updated mechanism files (C3MechLiteV4.0.1/C3MechCoreV4.0.1)                         !
+  available on GitHub repository (https://github.com/C3Mech/C3Mech_reduced).                         !
+                                                                                                     !
+  For more information, please visit fuelmech.org.                                                   !
+                                                                                                     !
+  How to cite C3MechLiteV4.0.1 and C3MechCoreV4.0.1                                                  !
+  1) Murakami, Y., Wang, Q. D., Liu, S., Zhu, Y., Wang, P., Pratali Maffei, L., Langer, R.,          !
+     Faravelli, T., Pitsch, H., Klippenstein, S. J., Bergthorson, J., Bourque, G., Wagnon, S. W.,    !
+     Senecal, P. K., & Curran, H. J. (2025). C3MechLite: An integrated component library of compact  !
+     kinetic mechanisms for low-carbon, carbon neutral and zero-carbon fuels,                        !
+     Combustion and Flame, 282, 114410. https://doi.org/10.1016/j.combustflame.2025.114410.          !
+  2) Murakami, Y., Wang, Q. D., Liu, S., Zhu, Y., Wang, P., Pratali Maffei, L., Langer, R.,          !
+     Faravelli, T., Pitsch, H., Klippenstein, S. J., Bergthorson, J., Bourque, G., Wagnon, S. W.,    !
+     Senecal, P. K., & Curran, H. J. (2026). Corrigendum to "C3MechLite: An integrated component     !
+     library of compact kinetic mechanisms for low-carbon, carbon neutral and zero-carbon fuels"     !
+     [Combustion and Flame 282 (2025) 114410], Combustion and Flame, 114912.                         !
+     https://doi.org/10.1016/j.combustflame.2026.114912.                                             !
+                                                                                                     !
+  ================================================================================================== !
+                                                                                                     !
+              C3MechLite: An integrated component library of compact kinetic mechanisms              !
+                         for low-carbon, carbon neutral and zero-carbon fuels                        !
+                                                                                                     !
+  ================================================================================================== !
+                                                                                                     !
+  C3MechLiteV4.0.1 and C3MechCoreV4.0.1 have been generated based on C3MechV4.0.1 formulated         !
+  by the Computational Chemistry Consortium (C3), a collaborative research organization              !
+  including the University of Galway, Politecnico di Milano, RWTH Aachen University,                 !
+  Lawrence Livermore National Laboratory, Argonne National Laboratory and Convergent Science.        !
+                                                                                                     !
+  < C3MechLiteV4.0.1 >                                                                               !
+  - 61 species and 519 reactions                                                                     !
+  - Intended to simulate natural gas combustion with NOx chemistry                                   !
+  - Targeting H2, CO, NH3, CH4, CH3OH, Natural gas (CH4 + C2H6/C3H8), and NOx                        !
+                                                                                                     !
+  < C3MechCoreV4.0.1 >                                                                               !
+  - 118 species and 1006 reactions                                                                   !
+  - Covering a wider range of fuels up to C3                                                         !
+  - Targeting H2, CO, NH3, CH4, CH3OH, C2H6, DME, C2H5OH, C3H8, and NOx                              !
+                                                                                                     !
+  Reaction counts listed above refer to the Cantera-compatible mechanism files (reference values).   !
+  CHEMKIN-Pro files show different reaction counts because LOWMX/TROEMX and                          !
+  LOWSP/TROESP keywords encode species-specific falloff behavior within grouped reactions.           !
+                                                                                                     !
+  C3MechV4.0.1 is available from the GitHub repository:                                              !
+  https://github.com/C3Mech/C3Mech                                                                   !
+                                                                                                     !
+  For more information, please visit fuelmech.org.                                                   !
+                                                                                                     !
+  ================== Working Groups For C3MechLiteV4.0.1/C3MechCoreV4.0.1 ========================== !
+                                                                                                     !
+  Author                  | Institution                                                              !
+  -------------------------------------------------------------------------------------------------- !
+  Yuki Murakami           | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
+  Quan-De Wang            | Carbon Neutrality Institute and School of Chemical Engineering,          !
+                          | China University of Mining and Technology, China                         !
+  Shuaishuai Liu          | Convergent Science, United States of America                             !
+                          |                                                                          !
+  Yuxiang Zhu             | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
+  Pengzhi Wang            | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
+  Luna Pratali Maffei     | Dipartimento di Chimica, Materiali ed Ingegneria Chimica "G. Natta",     !
+                          | Politecnico di Milano, Italy                                             !
+  Raymond Langer          | Institute for Combustion Technology,                                     !
+                          | RWTH Aachen University, Germany                                          !
+  Tiziano Faravelli       | Dipartimento di Chimica, Materiali ed Ingegneria Chimica "G. Natta",     !
+                          | Politecnico di Milano, Italy                                             !
+  Heinz Pitsch            | Institute for Combustion Technology,                                     !
+                          | RWTH Aachen University, Germany                                          !
+  Stephen J. Klippenstein | Chemical Sciences and Engineering Division,                              !
+                          | Argonne National Laboratory, United States of America                    !
+  Jeff Bergthorson        | Alternative Fuels Laboratory, Department of Mechanical Engineering,      !
+                          | McGill University, Canada                                                !
+  Gilles Bourque          | Alternative Fuels Laboratory, Department of Mechanical Engineering,      !
+                          | McGill University, Canada                                                !
+  Scott W. Wagnon         | Lawrence Livermore National Laboratory, United States of America         !
+                          |                                                                          !
+  Peter Kelly Senecal     | Convergent Science, United States of America                             !
+                          |                                                                          !
+  Henry J. Curran         | Combustion Chemistry Centre, School of Chemistry, Ryan Institute, MaREI, !
+                          | University of Galway, Ireland                                            !
+                                                                                                     !
+  ================================================================================================== !
+                               !!! Please do not remove this header !!!                              !
+  ================================================================================================== !
+  Thermodynamic data for C3MechLiteV4.0.1
 
 generator: ck2yaml
-input-files: [C3MechLite.MECH, C3MechLite.THERM, C3MechLite.TRAN]
+input-files: [C3MechLiteV4.0.1.MECH, C3MechLiteV4.0.1.THERM, C3MechLiteV4.0.1.TRAN]
 cantera-version: 3.0.0
-date: Wed, 06 Aug 2025 23:48:19 +0200
+date: Thu, 19 Mar 2026 23:25:58 +0100
 
 units: {length: cm, time: s, quantity: mol, activation-energy: cal/mol}
 
@@ -72,12 +205,12 @@ phases:
 - name: gas
   thermo: ideal-gas
   elements: [C, H, N, O, Ar, He]
-  species: [HE, H2, H, O, OH, H2O, O2, N2, AR, H2O2, HO2, NH3, NH2, NO2,
+  species: [H2, H, O, OH, H2O, O2, H2O2, HO2, NH3, NH2, NO2,
     HONO, NH, N, HNO, NO, H2NO, NNH, N2O, N2H2, N2H3, N2H4, CO2, CO, CH4,
     CH3, CH3O2, CH3O2H, CH2, HCO, CH2O, C2H4, CH3O, CH2O2H, CH3OH, C2H5,
     C2H6, C2H3, CH2CHO, CH2CO, C2H2, CH2OH, C2H5O2, C2H5O2H, C2H5O, CH3CHO,
     HCCO, C3H8, NC3H7, H2CN, CH3NO2, NC3H7O2, IC3H7, C3H6, C3H6OOH1-3, C3H6OOH1-3O2,
-    OCHCH2CH2O, C3KET13]
+    OCHCH2CH2O, C3KET13, AR, N2, HE]
   kinetics: gas
   transport: mixture-averaged
   state: {T: 300.0, P: 1 atm}
@@ -93,10 +226,8 @@ species:
   transport:
     model: gas
     geometry: atom
-    well-depth: 11.44
-    diameter: 2.71
-    polarizability: 0.2
-    rotational-relaxation: 2.0
+    well-depth: 10.2
+    diameter: 2.57
 - name: H2
   composition: {H: 2}
   thermo:
@@ -110,9 +241,9 @@ species:
   transport:
     model: gas
     geometry: linear
-    well-depth: 304.69
-    diameter: 2.19
-    polarizability: 0.78
+    well-depth: 38.0
+    diameter: 2.92
+    polarizability: 0.79
     rotational-relaxation: 280.0
 - name: H
   composition: {H: 1}
@@ -124,9 +255,8 @@ species:
   transport:
     model: gas
     geometry: atom
-    well-depth: 541.67
-    diameter: 1.84
-    polarizability: 0.67
+    well-depth: 145.0
+    diameter: 2.05
 - name: O
   composition: {O: 1}
   thermo:
@@ -140,9 +270,8 @@ species:
   transport:
     model: gas
     geometry: atom
-    well-depth: 235.69
-    diameter: 2.48
-    polarizability: 0.74
+    well-depth: 80.0
+    diameter: 2.75
 - name: OH
   composition: {H: 1, O: 1}
   thermo:
@@ -156,10 +285,8 @@ species:
   transport:
     model: gas
     geometry: linear
-    well-depth: 514.6
-    diameter: 2.58
-    dipole: 1.64
-    polarizability: 1.08
+    well-depth: 80.0
+    diameter: 2.75
 - name: H2O
   composition: {H: 2, O: 1}
   thermo:
@@ -173,10 +300,9 @@ species:
   transport:
     model: gas
     geometry: nonlinear
-    well-depth: 637.06
-    diameter: 2.94
-    dipole: 1.85
-    polarizability: 1.41
+    well-depth: 572.4
+    diameter: 2.6
+    dipole: 1.84
     rotational-relaxation: 4.0
 - name: O2
   composition: {O: 2}
@@ -191,9 +317,9 @@ species:
   transport:
     model: gas
     geometry: linear
-    well-depth: 676.42
-    diameter: 3.07
-    polarizability: 1.49
+    well-depth: 107.4
+    diameter: 3.45
+    polarizability: 1.6
     rotational-relaxation: 3.8
 - name: N2
   composition: {N: 2}
@@ -208,8 +334,8 @@ species:
   transport:
     model: gas
     geometry: linear
-    well-depth: 97.84
-    diameter: 3.61
+    well-depth: 97.53
+    diameter: 3.62
     polarizability: 1.76
     rotational-relaxation: 4.0
 - name: AR
@@ -222,10 +348,8 @@ species:
   transport:
     model: gas
     geometry: atom
-    well-depth: 127.7
-    diameter: 3.46
-    polarizability: 1.61
-    rotational-relaxation: 2.0
+    well-depth: 136.5
+    diameter: 3.33
 - name: H2O2
   composition: {H: 2, O: 2}
   thermo:
@@ -239,10 +363,8 @@ species:
   transport:
     model: gas
     geometry: nonlinear
-    well-depth: 1361.15
-    diameter: 3.18
-    dipole: 1.7
-    polarizability: 2.24
+    well-depth: 107.4
+    diameter: 3.45
     rotational-relaxation: 3.8
 - name: HO2
   composition: {H: 1, O: 2}
@@ -257,11 +379,9 @@ species:
   transport:
     model: gas
     geometry: nonlinear
-    well-depth: 963.0
-    diameter: 3.13
-    dipole: 2.15
-    polarizability: 1.96
-    rotational-relaxation: 3.8
+    well-depth: 107.4
+    diameter: 3.45
+    rotational-relaxation: 1.0
 - name: NH3
   composition: {H: 3, N: 1}
   thermo:
@@ -650,8 +770,8 @@ species:
   transport:
     model: gas
     geometry: nonlinear
-    well-depth: 238.4
-    diameter: 3.5
+    well-depth: 280.8
+    diameter: 3.97
     rotational-relaxation: 1.5
 - name: CH3O
   composition: {H: 3, O: 1, C: 1}
@@ -1077,75 +1197,75 @@ species:
     rotational-relaxation: 1.0
 
 reactions:
-- equation: H2 + M <=> 2 H + M  # Reaction 1
+- equation: H2 + M <=> H + H + M  # Reaction 1
   type: three-body
   rate-constant: {A: 4.577e+19, b: -1.4, Ea: 1.044e+05}
-  efficiencies: {C2H6: 3.0, CH4: 2.0, CO: 1.9, CO2: 3.8, H2: 2.5, H2O: 12.0,
-    HE: 0.83, O2: 0.0}
+  efficiencies: {HE: 0.83, CO: 1.9, CH4: 2.0, H2: 2.5, C2H6: 3.0, CO2: 3.8,
+    H2O: 12.0, O2: 0.0}
   note: Reaction 1
-- equation: H2 + O <=> H + OH  # Reaction 2
-  duplicate: true
-  rate-constant: {A: 1.24e+08, b: 1.686, Ea: 8033.0}
+- equation: H + O2 + H <=> H2 + O2  # Reaction 2
+  rate-constant: {A: 8.8e+22, b: -1.835, Ea: 800.0}
   note: Reaction 2
 - equation: H2 + O <=> H + OH  # Reaction 3
   duplicate: true
-  rate-constant: {A: 4.38e+16, b: -0.34, Ea: 3.5603e+04}
+  rate-constant: {A: 3.8e+12, b: 0.0, Ea: 7948.0}
   note: Reaction 3
-- equation: H2 + OH <=> H + H2O  # Reaction 4
-  rate-constant: {A: 2.2e+08, b: 1.51, Ea: 3430.0}
+- equation: H2 + O <=> H + OH  # Reaction 4
+  duplicate: true
+  rate-constant: {A: 8.8e+14, b: 0.0, Ea: 1.9175e+04}
   note: Reaction 4
-- equation: 2 H + O2 <=> H2 + O2  # Reaction 5
-  rate-constant: {A: 8.8e+22, b: -1.835, Ea: 800.0}
+- equation: H2 + OH <=> H + H2O  # Reaction 5
+  rate-constant: {A: 2.2e+08, b: 1.51, Ea: 3430.0}
   note: Reaction 5
-- equation: 2 H + O2 <=> 2 OH  # Reaction 6
+- equation: H + O2 + H <=> OH + OH  # Reaction 6
   rate-constant: {A: 4.0e+22, b: -1.835, Ea: 800.0}
   note: Reaction 6
-- equation: H + O + O2 <=> OH + O2  # Reaction 7
+- equation: H + O2 + O <=> OH + O2  # Reaction 7
   rate-constant: {A: 7.35e+22, b: -1.835, Ea: 800.0}
   note: Reaction 7
-- equation: H + OH + O2 <=> H2O + O2  # Reaction 8
-  rate-constant: {A: 2.56e+22, b: -1.835, Ea: 800.0}
-  note: Reaction 8
-- equation: 2 O + M <=> O2 + M  # Reaction 9
+- equation: O + H + M <=> OH + M  # Reaction 8
   type: three-body
-  rate-constant: {A: 6.165e+15, b: -0.5, Ea: 0.0}
-  efficiencies: {AR: 0.83, C2H6: 3.0, CH4: 2.0, CO: 1.9, CO2: 3.8, H2: 2.5,
-    H2O: 12.0, HE: 0.83}
+  rate-constant: {A: 4.714e+18, b: -1.0, Ea: 0.0}
+  efficiencies: {AR: 0.75, O2: 0.0, HE: 0.75, CO: 1.5, CH4: 2.0, CO2: 2.0,
+    H2: 2.5, C2H6: 3.0, H2O: 12.0}
+  note: Reaction 8
+- equation: H + O2 + OH <=> H2O + O2  # Reaction 9
+  rate-constant: {A: 2.56e+22, b: -1.835, Ea: 800.0}
   note: Reaction 9
-- equation: H + O2 <=> O + OH  # Reaction 10
-  rate-constant: {A: 1.04e+14, b: 0.0, Ea: 1.5286e+04}
-  note: Reaction 10
-- equation: H + OH (+M) <=> H2O (+M)  # Reaction 11
+- equation: H + OH (+M) <=> H2O (+M)  # Reaction 10
   type: falloff
   low-P-rate-constant: {A: 4.53e+21, b: -1.81, Ea: 492.0}
   high-P-rate-constant: {A: 2.5e+13, b: 0.234, Ea: -114.0}
   Troe: {A: 0.73, T3: 1.0e-30, T1: 1.0e+30, T2: 1.0e+30}
-  efficiencies: {AR: 0.4, H2: 1.5, H2O: 13.0, HE: 0.57, N2: 1.0, O2: 0.0}
-  note: Reaction 11
-- equation: 2 OH <=> H2O + O  # Reaction 12
-  rate-constant: {A: 2.88e+06, b: 1.79, Ea: -1750.0}
-  note: Reaction 12
-- equation: H + O + M <=> OH + M  # Reaction 13
+  efficiencies: {AR: 0.4, HE: 0.57, O2: 0.0, N2: 1.0, H2: 1.5, H2O: 13.0}
+  note: Reaction 10
+- equation: O + O + M <=> O2 + M  # Reaction 11
   type: three-body
-  rate-constant: {A: 4.714e+18, b: -1.0, Ea: 0.0}
-  efficiencies: {AR: 0.75, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.5,
-    H2O: 12.0, HE: 0.75, O2: 0.0}
+  rate-constant: {A: 6.165e+15, b: -0.5, Ea: 0.0}
+  efficiencies: {HE: 0.83, AR: 0.83, CO: 1.9, CH4: 2.0, H2: 2.5, C2H6: 3.0,
+    CO2: 3.8, H2O: 12.0}
+  note: Reaction 11
+- equation: O2 + H <=> O + OH  # Reaction 12
+  rate-constant: {A: 1.04e+14, b: 0.0, Ea: 1.5286e+04}
+  note: Reaction 12
+- equation: OH + OH <=> H2O + O  # Reaction 13
+  rate-constant: {A: 2.88e+06, b: 1.79, Ea: -1750.0}
   note: Reaction 13
-- equation: H2O2 (+M) <=> 2 OH (+M)  # Reaction 14
+- equation: H2O2 (+M) <=> OH + OH (+M)  # Reaction 14
   type: falloff
-  low-P-rate-constant: {A: 2.35302e+24, b: -2.2929, Ea: 4.87434e+04}
+  low-P-rate-constant: {A: 2.353018e+24, b: -2.292936, Ea: 4.87434e+04}
   high-P-rate-constant: {A: 2.0e+12, b: 0.9, Ea: 4.8749e+04}
   Troe: {A: 0.43, T3: 1.0e-30, T1: 1.0e+30}
-  efficiencies: {CO: 2.4, CO2: 1.86, H2: 2.0, H2O: 9.0, H2O2: 9.9, HE: 0.88,
-    N2: 1.5, O2: 1.5}
+  efficiencies: {HE: 0.88, O2: 1.5, CO2: 1.86, N2: 1.5, CO: 2.4, H2: 2.0,
+    H2O: 9.0, H2O2: 9.9}
   note: Reaction 14
-- equation: H + H2O2 <=> H2O + OH  # Reaction 15
+- equation: H2O2 + H <=> H2O + OH  # Reaction 15
   rate-constant: {A: 2.41e+13, b: 0.0, Ea: 3970.0}
   note: Reaction 15
-- equation: H + H2O2 <=> H2 + HO2  # Reaction 16
+- equation: H2O2 + H <=> HO2 + H2  # Reaction 16
   rate-constant: {A: 1.65e+10, b: 1.0, Ea: 6000.0}
   note: Reaction 16
-- equation: H2O2 + O <=> HO2 + OH  # Reaction 17
+- equation: H2O2 + O <=> OH + HO2  # Reaction 17
   rate-constant: {A: 9.55e+06, b: 2.0, Ea: 3970.0}
   note: Reaction 17
 - equation: H2O2 + OH <=> H2O + HO2  # Reaction 18
@@ -1156,27 +1276,27 @@ reactions:
   duplicate: true
   rate-constant: {A: 7.59e+13, b: 0.0, Ea: 7269.0}
   note: Reaction 19
-- equation: H + HO2 <=> H2 + O2  # Reaction 20
+- equation: HO2 + H <=> H2 + O2  # Reaction 20
   rate-constant: {A: 2.8e+06, b: 2.09, Ea: -1451.0}
   note: Reaction 20
-- equation: H + HO2 <=> 2 OH  # Reaction 21
+- equation: HO2 + H <=> OH + OH  # Reaction 21
   rate-constant: {A: 7.079e+13, b: 0.0, Ea: 295.0}
   note: Reaction 21
-- equation: HO2 + O <=> O2 + OH  # Reaction 22
+- equation: HO2 + O <=> OH + O2  # Reaction 22
   rate-constant: {A: 3.25e+13, b: 0.0, Ea: 0.0}
   note: Reaction 22
-- equation: HO2 + OH <=> H2O + O2  # Reaction 23
+- equation: OH + HO2 <=> H2O + O2  # Reaction 23
   duplicate: true
   rate-constant: {A: 1.93e+20, b: -2.49, Ea: 584.24}
   note: Reaction 23
-- equation: HO2 + OH <=> H2O + O2  # Reaction 24
+- equation: OH + HO2 <=> H2O + O2  # Reaction 24
   duplicate: true
   rate-constant: {A: 1.21e+09, b: 1.24, Ea: -1307.58}
   note: Reaction 24
-- equation: 2 HO2 <=> H2O2 + O2  # Reaction 25
+- equation: HO2 + HO2 <=> H2O2 + O2  # Reaction 25
   rate-constant: {A: 0.0193, b: 4.12, Ea: -4960.0}
   note: Reaction 25
-- equation: 2 HO2 <=> O2 + 2 OH  # Reaction 26
+- equation: HO2 + HO2 <=> OH + OH + O2  # Reaction 26
   rate-constant: {A: 6.41e+17, b: -1.54, Ea: 8540.0}
   note: Reaction 26
 - equation: H + O2 (+M) <=> HO2 (+M)  # Reaction 27
@@ -1184,8 +1304,8 @@ reactions:
   low-P-rate-constant: {A: 4.0662e+19, b: -1.4, Ea: -180.537}
   high-P-rate-constant: {A: 4.66e+12, b: 0.44, Ea: 0.0}
   Troe: {A: 0.5, T3: 1.0, T1: 1.0e+10, T2: 1.0e+30}
-  efficiencies: {AR: 0.0, CH4: 2.0, CO: 4.0, CO2: 3.25, H2: 2.0, H2O: 17.6,
-    HE: 0.0, N2: 0.0, O2: 1.0}
+  efficiencies: {HE: 0.0, AR: 0.0, N2: 0.0, O2: 1.0, H2: 2.0, CH4: 2.0,
+    CO2: 3.25, H2O: 17.6, CO: 4.0}
   note: Reaction 27
 - equation: H + O2 (+N2) <=> HO2 (+N2)  # Reaction 28
   type: falloff
@@ -1195,7 +1315,7 @@ reactions:
   note: Reaction 28
 - equation: H + O2 (+HE) <=> HO2 (+HE)  # Reaction 29
   type: falloff
-  low-P-rate-constant: {A: 1.216e+19, b: -1.23, Ea: 0.0}
+  low-P-rate-constant: {A: 1.52e+19, b: -1.23, Ea: 0.0}
   high-P-rate-constant: {A: 4.66e+12, b: 0.44, Ea: 0.0}
   Troe: {A: 0.67, T3: 1.0e-30, T1: 1.0e+30, T2: 1.0e+30}
   note: Reaction 29
@@ -1206,19 +1326,19 @@ reactions:
   - {P: 0.1 atm, A: 6.77914e+18, b: -1.1893, Ea: 23.5054}
   - {P: 1.0 atm, A: 6.88521e+18, b: -1.1925, Ea: 61.3437}
   - {P: 5.0 atm, A: 8.11474e+18, b: -1.2141, Ea: 148.419}
-  - {P: 10.0 atm, A: 9.85241e+18, b: -1.2389, Ea: 228.993}
-  - {P: 20.0 atm, A: 1.37451e+19, b: -1.2808, Ea: 358.971}
-  - {P: 30.0 atm, A: 2.66805e+20, b: -1.6788, Ea: 610.486}
-  - {P: 40.0 atm, A: 3.88385e+20, b: -1.7252, Ea: 746.275}
+  - {P: 10.0 atm, A: 9.85241e+18, b: -1.2389, Ea: 228.9929}
+  - {P: 20.0 atm, A: 1.37451e+19, b: -1.2808, Ea: 358.9709}
+  - {P: 30.0 atm, A: 2.66805e+20, b: -1.6788, Ea: 610.4862}
+  - {P: 40.0 atm, A: 3.88385e+20, b: -1.7252, Ea: 746.2754}
   - {P: 50.0 atm, A: 5.11621e+20, b: -1.7589, Ea: 857.089}
-  - {P: 100.0 atm, A: 8.71701e+20, b: -1.8195, Ea: 1191.99}
-  - {P: 300.0 atm, A: 2.90584e+20, b: -1.6631, Ea: 1493.49}
+  - {P: 100.0 atm, A: 8.71701e+20, b: -1.8195, Ea: 1191.988}
+  - {P: 300.0 atm, A: 2.90584e+20, b: -1.6631, Ea: 1493.491}
   note: Reaction 30
 - equation: CO + O (+M) <=> CO2 (+M)  # Reaction 31
   type: falloff
   low-P-rate-constant: {A: 1.173e+24, b: -2.79, Ea: 4191.0}
   high-P-rate-constant: {A: 1.362e+10, b: 0.0, Ea: 2384.0}
-  efficiencies: {AR: 0.7, CO: 1.75, CO2: 3.6, H2: 2.0, H2O: 12.0, HE: 0.7}
+  efficiencies: {HE: 0.7, AR: 0.7, CO: 1.75, H2: 2.0, CO2: 3.6, H2O: 12.0}
   note: Reaction 31
 - equation: CO + OH <=> CO2 + H  # Reaction 32
   type: pressure-dependent-Arrhenius
@@ -1240,75 +1360,81 @@ reactions:
   low-P-rate-constant: {A: 1.134e+31, b: -4.115, Ea: 2238.0}
   high-P-rate-constant: {A: 6.93e+13, b: 0.18, Ea: 0.0}
   Troe: {A: 0.7, T3: 1.0063e+04, T1: 456.1}
-  efficiencies: {C2H6: 4.29, CH4: 2.86, CO: 2.14, CO2: 2.86, H2: 2.86, H2O: 8.57,
-    HE: 0.7, N2: 1.43}
+  efficiencies: {H2: 2.86, HE: 0.0, H2O: 8.57, CO: 2.14, CO2: 2.86, CH4: 2.86,
+    C2H6: 4.29, N2: 1.43}
   note: Reaction 35
-- equation: CH4 + H <=> CH3 + H2  # Reaction 36
-  rate-constant: {A: 4080.0, b: 3.16, Ea: 8756.0}
+- equation: CH3 + H (+HE) <=> CH4 (+HE)  # Reaction 36
+  type: falloff
+  low-P-rate-constant: {A: 8.967e+32, b: -4.69, Ea: 2200.0}
+  high-P-rate-constant: {A: 6.93e+13, b: 0.18, Ea: 0.0}
+  Troe: {A: 0.516194, T3: 3637.848, T1: 1.0, T2: 1.0e+30}
   note: Reaction 36
-- equation: CH4 + O <=> CH3 + OH  # Reaction 37
-  rate-constant: {A: 4.9e+06, b: 2.2, Ea: 7591.0}
+- equation: CH4 + H <=> CH3 + H2  # Reaction 37
+  rate-constant: {A: 4080.0, b: 3.16, Ea: 8756.0}
   note: Reaction 37
-- equation: CH4 + OH <=> CH3 + H2O  # Reaction 38
-  rate-constant: {A: 5.65476e+06, b: 1.9369, Ea: 2656.27}
+- equation: CH4 + O <=> CH3 + OH  # Reaction 38
+  rate-constant: {A: 4.9e+06, b: 2.2, Ea: 7591.0}
   note: Reaction 38
-- equation: CH4 + HO2 <=> CH3 + H2O2  # Reaction 39
-  rate-constant: {A: 11.2, b: 3.74, Ea: 2.1009e+04}
+- equation: CH4 + OH <=> CH3 + H2O  # Reaction 39
+  rate-constant: {A: 5.65476e+06, b: 1.93695, Ea: 2656.27}
   note: Reaction 39
-- equation: CH3O2 + CH4 <=> CH3 + CH3O2H  # Reaction 40
-  rate-constant: {A: 4.45e-03, b: 4.691, Ea: 1.9868e+04}
+- equation: CH4 + HO2 <=> CH3 + H2O2  # Reaction 40
+  rate-constant: {A: 11.2, b: 3.74, Ea: 2.1009e+04}
   note: Reaction 40
-- equation: CH3 + HO2 <=> CH4 + O2  # Reaction 41
-  rate-constant: {A: 1946.33, b: 2.83, Ea: -3730.0}
+- equation: CH4 + CH3O2 <=> CH3 + CH3O2H  # Reaction 41
+  rate-constant: {A: 4.45e-03, b: 4.691, Ea: 1.9868e+04}
   note: Reaction 41
-- equation: CH2 + CH4 <=> 2 CH3  # Reaction 42
-  rate-constant: {A: 2.46e+06, b: 2.0, Ea: 8270.0}
+- equation: CH3 + HO2 <=> CH4 + O2  # Reaction 42
+  rate-constant: {A: 1946.33, b: 2.83, Ea: -3730.0}
   note: Reaction 42
-- equation: CH2 + H (+M) <=> CH3 (+M)  # Reaction 43
+- equation: CH4 + CH2 <=> CH3 + CH3  # Reaction 43
+  rate-constant: {A: 2.46e+06, b: 2.0, Ea: 8270.0}
+  note: Reaction 43
+- equation: H + CH2 (+M) <=> CH3 (+M)  # Reaction 44
   type: falloff
   low-P-rate-constant: {A: 1.04e+26, b: -2.76, Ea: 1600.0}
   high-P-rate-constant: {A: 6.0e+14, b: 0.0, Ea: 0.0}
   Troe: {A: 0.562, T3: 91.0, T1: 5836.0, T2: 8552.0}
-  efficiencies: {AR: 0.7, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0,
+  efficiencies: {AR: 0.7, CO: 1.5, CO2: 2.0, CH4: 2.0, H2: 2.0, C2H6: 3.0,
     H2O: 6.0}
-  note: Reaction 43
-- equation: CH2 + O2 => CO2 + 2 H  # Reaction 44
-  rate-constant: {A: 4.62e+09, b: 0.993, Ea: 200.0}
   note: Reaction 44
-- equation: CH2 + O2 <=> CH2O + O  # Reaction 45
-  rate-constant: {A: 1.56e+05, b: 2.42, Ea: 1604.0}
+- equation: CH2 + O2 => CO2 + 2 H  # Reaction 45
+  rate-constant: {A: 4.62e+09, b: 0.993, Ea: 200.0}
   note: Reaction 45
-- equation: CH2 + O => CO + 2 H  # Reaction 46
-  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
+- equation: CH2 + O2 <=> CH2O + O  # Reaction 46
+  rate-constant: {A: 1.56e+05, b: 2.42, Ea: 1604.0}
   note: Reaction 46
-- equation: CH2 + H2 <=> CH3 + H  # Reaction 47
-  rate-constant: {A: 4.4e+05, b: 2.39, Ea: 7350.0}
+- equation: CH2 + O => CO + H + H  # Reaction 47
+  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 47
-- equation: CH2 + OH <=> CH2O + H  # Reaction 48
-  rate-constant: {A: 2.8e+13, b: 0.1228, Ea: -161.0}
+- equation: CH2 + H2 <=> CH3 + H  # Reaction 48
+  rate-constant: {A: 4.4e+05, b: 2.39, Ea: 7350.0}
   note: Reaction 48
-- equation: 2 CH2 => C2H2 + 2 H  # Reaction 49
-  rate-constant: {A: 7.0e+13, b: 2.2e-03, Ea: 8.0}
+- equation: CH2 + OH <=> CH2O + H  # Reaction 49
+  rate-constant: {A: 2.8e+13, b: 0.1228, Ea: -161.0}
   note: Reaction 49
-- equation: 2 CH2 <=> C2H2 + H2  # Reaction 50
-  rate-constant: {A: 1.8e+13, b: 2.2e-03, Ea: 8.0}
+- equation: CH2 + CH2 => C2H2 + H + H  # Reaction 50
+  rate-constant: {A: 7.0e+13, b: 2.2e-03, Ea: 8.0}
   note: Reaction 50
-- equation: CH2 + CH3 <=> C2H4 + H  # Reaction 51
-  rate-constant: {A: 1.2e+15, b: -0.3432, Ea: 153.0}
+- equation: CH2 + CH2 <=> C2H2 + H2  # Reaction 51
+  rate-constant: {A: 1.8e+13, b: 2.2e-03, Ea: 8.0}
   note: Reaction 51
-- equation: CH3 + O2 (+M) <=> CH3O2 (+M)  # Reaction 52
+- equation: CH3 + CH2 <=> C2H4 + H  # Reaction 52
+  rate-constant: {A: 1.2e+15, b: -0.3432, Ea: 153.0}
+  note: Reaction 52
+- equation: CH3 + O2 (+M) <=> CH3O2 (+M)  # Reaction 53
   type: falloff
   low-P-rate-constant: {A: 6.85e+24, b: -3.0, Ea: 0.0}
   high-P-rate-constant: {A: 7.812e+09, b: 0.9, Ea: 0.0}
   Troe: {A: 0.6, T3: 1000.0, T1: 70.0, T2: 1700.0}
-  note: Reaction 52
-- equation: CH3 + O2 <=> CH3O + O  # Reaction 53
-  rate-constant: {A: 7.546e+12, b: 0.0, Ea: 2.832e+04}
   note: Reaction 53
-- equation: CH3 + O2 <=> CH2O + OH  # Reaction 54
-  rate-constant: {A: 69.69, b: 2.858, Ea: 9771.04}
+- equation: CH3 + O2 <=> CH3O + O  # Reaction 54
+  rate-constant: {A: 7.546e+12, b: 0.0, Ea: 2.832e+04}
   note: Reaction 54
-- equation: CH3O2 <=> CH2O + OH  # Reaction 55
+- equation: CH3 + O2 <=> CH2O + OH  # Reaction 55
+  rate-constant: {A: 69.69, b: 2.858, Ea: 9771.04}
+  note: Reaction 55
+- equation: CH3O2 <=> CH2O + OH  # Reaction 56
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 6.33e+27, b: -7.76, Ea: 3.271e+04}
@@ -1316,17 +1442,17 @@ reactions:
   - {P: 1.0 atm, A: 4.45e+24, b: -6.39, Ea: 3.333e+04}
   - {P: 10.0 atm, A: 8.79e+20, b: -4.86, Ea: 3.377e+04}
   - {P: 100.0 atm, A: 4.31e+19, b: -3.86, Ea: 3.627e+04}
-  note: Reaction 55
-- equation: CH3O2 <=> CH2O2H  # Reaction 56
-  rate-constant: {A: 2.27231e+05, b: 2.3807, Ea: 4.16097e+04}
   note: Reaction 56
-- equation: CH3 + O <=> CH2O + H  # Reaction 57
-  rate-constant: {A: 5.54e+13, b: 0.05, Ea: -136.0}
+- equation: CH3O2 <=> CH2O2H  # Reaction 57
+  rate-constant: {A: 2.272308e+05, b: 2.380663, Ea: 4.160969e+04}
   note: Reaction 57
-- equation: CH3 + OH <=> CH2 + H2O  # Reaction 58
-  rate-constant: {A: 4.293e+04, b: 2.568, Ea: 3997.8}
+- equation: CH3 + O <=> CH2O + H  # Reaction 58
+  rate-constant: {A: 5.54e+13, b: 0.05, Ea: -136.0}
   note: Reaction 58
-- equation: CH3 + OH <=> CH2O + H2  # Reaction 59
+- equation: CH3 + OH <=> CH2 + H2O  # Reaction 59
+  rate-constant: {A: 4.293e+04, b: 2.568, Ea: 3997.8}
+  note: Reaction 59
+- equation: CH3 + OH <=> CH2O + H2  # Reaction 60
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 3.502e+05, b: 1.441, Ea: -3244.0}
@@ -1334,8 +1460,8 @@ reactions:
   - {P: 1.0 atm, A: 1.65e+07, b: 0.973, Ea: -2010.0}
   - {P: 10.0 atm, A: 5.374e+09, b: 0.287, Ea: 280.0}
   - {P: 100.0 atm, A: 9.494e+18, b: -2.199, Ea: 9769.0}
-  note: Reaction 59
-- equation: CH3 + OH <=> CH2OH + H  # Reaction 60
+  note: Reaction 60
+- equation: CH3 + OH <=> CH2OH + H  # Reaction 61
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.05365e+10, b: 0.965, Ea: 3210.0}
@@ -1343,8 +1469,8 @@ reactions:
   - {P: 1.0 atm, A: 3.0459e+10, b: 0.833, Ea: 3570.0}
   - {P: 10.0 atm, A: 9.9125e+12, b: 0.134, Ea: 5640.0}
   - {P: 100.0 atm, A: 2.3335e+14, b: -0.186, Ea: 8600.0}
-  note: Reaction 60
-- equation: CH3 + OH <=> CH3O + H  # Reaction 61
+  note: Reaction 61
+- equation: CH3 + OH <=> H + CH3O  # Reaction 62
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.186e+09, b: 1.016, Ea: 1.194e+04}
@@ -1352,23 +1478,23 @@ reactions:
   - {P: 1.0 atm, A: 1.23e+09, b: 1.011, Ea: 1.195e+04}
   - {P: 10.0 atm, A: 1.798e+09, b: 0.965, Ea: 1.206e+04}
   - {P: 100.0 atm, A: 5.242e+10, b: 0.551, Ea: 1.307e+04}
-  note: Reaction 61
-- equation: CH3 + HO2 <=> CH3O + OH  # Reaction 62
-  rate-constant: {A: 1.0e+12, b: 0.269, Ea: -687.5}
   note: Reaction 62
-- equation: CH3O2 + O <=> CH3O + O2  # Reaction 63
-  rate-constant: {A: 3.6e+13, b: 0.0, Ea: 0.0}
+- equation: CH3 + HO2 <=> CH3O + OH  # Reaction 63
+  rate-constant: {A: 1.0e+12, b: 0.269, Ea: -687.5}
   note: Reaction 63
-- equation: CH3O2 + H <=> CH3O + OH  # Reaction 64
-  rate-constant: {A: 9.6e+13, b: 0.0, Ea: 0.0}
+- equation: CH3O2 + O <=> CH3O + O2  # Reaction 64
+  rate-constant: {A: 3.6e+13, b: 0.0, Ea: 0.0}
   note: Reaction 64
-- equation: CH3O2 + HO2 <=> CH3O2H + O2  # Reaction 65
-  rate-constant: {A: 1.66e+11, b: 0.0, Ea: -1750.0}
+- equation: CH3O2 + H <=> CH3O + OH  # Reaction 65
+  rate-constant: {A: 9.6e+13, b: 0.0, Ea: 0.0}
   note: Reaction 65
-- equation: CH3O2 + OH <=> CH3O + HO2  # Reaction 66
-  rate-constant: {A: 5.11e+15, b: -0.81, Ea: 0.0}
+- equation: CH3O2 + HO2 <=> CH3O2H + O2  # Reaction 66
+  rate-constant: {A: 1.66e+11, b: 0.0, Ea: -1750.0}
   note: Reaction 66
-- equation: CH3O2 + OH <=> CH3OH + O2  # Reaction 67
+- equation: CH3O2 + OH <=> CH3O + HO2  # Reaction 67
+  rate-constant: {A: 5.11e+15, b: -0.81, Ea: 0.0}
+  note: Reaction 67
+- equation: CH3O2 + OH <=> CH3OH + O2  # Reaction 68
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.71e+08, b: 1.01, Ea: 3475.0}
@@ -1376,267 +1502,268 @@ reactions:
   - {P: 1.0 atm, A: 2.22e+08, b: 1.04, Ea: 3553.0}
   - {P: 10.0 atm, A: 8.57e+08, b: 0.87, Ea: 3120.0}
   - {P: 100.0 atm, A: 3.1e+11, b: 0.17, Ea: 988.0}
-  note: Reaction 67
-- equation: CH3 + CH3O2 <=> CH2O + CH3OH  # Reaction 68
-  rate-constant: {A: 4.39e+06, b: 1.55, Ea: -1889.5}
   note: Reaction 68
-- equation: CH3O2 + HO2 => CH2O + H2O + O2  # Reaction 69
-  rate-constant: {A: 2.47e+10, b: 0.0, Ea: -1570.0}
+- equation: CH3O2 + CH3 <=> CH3OH + CH2O  # Reaction 69
+  rate-constant: {A: 4.39e+06, b: 1.55, Ea: -1889.5}
   note: Reaction 69
-- equation: CH3O2H + HO2 <=> CH3O2 + H2O2  # Reaction 70
-  rate-constant: {A: 4.1e+04, b: 2.5, Ea: 1.0206e+04}
+- equation: CH3O2 + HO2 => O2 + CH2O + H2O  # Reaction 70
+  rate-constant: {A: 2.47e+10, b: 0.0, Ea: -1570.0}
   note: Reaction 70
-- equation: CH3 + CH3O2 <=> 2 CH3O  # Reaction 71
-  rate-constant: {A: 5.43957e+11, b: 0.353, Ea: -1460.0}
+- equation: CH3O2H + HO2 <=> CH3O2 + H2O2  # Reaction 71
+  rate-constant: {A: 4.1e+04, b: 2.5, Ea: 1.0206e+04}
   note: Reaction 71
-- equation: 2 CH3O2 => CH2O + CH3OH + O2  # Reaction 72
-  rate-constant: {A: 3.11e+14, b: -1.61, Ea: -1051.0}
+- equation: CH3O2 + CH3 <=> 2 CH3O  # Reaction 72
+  rate-constant: {A: 5.43957e+11, b: 0.353, Ea: -1460.0}
   note: Reaction 72
-- equation: 2 CH3O2 => 2 CH3O + O2  # Reaction 73
-  rate-constant: {A: 1.4e+16, b: -1.61, Ea: 1860.0}
+- equation: 2 CH3O2 => CH2O + CH3OH + O2  # Reaction 73
+  rate-constant: {A: 3.11e+14, b: -1.61, Ea: -1051.0}
   note: Reaction 73
-- equation: CH3O2H + H <=> CH2O + H2 + OH  # Reaction 74
-  rate-constant: {A: 6.29e+04, b: 3.01, Ea: 7007.0}
+- equation: 2 CH3O2 => O2 + 2 CH3O  # Reaction 74
+  rate-constant: {A: 1.4e+16, b: -1.61, Ea: 1860.0}
   note: Reaction 74
-- equation: CH3O2H + H <=> CH3O2 + H2  # Reaction 75
-  rate-constant: {A: 55.1, b: 3.56, Ea: 2615.0}
+- equation: CH3O2H + H <=> H2 + CH2O + OH  # Reaction 75
+  rate-constant: {A: 6.29e+04, b: 3.01, Ea: 7007.0}
   note: Reaction 75
-- equation: CH3O2H + H <=> CH3O + H2O  # Reaction 76
-  rate-constant: {A: 8.413, b: 3.83, Ea: 2100.0}
+- equation: CH3O2H + H <=> CH3O2 + H2  # Reaction 76
+  rate-constant: {A: 55.1, b: 3.56, Ea: 2615.0}
   note: Reaction 76
-- equation: CH3O2H (+M) <=> CH3O + OH (+M)  # Reaction 77
+- equation: CH3O2H + H <=> CH3O + H2O  # Reaction 77
+  rate-constant: {A: 8.413, b: 3.83, Ea: 2100.0}
+  note: Reaction 77
+- equation: CH3O2H (+M) <=> CH3O + OH (+M)  # Reaction 78
   type: falloff
   low-P-rate-constant: {A: 3.80285e+42, b: -7.502, Ea: 4.67561e+04}
-  high-P-rate-constant: {A: 4.04972e+19, b: -1.153, Ea: 4.42505e+04}
+  high-P-rate-constant: {A: 4.04972e+19, b: -1.153, Ea: 4.425049e+04}
   Troe: {A: 0.8375, T3: 3.6562e+04, T1: 498.8, T2: 9990.0}
-  note: Reaction 77
-- equation: CH2O2H <=> CH2O + OH  # Reaction 78
+  note: Reaction 78
+- equation: CH2O2H <=> CH2O + OH  # Reaction 79
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.04 atm, A: 9.6e+10, b: -0.925, Ea: 1567.0}
   - {P: 1.0 atm, A: 2.4e+12, b: -0.925, Ea: 1567.0}
   - {P: 10.0 atm, A: 2.5e+13, b: -0.927, Ea: 1579.0}
   - {P: 100.0 atm, A: 7.0e+14, b: -1.064, Ea: 1744.0}
-  note: Reaction 78
-- equation: CH3O + OH <=> CH2O + H2O  # Reaction 79
-  rate-constant: {A: 361.92, b: 2.4976, Ea: 1889.45}
   note: Reaction 79
-- equation: CH3O2H + O <=> CH2O2H + OH  # Reaction 80
-  rate-constant: {A: 1.6e+13, b: 0.0, Ea: 4750.0}
+- equation: CH3O + OH <=> CH2O + H2O  # Reaction 80
+  rate-constant: {A: 361.92, b: 2.4976, Ea: 1889.448}
   note: Reaction 80
-- equation: CH3O2H + O <=> CH3O2 + OH  # Reaction 81
-  rate-constant: {A: 8.7e+12, b: 0.0, Ea: 4750.0}
+- equation: CH3O2H + O <=> CH2O2H + OH  # Reaction 81
+  rate-constant: {A: 1.6e+13, b: 0.0, Ea: 4750.0}
   note: Reaction 81
-- equation: CH3O2H + OH <=> CH3O2 + H2O  # Reaction 82
-  rate-constant: {A: 1.1e+12, b: 0.0, Ea: -437.0}
+- equation: CH3O2H + O <=> CH3O2 + OH  # Reaction 82
+  rate-constant: {A: 8.7e+12, b: 0.0, Ea: 4750.0}
   note: Reaction 82
-- equation: CH3O2H + OH <=> CH2O2H + H2O  # Reaction 83
-  rate-constant: {A: 7.2e+11, b: 0.0, Ea: -258.0}
+- equation: CH3O2H + OH <=> CH3O2 + H2O  # Reaction 83
+  rate-constant: {A: 1.1e+12, b: 0.0, Ea: -437.0}
   note: Reaction 83
-- equation: CH3OH (+M) <=> CH3 + OH (+M)  # Reaction 84
+- equation: CH3O2H + OH <=> CH2O2H + H2O  # Reaction 84
+  rate-constant: {A: 7.2e+11, b: 0.0, Ea: -258.0}
+  note: Reaction 84
+- equation: CH3OH (+M) <=> CH3 + OH (+M)  # Reaction 85
   type: falloff
   low-P-rate-constant: {A: 1.5e+43, b: -6.995, Ea: 9.79922e+04}
   high-P-rate-constant: {A: 2.084e+18, b: -0.615, Ea: 9.25406e+04}
   Troe: {A: 0.7656, T3: 59.51, T1: 1910.0, T2: 9374.0}
-  note: Reaction 84
-- equation: CH3OH (+M) <=> CH2OH + H (+M)  # Reaction 85
+  note: Reaction 85
+- equation: CH3OH (+M) <=> CH2OH + H (+M)  # Reaction 86
   type: falloff
-  low-P-rate-constant: {A: 3.39e+42, b: -7.244, Ea: 1.0523e+05}
+  low-P-rate-constant: {A: 3.39e+42, b: -7.244, Ea: 1.052303e+05}
   high-P-rate-constant: {A: 7.896e-03, b: 5.038, Ea: 8.44674e+04}
   Troe: {A: 0.6843, T3: 4.1493e+04, T1: 3.7049e+04, T2: 3980.0}
-  note: Reaction 85
-- equation: CH3OH + H <=> CH2OH + H2  # Reaction 86
-  rate-constant: {A: 1350.0, b: 3.2, Ea: 3488.0}
   note: Reaction 86
-- equation: CH3OH + H <=> CH3O + H2  # Reaction 87
-  rate-constant: {A: 4.1e+04, b: 2.658, Ea: 9221.0}
+- equation: CH3OH + H <=> CH2OH + H2  # Reaction 87
+  rate-constant: {A: 1350.0, b: 3.2, Ea: 3488.0}
   note: Reaction 87
-- equation: CH3OH + O <=> CH3O + OH  # Reaction 88
-  rate-constant: {A: 1.7e+12, b: 0.0, Ea: 2285.0}
+- equation: CH3OH + H <=> CH3O + H2  # Reaction 88
+  rate-constant: {A: 4.1e+04, b: 2.658, Ea: 9221.0}
   note: Reaction 88
-- equation: CH3OH + O <=> CH2OH + OH  # Reaction 89
-  rate-constant: {A: 3.88e+05, b: 2.5, Ea: 3080.0}
+- equation: CH3OH + O <=> CH3O + OH  # Reaction 89
+  rate-constant: {A: 1.7e+12, b: 0.0, Ea: 2285.0}
   note: Reaction 89
-- equation: CH3OH + OH <=> CH3O + H2O  # Reaction 90
-  rate-constant: {A: 150.0, b: 3.03, Ea: -763.0}
+- equation: CH3OH + O <=> CH2OH + OH  # Reaction 90
+  rate-constant: {A: 3.88e+05, b: 2.5, Ea: 3080.0}
   note: Reaction 90
-- equation: CH3OH + OH <=> CH2OH + H2O  # Reaction 91
-  rate-constant: {A: 3.08e+04, b: 2.65, Ea: -806.7}
+- equation: CH3OH + OH <=> CH3O + H2O  # Reaction 91
+  rate-constant: {A: 150.0, b: 3.03, Ea: -763.0}
   note: Reaction 91
-- equation: CH3O + HO2 <=> CH3OH + O2  # Reaction 92
-  rate-constant: {A: 1.4e+11, b: 0.0, Ea: 0.0}
+- equation: CH3OH + OH <=> CH2OH + H2O  # Reaction 92
+  rate-constant: {A: 3.08e+04, b: 2.65, Ea: -806.7}
   note: Reaction 92
-- equation: CH3OH + O2 <=> CH2OH + HO2  # Reaction 93
-  rate-constant: {A: 3.58e+05, b: 2.27, Ea: 4.27645e+04}
+- equation: CH3O + HO2 <=> CH3OH + O2  # Reaction 93
+  rate-constant: {A: 1.4e+11, b: 0.0, Ea: 0.0}
   note: Reaction 93
-- equation: CH3OH + HO2 <=> CH3O + H2O2  # Reaction 94
-  rate-constant: {A: 1.22e+12, b: 0.0, Ea: 2.00707e+04}
+- equation: CH3OH + O2 <=> CH2OH + HO2  # Reaction 94
+  rate-constant: {A: 3.58e+05, b: 2.27, Ea: 4.27645e+04}
   note: Reaction 94
-- equation: CH3OH + HO2 <=> CH2OH + H2O2  # Reaction 95
-  rate-constant: {A: 2.61e+13, b: 0.0, Ea: 1.87822e+04}
+- equation: CH3OH + HO2 <=> CH3O + H2O2  # Reaction 95
+  rate-constant: {A: 1.22e+12, b: 0.0, Ea: 2.00707e+04}
   note: Reaction 95
-- equation: CH3 + CH3OH <=> CH3O + CH4  # Reaction 96
-  rate-constant: {A: 3220.0, b: 2.425, Ea: 8579.5}
+- equation: CH3OH + HO2 <=> CH2OH + H2O2  # Reaction 96
+  rate-constant: {A: 2.61e+13, b: 0.0, Ea: 1.87822e+04}
   note: Reaction 96
-- equation: CH3OH + HCO <=> CH2O + CH2OH  # Reaction 97
-  rate-constant: {A: 9630.0, b: 2.9, Ea: 1.311e+04}
+- equation: CH3OH + CH3 <=> CH3O + CH4  # Reaction 97
+  rate-constant: {A: 3220.0, b: 2.425, Ea: 8579.5}
   note: Reaction 97
-- equation: CH3O + CH3OH <=> CH2OH + CH3OH  # Reaction 98
-  rate-constant: {A: 3.0e+11, b: 0.0, Ea: 4074.0}
+- equation: CH3OH + HCO <=> CH2OH + CH2O  # Reaction 98
+  rate-constant: {A: 9630.0, b: 2.9, Ea: 1.311e+04}
   note: Reaction 98
-- equation: CH3O2 + CH3OH <=> CH3O + CH3O2H  # Reaction 99
-  rate-constant: {A: 7.94e-04, b: 4.71, Ea: 1.36e+04}
+- equation: CH3OH + CH3O <=> CH2OH + CH3OH  # Reaction 99
+  rate-constant: {A: 3.0e+11, b: 0.0, Ea: 4074.0}
   note: Reaction 99
-- equation: CH2OH + O2 <=> CH2O + HO2  # Reaction 100
-  duplicate: true
-  rate-constant: {A: 7.2e+13, b: 0.0, Ea: 3736.0}
+- equation: CH3OH + CH3O2 <=> CH3O + CH3O2H  # Reaction 100
+  rate-constant: {A: 7.94e-04, b: 4.71, Ea: 1.36e+04}
   note: Reaction 100
 - equation: CH2OH + O2 <=> CH2O + HO2  # Reaction 101
   duplicate: true
-  rate-constant: {A: 2.9e+16, b: -1.5, Ea: 0.0}
+  rate-constant: {A: 7.2e+13, b: 0.0, Ea: 3736.0}
   note: Reaction 101
-- equation: CH2OH + H <=> CH2O + H2  # Reaction 102
-  rate-constant: {A: 4.0e+06, b: 1.86, Ea: 147.0}
+- equation: CH2OH + O2 <=> CH2O + HO2  # Reaction 102
+  duplicate: true
+  rate-constant: {A: 2.9e+16, b: -1.5, Ea: 0.0}
   note: Reaction 102
-- equation: CH2OH + HO2 <=> CH2O + H2O2  # Reaction 103
-  rate-constant: {A: 1.2e+13, b: 0.0, Ea: 0.0}
+- equation: CH2OH + H <=> CH2O + H2  # Reaction 103
+  rate-constant: {A: 4.0e+06, b: 1.86, Ea: 147.0}
   note: Reaction 103
-- equation: CH2OH + CH3O2 <=> CH2O + CH3O2H  # Reaction 104
-  rate-constant: {A: 0.618752, b: 2.69, Ea: -3428.0}
+- equation: CH2OH + HO2 <=> CH2O + H2O2  # Reaction 104
+  rate-constant: {A: 1.2e+13, b: 0.0, Ea: 0.0}
   note: Reaction 104
-- equation: CH2OH + CH3O <=> CH2O + CH3OH  # Reaction 105
-  rate-constant: {A: 2.4e+13, b: 0.0, Ea: 0.0}
+- equation: CH2OH + CH3O2 <=> CH2O + CH3O2H  # Reaction 105
+  rate-constant: {A: 0.6187515, b: 2.69, Ea: -3428.0}
   note: Reaction 105
-- equation: CH2OH + OH <=> CH2O + H2O  # Reaction 106
+- equation: CH2OH + CH3O <=> CH2O + CH3OH  # Reaction 106
   rate-constant: {A: 2.4e+13, b: 0.0, Ea: 0.0}
   note: Reaction 106
-- equation: CH2OH + O <=> CH2O + OH  # Reaction 107
-  rate-constant: {A: 4.2e+13, b: 0.0, Ea: 0.0}
+- equation: CH2OH + OH <=> H2O + CH2O  # Reaction 107
+  rate-constant: {A: 2.4e+13, b: 0.0, Ea: 0.0}
   note: Reaction 107
-- equation: 2 CH2OH <=> CH2O + CH3OH  # Reaction 108
-  rate-constant: {A: 3.0e+12, b: 0.0, Ea: 0.0}
+- equation: CH2OH + O <=> OH + CH2O  # Reaction 108
+  rate-constant: {A: 4.2e+13, b: 0.0, Ea: 0.0}
   note: Reaction 108
-- equation: CH3O + O2 <=> CH2O + HO2  # Reaction 109
-  rate-constant: {A: 6.177e+10, b: 9.0e-03, Ea: 2589.0}
+- equation: 2 CH2OH <=> CH2O + CH3OH  # Reaction 109
+  rate-constant: {A: 3.0e+12, b: 0.0, Ea: 0.0}
   note: Reaction 109
-- equation: CH3O + H <=> CH2O + H2  # Reaction 110
-  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
+- equation: CH3O + O2 <=> CH2O + HO2  # Reaction 110
+  rate-constant: {A: 6.177e+10, b: 9.0e-03, Ea: 2589.0}
   note: Reaction 110
-- equation: CH3O + HO2 <=> CH2O + H2O2  # Reaction 111
-  rate-constant: {A: 3.01e+11, b: 0.0, Ea: 0.0}
+- equation: CH3O + H <=> CH2O + H2  # Reaction 111
+  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 111
-- equation: CH3 + CH3O <=> CH2O + CH4  # Reaction 112
-  rate-constant: {A: 1.2e+13, b: 0.0, Ea: 0.0}
+- equation: CH3O + HO2 <=> CH2O + H2O2  # Reaction 112
+  rate-constant: {A: 3.01e+11, b: 0.0, Ea: 0.0}
   note: Reaction 112
-- equation: 2 CH3O <=> CH2O + CH3OH  # Reaction 113
-  rate-constant: {A: 1.44e+05, b: 2.45, Ea: -2260.0}
+- equation: CH3O + CH3 <=> CH2O + CH4  # Reaction 113
+  rate-constant: {A: 1.2e+13, b: 0.0, Ea: 0.0}
   note: Reaction 113
-- equation: H + HCO (+M) <=> CH2O (+M)  # Reaction 114
+- equation: 2 CH3O <=> CH3OH + CH2O  # Reaction 114
+  rate-constant: {A: 1.44e+05, b: 2.45, Ea: -2260.0}
+  note: Reaction 114
+- equation: HCO + H (+M) <=> CH2O (+M)  # Reaction 115
   type: falloff
   low-P-rate-constant: {A: 1.35e+24, b: -2.57, Ea: 1425.0}
   high-P-rate-constant: {A: 1.09e+12, b: 0.48, Ea: -260.0}
   Troe: {A: 0.7824, T3: 271.0, T1: 2755.0, T2: 6570.0}
-  note: Reaction 114
-- equation: CO + H2 (+M) <=> CH2O (+M)  # Reaction 115
+  note: Reaction 115
+- equation: CO + H2 (+M) <=> CH2O (+M)  # Reaction 116
   type: falloff
   low-P-rate-constant: {A: 5.07e+27, b: -3.42, Ea: 8.4348e+04}
   high-P-rate-constant: {A: 4.3e+07, b: 1.5, Ea: 7.96e+04}
   Troe: {A: 0.932, T3: 197.0, T1: 1540.0, T2: 1.03e+04}
-  note: Reaction 115
-- equation: CH2O + O2 <=> HCO + HO2  # Reaction 116
-  rate-constant: {A: 8.07e+15, b: 0.0, Ea: 5.342e+04}
   note: Reaction 116
-- equation: CH2O + O <=> HCO + OH  # Reaction 117
-  rate-constant: {A: 6.26e+09, b: 1.15, Ea: 2260.0}
+- equation: CH2O + O2 <=> HCO + HO2  # Reaction 117
+  rate-constant: {A: 8.07e+15, b: 0.0, Ea: 5.342e+04}
   note: Reaction 117
-- equation: CH2O + H <=> H2 + HCO  # Reaction 118
-  rate-constant: {A: 1.06912e+05, b: 2.7309, Ea: 1887.14}
+- equation: CH2O + O <=> HCO + OH  # Reaction 118
+  rate-constant: {A: 6.26e+09, b: 1.15, Ea: 2260.0}
   note: Reaction 118
-- equation: CH2O + OH <=> H2O + HCO  # Reaction 119
-  rate-constant: {A: 2.185e+09, b: 1.1782, Ea: -576.02}
+- equation: CH2O + H <=> HCO + H2  # Reaction 119
+  rate-constant: {A: 1.069115e+05, b: 2.73093, Ea: 1887.14}
   note: Reaction 119
-- equation: CH2O + HO2 <=> H2O2 + HCO  # Reaction 120
-  rate-constant: {A: 7.1e-03, b: 4.517, Ea: 6580.0}
+- equation: CH2O + OH <=> HCO + H2O  # Reaction 120
+  rate-constant: {A: 2.185e+09, b: 1.1782, Ea: -576.02}
   note: Reaction 120
-- equation: CH2O + CH3 <=> CH4 + HCO  # Reaction 121
-  rate-constant: {A: 0.0293, b: 4.3, Ea: 2831.0}
+- equation: CH2O + HO2 <=> HCO + H2O2  # Reaction 121
+  rate-constant: {A: 7.1e-03, b: 4.517, Ea: 6580.0}
   note: Reaction 121
-- equation: CH2O + CH3O <=> CH3OH + HCO  # Reaction 122
-  rate-constant: {A: 6.62e+11, b: 0.0, Ea: 2294.0}
+- equation: CH2O + CH3 <=> HCO + CH4  # Reaction 122
+  rate-constant: {A: 0.0293, b: 4.3, Ea: 2831.0}
   note: Reaction 122
-- equation: CH2O + CH3O2 <=> CH3O2H + HCO  # Reaction 123
-  rate-constant: {A: 1.99e+12, b: 0.0, Ea: 1.166e+04}
+- equation: CH2O + CH3O <=> HCO + CH3OH  # Reaction 123
+  rate-constant: {A: 6.62e+11, b: 0.0, Ea: 2294.0}
   note: Reaction 123
-- equation: CH2O + OH => CO + H + H2O  # Reaction 124
-  rate-constant: {A: 2.565e+11, b: 0.693, Ea: 9368.7}
+- equation: CH2O + CH3O2 <=> HCO + CH3O2H  # Reaction 124
+  rate-constant: {A: 1.99e+12, b: 0.0, Ea: 1.166e+04}
   note: Reaction 124
-- equation: CH2O + H => CO + H2 + H  # Reaction 125
-  rate-constant: {A: 1.94e+07, b: 2.192, Ea: 1.17403e+04}
+- equation: CH2O + OH => H + CO + H2O  # Reaction 125
+  rate-constant: {A: 2.565e+11, b: 0.69304, Ea: 9368.7}
   note: Reaction 125
-- equation: HCO + M <=> CO + H + M  # Reaction 126
+- equation: CH2O + H => H + CO + H2  # Reaction 126
+  rate-constant: {A: 1.94e+07, b: 2.192, Ea: 1.174029e+04}
+  note: Reaction 126
+- equation: HCO + M <=> H + CO + M  # Reaction 127
   type: three-body
   rate-constant: {A: 4.75e+11, b: 0.66, Ea: 1.487e+04}
-  efficiencies: {C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0, H2O: 6.0}
-  note: Reaction 126
-- equation: HCO + O2 <=> CO + HO2  # Reaction 127
-  rate-constant: {A: 1.2e+10, b: 0.807, Ea: -727.0}
+  efficiencies: {HE: 0.5, CO: 1.5, CH4: 2.0, H2: 2.0, CO2: 2.0, C2H6: 3.0,
+    H2O: 6.0}
   note: Reaction 127
-- equation: HCO + O <=> CO + OH  # Reaction 128
-  rate-constant: {A: 3.02e+13, b: 0.0, Ea: 0.0}
+- equation: HCO + O2 <=> CO + HO2  # Reaction 128
+  rate-constant: {A: 1.2e+10, b: 0.807, Ea: -727.0}
   note: Reaction 128
-- equation: H + HCO <=> CO + H2  # Reaction 129
-  rate-constant: {A: 9.36e+12, b: 0.325, Ea: -128.0}
+- equation: HCO + O <=> CO + OH  # Reaction 129
+  rate-constant: {A: 3.02e+13, b: 0.0, Ea: 0.0}
   note: Reaction 129
-- equation: HCO + OH <=> CO + H2O  # Reaction 130
-  rate-constant: {A: 3.011e+13, b: 0.0, Ea: 0.0}
+- equation: H + HCO <=> H2 + CO  # Reaction 130
+  rate-constant: {A: 9.13e+12, b: 0.41, Ea: -215.57}
   note: Reaction 130
-- equation: CH3 + HCO <=> CH4 + CO  # Reaction 131
-  rate-constant: {A: 2.65e+13, b: 0.0, Ea: 0.0}
+- equation: HCO + OH <=> CO + H2O  # Reaction 131
+  rate-constant: {A: 3.011e+13, b: 0.0, Ea: 0.0}
   note: Reaction 131
-- equation: 2 HCO <=> CH2O + CO  # Reaction 132
-  rate-constant: {A: 2.7e+13, b: 0.0, Ea: 0.0}
+- equation: HCO + CH3 <=> CO + CH4  # Reaction 132
+  rate-constant: {A: 2.65e+13, b: 0.0, Ea: 0.0}
   note: Reaction 132
-- equation: HCO + O <=> CO2 + H  # Reaction 133
-  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
+- equation: HCO + HCO <=> CO + CH2O  # Reaction 133
+  rate-constant: {A: 2.7e+13, b: 0.0, Ea: 0.0}
   note: Reaction 133
-- equation: HCO + HO2 => CO2 + H + OH  # Reaction 134
+- equation: HCO + O <=> CO2 + H  # Reaction 134
   rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 134
-- equation: 2 HCO => 2 CO + H2  # Reaction 135
-  rate-constant: {A: 3.0e+12, b: 0.0, Ea: 0.0}
+- equation: HCO + HO2 => CO2 + H + OH  # Reaction 135
+  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 135
-- equation: CH2OH (+M) <=> CH2O + H (+M)  # Reaction 136
+- equation: HCO + HCO => H2 + CO + CO  # Reaction 136
+  rate-constant: {A: 3.0e+12, b: 0.0, Ea: 0.0}
+  note: Reaction 136
+- equation: CH2OH (+M) <=> CH2O + H (+M)  # Reaction 137
   type: falloff
   low-P-rate-constant: {A: 2.6923e+21, b: -1.99, Ea: 2.4e+04}
   high-P-rate-constant: {A: 5.6692e+10, b: 0.811, Ea: 3.9585e+04}
   Troe: {A: 0.844, T3: 900.0, T1: 1.0, T2: 3315.0}
-  efficiencies: {AR: 0.85, C2H6: 3.0, CH2O: 2.5, CH4: 2.0, CO: 1.5, CO2: 2.0,
-    H2: 2.0, H2O: 6.0, HE: 0.67, O2: 1.0}
-  note: Reaction 136
-- equation: CH3O (+M) <=> CH2O + H (+M)  # Reaction 137
+  efficiencies: {HE: 0.67, AR: 0.85, O2: 1.0, CO: 1.5, CO2: 2.0, H2: 2.0,
+    CH4: 2.0, CH2O: 2.5, CH3OH: 3.0, C2H6: 3.0, H2O: 6.0}
+  note: Reaction 137
+- equation: CH3O (+M) <=> CH2O + H (+M)  # Reaction 138
   type: falloff
   low-P-rate-constant: {A: 6.022e+16, b: -0.547, Ea: 1.80239e+04}
   high-P-rate-constant: {A: 1.13e+10, b: 1.21, Ea: 2.40849e+04}
   Troe: {A: 0.341, T3: 28.0, T1: 1000.0, T2: 2339.0}
-  efficiencies: {AR: 0.85, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0,
-    H2O: 6.0, HE: 0.67, O2: 1.0}
-  note: Reaction 137
-- equation: C2H5 + H (+M) <=> C2H6 (+M)  # Reaction 138
+  efficiencies: {HE: 0.67, AR: 0.85, O2: 1.0, CO: 1.5, CO2: 2.0, H2: 2.0,
+    CH4: 2.0, CH3OH: 3.0, C2H6: 3.0, H2O: 6.0}
+  note: Reaction 138
+- equation: C2H5 + H (+M) <=> C2H6 (+M)  # Reaction 139
   type: falloff
   low-P-rate-constant: {A: 1.99e+41, b: -7.08, Ea: 6685.0}
   high-P-rate-constant: {A: 5.21e+17, b: -0.99, Ea: 1580.0}
   Troe: {A: 0.842, T3: 125.0, T1: 2219.0, T2: 6882.0}
-  efficiencies: {AR: 0.7, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0,
-    H2O: 6.0, HE: 0.7}
-  note: Reaction 138
-- equation: 2 CH3 (+M) <=> C2H6 (+M)  # Reaction 139
+  efficiencies: {HE: 0.7, AR: 0.7, CO: 1.5, CO2: 2.0, H2: 2.0, CH4: 2.0,
+    C2H6: 3.0, H2O: 6.0}
+  note: Reaction 139
+- equation: CH3 + CH3 (+M) <=> C2H6 (+M)  # Reaction 140
   type: falloff
   low-P-rate-constant: {A: 8.054e+31, b: -3.75, Ea: 981.6}
   high-P-rate-constant: {A: 2.35e+14, b: -0.337, Ea: -4.941}
   Troe: {A: 0.0, T3: 570.0, T1: 1.0e+30, T2: 1.0e+30}
-  efficiencies: {CO: 2.0, CO2: 3.0, H2O: 5.0}
-  note: Reaction 139
-- equation: 2 CH3 <=> C2H5 + H  # Reaction 140
+  efficiencies: {H2O: 5.0, CO: 2.0, CO2: 3.0}
+  note: Reaction 140
+- equation: CH3 + CH3 <=> H + C2H5  # Reaction 141
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 4.74e+12, b: 0.105, Ea: 1.06643e+04}
@@ -1645,63 +1772,63 @@ reactions:
   - {P: 5.0 atm, A: 3.841e+11, b: 0.5096, Ea: 1.3486e+04}
   - {P: 10.0 atm, A: 1.075e+10, b: 0.885, Ea: 1.35325e+04}
   - {P: 100.0 atm, A: 51.6, b: 3.23, Ea: 1.12361e+04}
-  note: Reaction 140
-- equation: C2H6 + O2 <=> C2H5 + HO2  # Reaction 141
-  rate-constant: {A: 6.03e+13, b: 0.0, Ea: 5.187e+04}
   note: Reaction 141
-- equation: C2H6 + O <=> C2H5 + OH  # Reaction 142
-  rate-constant: {A: 3.55e+06, b: 2.4, Ea: 5830.0}
+- equation: C2H6 + O2 <=> C2H5 + HO2  # Reaction 142
+  rate-constant: {A: 6.03e+13, b: 0.0, Ea: 5.187e+04}
   note: Reaction 142
-- equation: C2H6 + H <=> C2H5 + H2  # Reaction 143
-  duplicate: true
-  rate-constant: {A: 7350.0, b: 3.1, Ea: 5340.0}
+- equation: C2H6 + O <=> C2H5 + OH  # Reaction 143
+  rate-constant: {A: 3.55e+06, b: 2.4, Ea: 5830.0}
   note: Reaction 143
 - equation: C2H6 + H <=> C2H5 + H2  # Reaction 144
   duplicate: true
-  rate-constant: {A: 3.26e+14, b: 0.0, Ea: 1.37e+04}
+  rate-constant: {A: 7350.0, b: 3.1, Ea: 5340.0}
   note: Reaction 144
-- equation: C2H6 + OH <=> C2H5 + H2O  # Reaction 145
-  rate-constant: {A: 1.6139e+06, b: 2.224, Ea: 741.23}
+- equation: C2H6 + H <=> C2H5 + H2  # Reaction 145
+  duplicate: true
+  rate-constant: {A: 3.26e+14, b: 0.0, Ea: 1.37e+04}
   note: Reaction 145
-- equation: C2H6 + HO2 <=> C2H5 + H2O2  # Reaction 146
-  rate-constant: {A: 22.16, b: 3.59, Ea: 1.56e+04}
+- equation: C2H6 + OH <=> C2H5 + H2O  # Reaction 146
+  rate-constant: {A: 1.6139e+06, b: 2.224, Ea: 741.23}
   note: Reaction 146
-- equation: C2H6 + CH3 <=> C2H5 + CH4  # Reaction 147
-  rate-constant: {A: 34.5, b: 3.44, Ea: 1.0391e+04}
+- equation: C2H6 + HO2 <=> C2H5 + H2O2  # Reaction 147
+  rate-constant: {A: 22.16, b: 3.59, Ea: 1.56e+04}
   note: Reaction 147
-- equation: C2H6 + CH3O <=> C2H5 + CH3OH  # Reaction 148
-  rate-constant: {A: 2.41e+11, b: 0.0, Ea: 7090.0}
+- equation: C2H6 + CH3 <=> C2H5 + CH4  # Reaction 148
+  rate-constant: {A: 34.5, b: 3.44, Ea: 1.0391e+04}
   note: Reaction 148
-- equation: C2H6 + CH3O2 <=> C2H5 + CH3O2H  # Reaction 149
-  rate-constant: {A: 40.4, b: 3.55, Ea: 1.69e+04}
+- equation: C2H6 + CH3O <=> C2H5 + CH3OH  # Reaction 149
+  rate-constant: {A: 2.41e+11, b: 0.0, Ea: 7090.0}
   note: Reaction 149
-- equation: C2H5O2 + C2H6 <=> C2H5 + C2H5O2H  # Reaction 150
-  rate-constant: {A: 58.8, b: 3.49, Ea: 1.71e+04}
+- equation: C2H6 + CH3O2 <=> C2H5 + CH3O2H  # Reaction 150
+  rate-constant: {A: 40.4, b: 3.55, Ea: 1.69e+04}
   note: Reaction 150
-- equation: C2H4 + H (+M) <=> C2H5 (+M)  # Reaction 151
+- equation: C2H6 + C2H5O2 <=> C2H5 + C2H5O2H  # Reaction 151
+  rate-constant: {A: 58.8, b: 3.49, Ea: 1.71e+04}
+  note: Reaction 151
+- equation: C2H4 + H (+M) <=> C2H5 (+M)  # Reaction 152
   type: falloff
   low-P-rate-constant: {A: 1.419e+39, b: -6.642, Ea: 5769.0}
   high-P-rate-constant: {A: 9.569e+08, b: 1.463, Ea: 1355.0}
   Troe: {A: -0.569, T3: 299.0, T1: -9147.0, T2: 152.4}
-  efficiencies: {AR: 0.7, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0,
+  efficiencies: {AR: 0.7, CO: 1.5, H2: 2.0, CH4: 2.0, CO2: 2.0, C2H6: 3.0,
     H2O: 6.0, HE: 0.5}
-  note: Reaction 151
-- equation: C2H5 + H <=> C2H4 + H2  # Reaction 152
-  rate-constant: {A: 1.81e+11, b: 0.0, Ea: 0.0}
   note: Reaction 152
-- equation: 2 C2H4 <=> C2H3 + C2H5  # Reaction 153
-  rate-constant: {A: 4.82e+14, b: 0.0, Ea: 7.153e+04}
+- equation: C2H5 + H <=> C2H4 + H2  # Reaction 153
+  rate-constant: {A: 1.81e+11, b: 0.0, Ea: 0.0}
   note: Reaction 153
-- equation: C2H5 + CH3 <=> C2H4 + CH4  # Reaction 154
-  rate-constant: {A: 1.18e+04, b: 2.45, Ea: -2921.0}
+- equation: C2H4 + C2H4 <=> C2H5 + C2H3  # Reaction 154
+  rate-constant: {A: 4.82e+14, b: 0.0, Ea: 7.153e+04}
   note: Reaction 154
-- equation: C2H5 + O <=> C2H5O  # Reaction 155
-  rate-constant: {A: 3.17e+13, b: 0.03, Ea: -394.0}
+- equation: C2H5 + CH3 <=> CH4 + C2H4  # Reaction 155
+  rate-constant: {A: 1.18e+04, b: 2.45, Ea: -2921.0}
   note: Reaction 155
-- equation: C2H5 + O <=> C2H4 + OH  # Reaction 156
-  rate-constant: {A: 3.17e+12, b: 0.03, Ea: -394.0}
+- equation: C2H5 + O <=> C2H5O  # Reaction 156
+  rate-constant: {A: 3.17e+13, b: 0.03, Ea: -394.0}
   note: Reaction 156
-- equation: C2H5 + OH <=> C2H4 + H2O  # Reaction 157
+- equation: C2H5 + O <=> C2H4 + OH  # Reaction 157
+  rate-constant: {A: 3.17e+12, b: 0.03, Ea: -394.0}
+  note: Reaction 157
+- equation: C2H5 + OH <=> C2H4 + H2O  # Reaction 158
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.001 atm, A: 1.2926e+19, b: -1.96, Ea: 272.7}
@@ -1710,8 +1837,8 @@ reactions:
   - {P: 1.0 atm, A: 7.9406e+22, b: -2.9892, Ea: 3862.6}
   - {P: 10.0 atm, A: 2.7926e+24, b: -3.3287, Ea: 7748.8}
   - {P: 100.0 atm, A: 4.6961e+18, b: -1.5805, Ea: 7999.2}
-  note: Reaction 157
-- equation: C2H5 + OH <=> CH2OH + CH3  # Reaction 158
+  note: Reaction 158
+- equation: C2H5 + OH <=> CH3 + CH2OH  # Reaction 159
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.001 atm, A: 9.2017e+17, b: -1.2994, Ea: 2504.6}
@@ -1720,17 +1847,17 @@ reactions:
   - {P: 1.0 atm, A: 6.5278e+21, b: -2.3515, Ea: 6022.7}
   - {P: 10.0 atm, A: 1.8799e+25, b: -3.2495, Ea: 1.05762e+04}
   - {P: 100.0 atm, A: 6.5044e+22, b: -2.4427, Ea: 1.26466e+04}
-  note: Reaction 158
-- equation: C2H5 + HO2 <=> C2H5O + OH  # Reaction 159
-  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 159
-- equation: C2H5 + HO2 <=> C2H4 + H2O2  # Reaction 160
-  rate-constant: {A: 6.2e+12, b: 0.0, Ea: 0.0}
+- equation: C2H5 + HO2 <=> C2H5O + OH  # Reaction 160
+  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 160
-- equation: C2H5 + CH3O2 <=> C2H5O + CH3O  # Reaction 161
-  rate-constant: {A: 8.0e+12, b: 0.0, Ea: -1000.0}
+- equation: C2H5 + HO2 <=> C2H4 + H2O2  # Reaction 161
+  rate-constant: {A: 6.2e+12, b: 0.0, Ea: 0.0}
   note: Reaction 161
-- equation: C2H5 + O2 <=> C2H5O2  # Reaction 162
+- equation: C2H5 + CH3O2 <=> C2H5O + CH3O  # Reaction 162
+  rate-constant: {A: 8.0e+12, b: 0.0, Ea: -1000.0}
+  note: Reaction 162
+- equation: C2H5 + O2 <=> C2H5O2  # Reaction 163
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.0001 atm, A: 1.28e+42, b: -11.12, Ea: 5137.0}
@@ -1746,135 +1873,135 @@ reactions:
   - {P: 10.0 atm, A: 2.16e+37, b: -7.95, Ea: 7525.0}
   - {P: 30.0 atm, A: 1.59e+34, b: -6.88, Ea: 6913.0}
   - {P: 100.0 atm, A: 1.59e+30, b: -5.56, Ea: 5909.0}
-  note: Reaction 162
-- equation: C2H4 + HO2 <=> C2H5 + O2  # Reaction 163
-  type: pressure-dependent-Arrhenius
-  rate-constants:
-  - {P: 0.013158 atm, A: 2.8e+12, b: -0.4475, Ea: 1.2659e+04}
-  - {P: 0.98692 atm, A: 3.407e+08, b: 0.8178, Ea: 1.209e+04}
-  - {P: 9.8692 atm, A: 9.504e+14, b: -1.012, Ea: 1.6582e+04}
-  - {P: 98.692 atm, A: 2.553e+22, b: -3.0737, Ea: 2.2635e+04}
   note: Reaction 163
-- equation: C2H4 + HO2 <=> C2H5O2  # Reaction 164
+- equation: C2H4 + HO2 <=> C2H5 + O2  # Reaction 164
   type: pressure-dependent-Arrhenius
   rate-constants:
-  - {P: 0.013158 atm, A: 2.603e+47, b: -12.4497, Ea: 1.8715e+04}
-  - {P: 0.98692 atm, A: 6.596e+47, b: -12.1594, Ea: 2.0887e+04}
-  - {P: 9.8692 atm, A: 1.602e+45, b: -11.1015, Ea: 2.1254e+04}
-  - {P: 98.692 atm, A: 1.005e+41, b: -9.5433, Ea: 2.1399e+04}
+  - {P: 0.013158 atm, A: 2.8e+12, b: -0.44747, Ea: 1.2659e+04}
+  - {P: 0.98692 atm, A: 3.407e+08, b: 0.81777, Ea: 1.209e+04}
+  - {P: 9.8692 atm, A: 9.504e+14, b: -1.01199, Ea: 1.6582e+04}
+  - {P: 98.692 atm, A: 2.553e+22, b: -3.07373, Ea: 2.2635e+04}
   note: Reaction 164
-- equation: C2H5O2 + H <=> C2H5O + OH  # Reaction 165
-  rate-constant: {A: 9.6e+13, b: 0.0, Ea: 0.0}
+- equation: C2H4 + HO2 <=> C2H5O2  # Reaction 165
+  type: pressure-dependent-Arrhenius
+  rate-constants:
+  - {P: 0.013158 atm, A: 2.603e+47, b: -12.44975, Ea: 1.8715e+04}
+  - {P: 0.98692 atm, A: 6.596e+47, b: -12.15938, Ea: 2.0887e+04}
+  - {P: 9.8692 atm, A: 1.602e+45, b: -11.10148, Ea: 2.1254e+04}
+  - {P: 98.692 atm, A: 1.005e+41, b: -9.5433, Ea: 2.1399e+04}
   note: Reaction 165
-- equation: C2H5O2 + O <=> C2H5O + O2  # Reaction 166
-  rate-constant: {A: 2.85e+10, b: 1.0, Ea: -724.0}
+- equation: C2H5O2 + H <=> C2H5O + OH  # Reaction 166
+  rate-constant: {A: 9.6e+13, b: 0.0, Ea: 0.0}
   note: Reaction 166
-- equation: C2H5O2 + HO2 <=> C2H5O2H + O2  # Reaction 167
-  rate-constant: {A: 3.62e+11, b: 0.0, Ea: -1267.0}
+- equation: C2H5O2 + O <=> C2H5O + O2  # Reaction 167
+  rate-constant: {A: 2.85e+10, b: 1.0, Ea: -724.0}
   note: Reaction 167
-- equation: C2H5O2 + CO <=> C2H5O + CO2  # Reaction 168
-  rate-constant: {A: 1.6e+05, b: 2.18, Ea: 1.794e+04}
+- equation: C2H5O2 + HO2 <=> C2H5O2H + O2  # Reaction 168
+  rate-constant: {A: 3.62e+11, b: 0.0, Ea: -1267.0}
   note: Reaction 168
-- equation: C2H5O2 + CH3 <=> C2H5O + CH3O  # Reaction 169
-  rate-constant: {A: 5.1e+12, b: 0.0, Ea: -1411.0}
+- equation: C2H5O2 + CO <=> C2H5O + CO2  # Reaction 169
+  rate-constant: {A: 1.6e+05, b: 2.18, Ea: 1.794e+04}
   note: Reaction 169
-- equation: C2H5O2 + CH4 <=> C2H5O2H + CH3  # Reaction 170
-  rate-constant: {A: 12.4, b: 3.69, Ea: 2.13e+04}
-  note: Reaction 170
-- equation: C2H5O2 + CH2O <=> C2H5O2H + HCO  # Reaction 171
-  rate-constant: {A: 1.5848e+09, b: 1.111, Ea: 1.24995e+04}
-  note: Reaction 171
-- equation: C2H5O2 + CH2O <=> C2H5O2H + CO + H  # Reaction 172
-  rate-constant: {A: 2.454e+14, b: 0.027, Ea: 3.01333e+04}
-  note: Reaction 172
-- equation: C2H5 + C2H5O2 <=> 2 C2H5O  # Reaction 173
+- equation: C2H5O2 + CH3 <=> C2H5O + CH3O  # Reaction 170
   rate-constant: {A: 5.1e+12, b: 0.0, Ea: -1411.0}
+  note: Reaction 170
+- equation: C2H5O2 + CH4 <=> C2H5O2H + CH3  # Reaction 171
+  rate-constant: {A: 12.4, b: 3.69, Ea: 2.13e+04}
+  note: Reaction 171
+- equation: C2H5O2 + CH2O <=> C2H5O2H + HCO  # Reaction 172
+  rate-constant: {A: 1.5848e+09, b: 1.111, Ea: 1.24995e+04}
+  note: Reaction 172
+- equation: C2H5O2 + CH2O <=> C2H5O2H + H + CO  # Reaction 173
+  rate-constant: {A: 2.454e+14, b: 0.027, Ea: 3.01333e+04}
   note: Reaction 173
-- equation: 2 C2H5O2 <=> 2 C2H5O + O2  # Reaction 174
-  rate-constant: {A: 1.4e+16, b: -1.61, Ea: 1860.0}
+- equation: C2H5O2 + C2H5 <=> C2H5O + C2H5O  # Reaction 174
+  rate-constant: {A: 5.1e+12, b: 0.0, Ea: -1411.0}
   note: Reaction 174
-- equation: C2H5O2H + H <=> C2H5O2 + H2  # Reaction 175
-  rate-constant: {A: 4.3e+10, b: 0.0, Ea: 1860.0}
+- equation: C2H5O2 + C2H5O2 <=> C2H5O + C2H5O + O2  # Reaction 175
+  rate-constant: {A: 1.4e+16, b: -1.61, Ea: 1860.0}
   note: Reaction 175
-- equation: C2H5O2H + H <=> C2H5O + H2O  # Reaction 176
-  rate-constant: {A: 1.2e+10, b: 0.0, Ea: 1860.0}
+- equation: C2H5O2H + H <=> C2H5O2 + H2  # Reaction 176
+  rate-constant: {A: 4.3e+10, b: 0.0, Ea: 1860.0}
   note: Reaction 176
-- equation: C2H5O2H + O <=> C2H5O2 + OH  # Reaction 177
-  rate-constant: {A: 8.7e+12, b: 0.0, Ea: 4750.0}
+- equation: C2H5O2H + H <=> C2H5O + H2O  # Reaction 177
+  rate-constant: {A: 1.2e+10, b: 0.0, Ea: 1860.0}
   note: Reaction 177
-- equation: C2H5O2H + OH <=> C2H5O2 + H2O  # Reaction 178
-  rate-constant: {A: 1.1e+12, b: 0.0, Ea: -437.0}
+- equation: C2H5O2H + O <=> C2H5O2 + OH  # Reaction 178
+  rate-constant: {A: 8.7e+12, b: 0.0, Ea: 4750.0}
   note: Reaction 178
-- equation: C2H5O2H + HO2 <=> C2H5O2 + H2O2  # Reaction 179
-  rate-constant: {A: 4.1e+04, b: 2.5, Ea: 1.0206e+04}
+- equation: C2H5O2H + OH <=> C2H5O2 + H2O  # Reaction 179
+  rate-constant: {A: 1.1e+12, b: 0.0, Ea: -437.0}
   note: Reaction 179
-- equation: C2H5O2H <=> C2H5O + OH  # Reaction 180
+- equation: C2H5O2H + HO2 <=> C2H5O2 + H2O2  # Reaction 180
+  rate-constant: {A: 4.1e+04, b: 2.5, Ea: 1.0206e+04}
+  note: Reaction 180
+- equation: C2H5O2H <=> C2H5O + OH  # Reaction 181
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.1 atm, A: 6.05e+58, b: -14.05, Ea: 5.4131e+04}
   - {P: 1.0 atm, A: 9.26e+52, b: -11.91, Ea: 5.3378e+04}
   - {P: 100.0 atm, A: 1.38e+33, b: -5.27, Ea: 4.8696e+04}
-  note: Reaction 180
-- equation: C2H3 + H <=> C2H4  # Reaction 181
+  note: Reaction 181
+- equation: C2H3 + H <=> C2H4  # Reaction 182
   type: pressure-dependent-Arrhenius
   rate-constants:
-  - {P: 0.001 atm, A: 1.1935e+26, b: -5.021, Ea: 3089.76}
-  - {P: 0.01 atm, A: 1.0535e+27, b: -5.0, Ea: 3073.36}
-  - {P: 0.1 atm, A: 2.107e+28, b: -5.085, Ea: 3485.77}
-  - {P: 1.0 atm, A: 8.82e+29, b: -5.236, Ea: 5080.16}
-  - {P: 10.0 atm, A: 3.6239e+22, b: -2.791, Ea: 2637.01}
-  - {P: 100.0 atm, A: 1.2495e+19, b: -1.592, Ea: 1961.09}
-  note: Reaction 181
-- equation: C2H4 + O2 <=> C2H3 + HO2  # Reaction 182
-  rate-constant: {A: 7.17e+13, b: 0.0, Ea: 6.001e+04}
+  - {P: 0.001 atm, A: 1.1935e+26, b: -5.021, Ea: 3089.757}
+  - {P: 0.01 atm, A: 1.0535e+27, b: -5.0, Ea: 3073.364}
+  - {P: 0.1 atm, A: 2.107e+28, b: -5.085, Ea: 3485.772}
+  - {P: 1.0 atm, A: 8.82e+29, b: -5.236, Ea: 5080.164}
+  - {P: 10.0 atm, A: 3.6239e+22, b: -2.791, Ea: 2637.005}
+  - {P: 100.0 atm, A: 1.2495e+19, b: -1.592, Ea: 1961.089}
   note: Reaction 182
-- equation: C2H4 + H <=> C2H3 + H2  # Reaction 183
-  rate-constant: {A: 6.189e+06, b: 2.31, Ea: 1.28299e+04}
+- equation: C2H4 + O2 <=> C2H3 + HO2  # Reaction 183
+  rate-constant: {A: 7.17e+13, b: 0.0, Ea: 6.001e+04}
   note: Reaction 183
-- equation: C2H4 + OH <=> C2H3 + H2O  # Reaction 184
-  rate-constant: {A: 0.13488, b: 4.1965, Ea: -865.63}
+- equation: C2H4 + H <=> C2H3 + H2  # Reaction 184
+  rate-constant: {A: 6.189e+06, b: 2.31, Ea: 1.28299e+04}
   note: Reaction 184
-- equation: C2H4 + HO2 <=> C2H3 + H2O2  # Reaction 185
-  rate-constant: {A: 1914.0, b: 3.059, Ea: 2.07986e+04}
+- equation: C2H4 + OH <=> C2H3 + H2O  # Reaction 185
+  rate-constant: {A: 0.13488, b: 4.1965, Ea: -865.63}
   note: Reaction 185
-- equation: C2H4 + CH3O <=> C2H3 + CH3OH  # Reaction 186
-  rate-constant: {A: 1.2e+11, b: 0.0, Ea: 6750.0}
+- equation: C2H4 + HO2 <=> C2H3 + H2O2  # Reaction 186
+  rate-constant: {A: 1914.0, b: 3.059, Ea: 2.07986e+04}
   note: Reaction 186
-- equation: C2H4 + CH3O2 <=> C2H3 + CH3O2H  # Reaction 187
-  rate-constant: {A: 3828.0, b: 3.059, Ea: 2.07986e+04}
+- equation: C2H4 + CH3O <=> C2H3 + CH3OH  # Reaction 187
+  rate-constant: {A: 1.2e+11, b: 0.0, Ea: 6750.0}
   note: Reaction 187
-- equation: C2H4 + C2H5O2 <=> C2H3 + C2H5O2H  # Reaction 188
+- equation: C2H4 + CH3O2 <=> C2H3 + CH3O2H  # Reaction 188
   rate-constant: {A: 3828.0, b: 3.059, Ea: 2.07986e+04}
   note: Reaction 188
-- equation: C2H4 + CH3 <=> C2H3 + CH4  # Reaction 189
-  duplicate: true
-  rate-constant: {A: 975.564, b: 2.947, Ea: 1.5148e+04}
+- equation: C2H4 + C2H5O2 <=> C2H3 + C2H5O2H  # Reaction 189
+  rate-constant: {A: 3828.0, b: 3.059, Ea: 2.07986e+04}
   note: Reaction 189
 - equation: C2H4 + CH3 <=> C2H3 + CH4  # Reaction 190
   duplicate: true
-  rate-constant: {A: 8.1297e-05, b: 4.417, Ea: 8835.8}
+  rate-constant: {A: 975.564, b: 2.947, Ea: 1.5148e+04}
   note: Reaction 190
-- equation: C2H4 + C2H5 <=> C2H3 + C2H6  # Reaction 191
+- equation: C2H4 + CH3 <=> C2H3 + CH4  # Reaction 191
   duplicate: true
-  rate-constant: {A: 487.782, b: 2.947, Ea: 1.5148e+04}
+  rate-constant: {A: 8.1297e-05, b: 4.417, Ea: 8835.8}
   note: Reaction 191
 - equation: C2H4 + C2H5 <=> C2H3 + C2H6  # Reaction 192
   duplicate: true
-  rate-constant: {A: 4.06485e-05, b: 4.417, Ea: 8835.8}
+  rate-constant: {A: 487.782, b: 2.947, Ea: 1.5148e+04}
   note: Reaction 192
-- equation: C2H4 + O <=> CH3 + HCO  # Reaction 193
-  rate-constant: {A: 5.708e+17, b: -1.713, Ea: 2887.76}
+- equation: C2H4 + C2H5 <=> C2H3 + C2H6  # Reaction 193
+  duplicate: true
+  rate-constant: {A: 4.06485e-05, b: 4.417, Ea: 8835.8}
   note: Reaction 193
-- equation: C2H4 + O <=> CH2CHO + H  # Reaction 194
-  rate-constant: {A: 3.005e+10, b: 0.795, Ea: 1952.53}
+- equation: C2H4 + O <=> CH3 + HCO  # Reaction 194
+  rate-constant: {A: 5.708e+17, b: -1.713, Ea: 2887.76}
   note: Reaction 194
-- equation: C2H4 + O <=> CH2 + CH2O  # Reaction 195
-  rate-constant: {A: 1.167e+08, b: 1.567, Ea: 3210.0}
+- equation: C2H4 + O <=> CH2CHO + H  # Reaction 195
+  rate-constant: {A: 3.005e+10, b: 0.795, Ea: 1952.53}
   note: Reaction 195
-- equation: C2H4 + O <=> CH2CO + H2  # Reaction 196
-  rate-constant: {A: 2.118e+16, b: -1.617, Ea: 2859.63}
+- equation: C2H4 + O <=> CH2 + CH2O  # Reaction 196
+  rate-constant: {A: 1.167e+08, b: 1.567, Ea: 3210.0}
   note: Reaction 196
-- equation: C2H4 + OH <=> CH2O + CH3  # Reaction 197
+- equation: C2H4 + O <=> CH2CO + H2  # Reaction 197
+  rate-constant: {A: 2.118e+16, b: -1.617, Ea: 2859.63}
+  note: Reaction 197
+- equation: C2H4 + OH <=> CH3 + CH2O  # Reaction 198
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 5.35, b: 2.92, Ea: -1732.7}
@@ -1883,8 +2010,8 @@ reactions:
   - {P: 1.0 atm, A: 1.78e+05, b: 1.68, Ea: 2060.5}
   - {P: 10.0 atm, A: 2.37e+09, b: 0.56, Ea: 6006.7}
   - {P: 100.0 atm, A: 2.76e+13, b: -0.5, Ea: 1.14551e+04}
-  note: Reaction 197
-- equation: C2H4 + OH <=> CH3CHO + H  # Reaction 198
+  note: Reaction 198
+- equation: C2H4 + OH <=> CH3CHO + H  # Reaction 199
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.37e-07, b: 5.3, Ea: -2050.6}
@@ -1893,16 +2020,16 @@ reactions:
   - {P: 1.0 atm, A: 0.0238, b: 3.91, Ea: 1722.7}
   - {P: 10.0 atm, A: 8.25e+08, b: 1.01, Ea: 1.05073e+04}
   - {P: 100.0 atm, A: 6.8e+09, b: 0.81, Ea: 1.38673e+04}
-  note: Reaction 198
-- equation: C2H2 + H (+M) <=> C2H3 (+M)  # Reaction 199
+  note: Reaction 199
+- equation: C2H2 + H (+M) <=> C2H3 (+M)  # Reaction 200
   type: falloff
   low-P-rate-constant: {A: 6.346e+31, b: -4.664, Ea: 3780.0}
   high-P-rate-constant: {A: 1.71e+10, b: 1.266, Ea: 2709.0}
   Troe: {A: 0.788, T3: -1.02e+04, T1: 1.0e-30}
-  efficiencies: {AR: 0.7, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0,
-    H2O: 6.0, HE: 0.7, N2: 1.4}
-  note: Reaction 199
-- equation: C2H3 + O2 <=> CH2CHO + O  # Reaction 200
+  efficiencies: {AR: 0.7, N2: 1.4, CO: 1.5, CO2: 2.0, H2: 2.0, CH4: 2.0,
+    C2H6: 3.0, H2O: 6.0, HE: 0.7}
+  note: Reaction 200
+- equation: C2H3 + O2 <=> CH2CHO + O  # Reaction 201
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 6.44e+20, b: -2.67, Ea: 6742.0}
@@ -1921,8 +2048,8 @@ reactions:
   - {P: 31.6 atm, A: 1.29e+09, b: 0.92, Ea: 1219.0}
   - {P: 100.0 atm, A: 8.34e+25, b: -3.8, Ea: 1.391e+04}
   - {P: 100.0 atm, A: 6.43e+07, b: 1.28, Ea: 1401.0}
-  note: Reaction 200
-- equation: C2H3 + O2 <=> C2H2 + HO2  # Reaction 201
+  note: Reaction 201
+- equation: C2H3 + O2 <=> C2H2 + HO2  # Reaction 202
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.08e+07, b: 1.28, Ea: 3322.0}
@@ -1941,8 +2068,8 @@ reactions:
   - {P: 31.6 atm, A: 4.47e+08, b: 0.0, Ea: 955.0}
   - {P: 100.0 atm, A: 1.06e+17, b: -1.45, Ea: 1.223e+04}
   - {P: 100.0 atm, A: 20.2, b: 2.94, Ea: 1847.0}
-  note: Reaction 201
-- equation: C2H3 + O2 <=> CH2CO + OH  # Reaction 202
+  note: Reaction 202
+- equation: C2H3 + O2 <=> CH2CO + OH  # Reaction 203
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 866.0, b: 2.41, Ea: 6061.0}
@@ -1961,8 +2088,8 @@ reactions:
   - {P: 31.6 atm, A: 1.19e-04, b: 4.21, Ea: 2043.0}
   - {P: 100.0 atm, A: 1.66e+10, b: 0.36, Ea: 1.201e+04}
   - {P: 100.0 atm, A: 1.3e-03, b: 3.97, Ea: 3414.0}
-  note: Reaction 202
-- equation: C2H3 + O2 <=> CH2O + HCO  # Reaction 203
+  note: Reaction 203
+- equation: C2H3 + O2 <=> CH2O + HCO  # Reaction 204
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.77e+36, b: -7.6, Ea: 1.264e+04}
@@ -1981,8 +2108,8 @@ reactions:
   - {P: 31.6 atm, A: 1.14e+69, b: -19.23, Ea: 1.476e+04}
   - {P: 100.0 atm, A: 3.03e+33, b: -6.28, Ea: 1.6e+04}
   - {P: 100.0 atm, A: 4.68e+10, b: 0.19, Ea: 830.6}
-  note: Reaction 203
-- equation: C2H3 + O2 => CH2O + CO + H  # Reaction 204
+  note: Reaction 204
+- equation: C2H3 + O2 => CH2O + H + CO  # Reaction 205
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 6.47e+36, b: -7.6, Ea: 1.264e+04}
@@ -2001,8 +2128,8 @@ reactions:
   - {P: 31.6 atm, A: 2.66e+69, b: -19.23, Ea: 1.476e+04}
   - {P: 100.0 atm, A: 7.07e+33, b: -6.28, Ea: 1.6e+04}
   - {P: 100.0 atm, A: 1.09e+11, b: 0.19, Ea: 830.6}
-  note: Reaction 204
-- equation: C2H3 + O2 <=> CH3O + CO  # Reaction 205
+  note: Reaction 205
+- equation: C2H3 + O2 <=> CO + CH3O  # Reaction 206
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 8.19e+18, b: -2.66, Ea: 3201.0}
@@ -2021,8 +2148,8 @@ reactions:
   - {P: 31.6 atm, A: 1.02e+72, b: -20.69, Ea: 1.586e+04}
   - {P: 100.0 atm, A: 5.79e+32, b: -6.45, Ea: 1.681e+04}
   - {P: 100.0 atm, A: 1.1e+09, b: 0.31, Ea: 1024.0}
-  note: Reaction 205
-- equation: C2H3 + O2 <=> CH3 + CO2  # Reaction 206
+  note: Reaction 206
+- equation: C2H3 + O2 <=> CO2 + CH3  # Reaction 207
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.37e+35, b: -7.76, Ea: 1.263e+04}
@@ -2041,40 +2168,40 @@ reactions:
   - {P: 31.6 atm, A: 1.4e+70, b: -20.11, Ea: 1.543e+04}
   - {P: 100.0 atm, A: 1.21e+32, b: -6.32, Ea: 1.619e+04}
   - {P: 100.0 atm, A: 9.21e+08, b: 0.25, Ea: 855.3}
-  note: Reaction 206
-- equation: C2H3 + H <=> C2H2 + H2  # Reaction 207
-  rate-constant: {A: 1.7e+14, b: 0.0, Ea: 0.0}
   note: Reaction 207
-- equation: C2H3 + CH3 <=> C2H2 + CH4  # Reaction 208
-  rate-constant: {A: 2.05e+13, b: 0.0, Ea: 0.0}
+- equation: C2H3 + H <=> C2H2 + H2  # Reaction 208
+  rate-constant: {A: 4.5e+13, b: 0.0, Ea: 0.0}
   note: Reaction 208
-- equation: 2 C2H3 <=> C2H2 + C2H4  # Reaction 209
-  rate-constant: {A: 1.45e+13, b: 0.0, Ea: 0.0}
+- equation: C2H3 + CH3 <=> C2H2 + CH4  # Reaction 209
+  rate-constant: {A: 2.05e+13, b: 0.0, Ea: 0.0}
   note: Reaction 209
-- equation: C2H3 + HO2 => CH2CHO + OH  # Reaction 210
-  rate-constant: {A: 3.011e+13, b: 0.0, Ea: 0.0}
+- equation: C2H3 + C2H3 <=> C2H2 + C2H4  # Reaction 210
+  rate-constant: {A: 1.45e+13, b: 0.0, Ea: 0.0}
   note: Reaction 210
-- equation: C2H3 + O <=> CH2CHO  # Reaction 211
-  rate-constant: {A: 1.03e+13, b: 0.2, Ea: -427.0}
+- equation: C2H3 + HO2 => CH2CHO + OH  # Reaction 211
+  rate-constant: {A: 3.011e+13, b: 0.0, Ea: 0.0}
   note: Reaction 211
-- equation: C2H3 + O <=> C2H2 + OH  # Reaction 212
-  rate-constant: {A: 1.03e+12, b: 0.2, Ea: -427.0}
+- equation: C2H3 + O <=> CH2CHO  # Reaction 212
+  rate-constant: {A: 1.03e+13, b: 0.2, Ea: -427.0}
   note: Reaction 212
-- equation: C2H3 + HCO <=> C2H4 + CO  # Reaction 213
-  rate-constant: {A: 9.033e+13, b: 0.0, Ea: 0.0}
+- equation: C2H3 + O <=> C2H2 + OH  # Reaction 213
+  rate-constant: {A: 1.03e+12, b: 0.2, Ea: -427.0}
   note: Reaction 213
-- equation: C2H2 + O2 <=> 2 HCO  # Reaction 214
+- equation: C2H3 + HCO <=> C2H4 + CO  # Reaction 214
+  rate-constant: {A: 9.033e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 214
+- equation: C2H2 + O2 <=> HCO + HCO  # Reaction 215
   duplicate: true
   rate-constant: {A: 6.1e+12, b: 0.0, Ea: 5.325e+04}
-  note: Reaction 214
-- equation: C2H2 + O2 <=> 2 HCO  # Reaction 215
+  note: Reaction 215
+- equation: C2H2 + O2 <=> HCO + HCO  # Reaction 216
   duplicate: true
   rate-constant: {A: 1.7e+07, b: 1.67, Ea: 7.096e+04}
-  note: Reaction 215
-- equation: C2H2 + CH3O2 <=> CH2CHO + CH2O  # Reaction 216
-  rate-constant: {A: 4.458e-03, b: 4.301, Ea: 9043.02}
   note: Reaction 216
-- equation: C2H2 + OH <=> CH2CO + H  # Reaction 217
+- equation: C2H2 + CH3O2 <=> CH2O + CH2CHO  # Reaction 217
+  rate-constant: {A: 4.458e-03, b: 4.301, Ea: 9043.02}
+  note: Reaction 217
+- equation: C2H2 + OH <=> CH2CO + H  # Reaction 218
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1578.0, b: 2.56, Ea: -844.5}
@@ -2083,8 +2210,8 @@ reactions:
   - {P: 1.0 atm, A: 7.528e+06, b: 1.55, Ea: 2106.0}
   - {P: 10.0 atm, A: 5.101e+06, b: 1.65, Ea: 3400.0}
   - {P: 100.0 atm, A: 1.457e+04, b: 2.45, Ea: 4477.0}
-  note: Reaction 217
-- equation: C2H2 + OH <=> CH3 + CO  # Reaction 218
+  note: Reaction 218
+- equation: C2H2 + OH <=> CH3 + CO  # Reaction 219
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 4.757e+05, b: 1.68, Ea: -329.8}
@@ -2093,14 +2220,14 @@ reactions:
   - {P: 1.0 atm, A: 1.277e+09, b: 0.73, Ea: 2579.0}
   - {P: 10.0 atm, A: 4.312e+08, b: 0.92, Ea: 3736.0}
   - {P: 100.0 atm, A: 8.25e+05, b: 1.77, Ea: 4697.0}
-  note: Reaction 218
-- equation: C2H2 + O <=> CH2 + CO  # Reaction 219
-  rate-constant: {A: 1.05e+08, b: 1.35, Ea: 1690.0}
   note: Reaction 219
-- equation: C2H2 + O <=> H + HCCO  # Reaction 220
-  rate-constant: {A: 4.43e+11, b: 0.5, Ea: 2828.5}
+- equation: C2H2 + O <=> CH2 + CO  # Reaction 220
+  rate-constant: {A: 1.05e+08, b: 1.35, Ea: 1690.0}
   note: Reaction 220
-- equation: C2H2 + HO2 <=> CH2CHO + O  # Reaction 221
+- equation: C2H2 + O <=> HCCO + H  # Reaction 221
+  rate-constant: {A: 4.43e+11, b: 0.5, Ea: 2828.5}
+  note: Reaction 221
+- equation: C2H2 + HO2 <=> CH2CHO + O  # Reaction 222
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 5.5e+06, b: 1.19, Ea: 1.288e+04}
@@ -2119,8 +2246,8 @@ reactions:
   - {P: 31.6 atm, A: 1.95, b: 3.17, Ea: 1.174e+04}
   - {P: 100.0 atm, A: 5.78e+18, b: -2.09, Ea: 2.435e+04}
   - {P: 100.0 atm, A: 0.11, b: 3.52, Ea: 1.198e+04}
-  note: Reaction 221
-- equation: C2H2 + HO2 <=> CH2CO + OH  # Reaction 222
+  note: Reaction 222
+- equation: C2H2 + HO2 <=> CH2CO + OH  # Reaction 223
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 6.25e-07, b: 4.75, Ea: 1.553e+04}
@@ -2139,8 +2266,8 @@ reactions:
   - {P: 31.6 atm, A: 6.87e-14, b: 6.67, Ea: 1.313e+04}
   - {P: 100.0 atm, A: 3580.0, b: 1.97, Ea: 2.301e+04}
   - {P: 100.0 atm, A: 6.63e-12, b: 6.15, Ea: 1.473e+04}
-  note: Reaction 222
-- equation: C2H2 + HO2 <=> CH2O + HCO  # Reaction 223
+  note: Reaction 223
+- equation: C2H2 + HO2 <=> CH2O + HCO  # Reaction 224
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 3.9e+13, b: -1.17, Ea: 1.375e+04}
@@ -2159,8 +2286,8 @@ reactions:
   - {P: 31.6 atm, A: 1.79e+04, b: 1.7, Ea: 1.125e+04}
   - {P: 100.0 atm, A: 2.47e+16, b: -1.7, Ea: 2.003e+04}
   - {P: 100.0 atm, A: 4.32e-06, b: 4.31, Ea: 6829.0}
-  note: Reaction 223
-- equation: C2H2 + HO2 => CH2O + CO + H  # Reaction 224
+  note: Reaction 224
+- equation: C2H2 + HO2 => CH2O + H + CO  # Reaction 225
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 9.1e+13, b: -1.17, Ea: 1.375e+04}
@@ -2179,8 +2306,8 @@ reactions:
   - {P: 31.6 atm, A: 4.19e+04, b: 1.7, Ea: 1.125e+04}
   - {P: 100.0 atm, A: 5.77e+16, b: -1.7, Ea: 2.003e+04}
   - {P: 100.0 atm, A: 1.01e-05, b: 4.31, Ea: 6829.0}
-  note: Reaction 224
-- equation: C2H2 + HO2 <=> CH3O + CO  # Reaction 225
+  note: Reaction 225
+- equation: C2H2 + HO2 <=> CO + CH3O  # Reaction 226
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 3.54e+11, b: 0.0, Ea: 4.951e+04}
@@ -2198,8 +2325,8 @@ reactions:
   - {P: 31.6 atm, A: 8.11, b: 2.3, Ea: 1.056e+04}
   - {P: 100.0 atm, A: 1.17e+18, b: -2.57, Ea: 2.236e+04}
   - {P: 100.0 atm, A: 6.86e-04, b: 3.42, Ea: 9329.0}
-  note: Reaction 225
-- equation: C2H2 + HO2 <=> CH3 + CO2  # Reaction 226
+  note: Reaction 226
+- equation: C2H2 + HO2 <=> CO2 + CH3  # Reaction 227
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.15e-07, b: 4.31, Ea: 4614.0}
@@ -2218,56 +2345,56 @@ reactions:
   - {P: 31.6 atm, A: 289.0, b: 1.79, Ea: 1.124e+04}
   - {P: 100.0 atm, A: 1.71e+15, b: -1.8, Ea: 2.037e+04}
   - {P: 100.0 atm, A: 3.9e-07, b: 4.21, Ea: 7314.0}
-  note: Reaction 226
-- equation: CH3CHO (+M) <=> CH3 + HCO (+M)  # Reaction 227
+  note: Reaction 227
+- equation: CH3CHO (+M) <=> CH3 + HCO (+M)  # Reaction 228
   type: falloff
   low-P-rate-constant: {A: 1.144e+59, b: -11.3, Ea: 9.59125e+04}
   high-P-rate-constant: {A: 2.72e+22, b: -1.74, Ea: 8.6355e+04}
   Troe: {A: 0.183, T3: 462.0, T1: 1.6773e+05, T2: 1.58e+06}
-  note: Reaction 227
-- equation: CH3CHO <=> CH4 + CO  # Reaction 228
+  note: Reaction 228
+- equation: CH3CHO <=> CH4 + CO  # Reaction 229
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.05 atm, A: 5.124e+45, b: -9.85, Ea: 8.9018e+04}
   - {P: 0.1 atm, A: 1.438e+45, b: -9.65, Ea: 8.7925e+04}
   - {P: 1.0 atm, A: 1.867e+45, b: -9.43, Ea: 8.9415e+04}
   - {P: 10.0 atm, A: 1.639e+45, b: -9.1, Ea: 9.2793e+04}
-  note: Reaction 228
-- equation: CH3CHO <=> CH2CO + H2  # Reaction 229
+  note: Reaction 229
+- equation: CH3CHO <=> CH2CO + H2  # Reaction 230
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.05 atm, A: 3.979e+44, b: -10.07, Ea: 8.7428e+04}
   - {P: 0.1 atm, A: 7.38e+44, b: -10.05, Ea: 8.8422e+04}
   - {P: 1.0 atm, A: 8.544e+44, b: -9.77, Ea: 9.0905e+04}
   - {P: 10.0 atm, A: 2.219e+45, b: -9.55, Ea: 9.4879e+04}
-  note: Reaction 229
-- equation: CH3CHO + H <=> CH2CHO + H2  # Reaction 230
-  rate-constant: {A: 1.05e+05, b: 2.5, Ea: 8041.0}
   note: Reaction 230
-- equation: CH3CHO + OH <=> CH2CHO + H2O  # Reaction 231
-  rate-constant: {A: 8.5e+13, b: 0.0, Ea: 5313.0}
+- equation: CH3CHO + H <=> CH2CHO + H2  # Reaction 231
+  rate-constant: {A: 1.05e+05, b: 2.5, Ea: 8041.0}
   note: Reaction 231
-- equation: CH3CHO + HO2 <=> CH2CHO + H2O2  # Reaction 232
-  rate-constant: {A: 1.1e+13, b: 0.0, Ea: 2.3248e+04}
+- equation: CH3CHO + OH <=> CH2CHO + H2O  # Reaction 232
+  rate-constant: {A: 8.5e+13, b: 0.0, Ea: 5313.0}
   note: Reaction 232
-- equation: CH3 + CH3CHO <=> CH2CHO + CH4  # Reaction 233
-  rate-constant: {A: 1.437, b: 3.7, Ea: 8857.0}
+- equation: CH3CHO + HO2 <=> CH2CHO + H2O2  # Reaction 233
+  rate-constant: {A: 1.1e+13, b: 0.0, Ea: 2.3248e+04}
   note: Reaction 233
-- equation: CH3CHO + CH3O2 <=> CH2CHO + CH3O2H  # Reaction 234
-  duplicate: true
-  rate-constant: {A: 8.23e-03, b: 4.2759, Ea: 1.6817e+04}
+- equation: CH3CHO + CH3 <=> CH2CHO + CH4  # Reaction 234
+  rate-constant: {A: 1.437, b: 3.7, Ea: 8857.0}
   note: Reaction 234
 - equation: CH3CHO + CH3O2 <=> CH2CHO + CH3O2H  # Reaction 235
   duplicate: true
-  rate-constant: {A: 7.08e-09, b: 5.6571, Ea: 1.1699e+04}
+  rate-constant: {A: 8.23e-03, b: 4.2759, Ea: 1.6817e+04}
   note: Reaction 235
-- equation: CH2CHO + HO2 => CH2O + CO + H2O  # Reaction 236
-  rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
+- equation: CH3CHO + CH3O2 <=> CH2CHO + CH3O2H  # Reaction 236
+  duplicate: true
+  rate-constant: {A: 7.08e-09, b: 5.6571, Ea: 1.1699e+04}
   note: Reaction 236
-- equation: CH2CHO + HO2 => CH2O + HCO + OH  # Reaction 237
-  rate-constant: {A: 4.0e+13, b: 0.0, Ea: 0.0}
+- equation: CH2CHO + HO2 => CO + CH2O + H2O  # Reaction 237
+  rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 237
-- equation: CH2CHO <=> CH2CO + H  # Reaction 238
+- equation: CH2CHO + HO2 => HCO + CH2O + OH  # Reaction 238
+  rate-constant: {A: 4.0e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 238
+- equation: CH2CHO <=> H + CH2CO  # Reaction 239
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.39e+25, b: -4.8, Ea: 4.3424e+04}
@@ -2276,8 +2403,8 @@ reactions:
   - {P: 1.0 atm, A: 1.32e+34, b: -6.57, Ea: 4.9454e+04}
   - {P: 10.0 atm, A: 3.46e+36, b: -6.92, Ea: 5.2979e+04}
   - {P: 100.0 atm, A: 1.18e+36, b: -6.48, Ea: 5.5171e+04}
-  note: Reaction 238
-- equation: CH2CHO <=> CH3 + CO  # Reaction 239
+  note: Reaction 239
+- equation: CH2CHO <=> CH3 + CO  # Reaction 240
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.16e+30, b: -6.07, Ea: 4.1332e+04}
@@ -2286,8 +2413,8 @@ reactions:
   - {P: 1.0 atm, A: 6.51e+34, b: -6.87, Ea: 4.7191e+04}
   - {P: 10.0 atm, A: 2.15e+35, b: -6.67, Ea: 4.9548e+04}
   - {P: 100.0 atm, A: 2.23e+33, b: -5.97, Ea: 5.0448e+04}
-  note: Reaction 239
-- equation: CH2CHO + H <=> CH3 + HCO  # Reaction 240
+  note: Reaction 240
+- equation: CH2CHO + H <=> CH3 + HCO  # Reaction 241
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.001 atm, A: 1.4865e+17, b: -0.903, Ea: 3023.5}
@@ -2296,60 +2423,60 @@ reactions:
   - {P: 1.0 atm, A: 1.9282e+22, b: -2.3, Ea: 7692.7}
   - {P: 10.0 atm, A: 2.7876e+25, b: -3.1, Ea: 1.24544e+04}
   - {P: 100.0 atm, A: 7.4673e+20, b: -1.693, Ea: 1.34293e+04}
-  note: Reaction 240
-- equation: CH2CHO + OH <=> CH2CO + H2O  # Reaction 241
-  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 241
-- equation: CH2CHO + OH <=> CH2OH + HCO  # Reaction 242
-  rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
+- equation: CH2CHO + OH <=> CH2CO + H2O  # Reaction 242
+  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 242
-- equation: CH2CHO + O <=> CH2O + HCO  # Reaction 243
-  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
+- equation: CH2CHO + OH <=> CH2OH + HCO  # Reaction 243
+  rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 243
-- equation: CH2CHO + O2 <=> CH2CO + HO2  # Reaction 244
+- equation: CH2CHO + O <=> CH2O + HCO  # Reaction 244
+  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 244
+- equation: CH2CHO + O2 <=> CH2CO + HO2  # Reaction 245
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.88e+05, b: 2.37, Ea: 2.373e+04}
   - {P: 0.1 atm, A: 1.88e+05, b: 2.37, Ea: 2.737e+04}
   - {P: 1.0 atm, A: 2.51e+05, b: 2.33, Ea: 2.38e+04}
   - {P: 10.0 atm, A: 7.05e+07, b: 1.63, Ea: 2.529e+04}
-  note: Reaction 244
-- equation: CH2CHO + O2 => CH2O + CO + OH  # Reaction 245
+  note: Reaction 245
+- equation: CH2CHO + O2 => CH2O + CO + OH  # Reaction 246
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.68e+17, b: -1.84, Ea: 6530.0}
   - {P: 0.1 atm, A: 1.52e+20, b: -2.58, Ea: 8980.0}
   - {P: 1.0 atm, A: 1.65e+19, b: -2.22, Ea: 1.034e+04}
   - {P: 10.0 atm, A: 8.953e+13, b: -0.6, Ea: 1.012e+04}
-  note: Reaction 245
-- equation: CH2 + CO (+M) <=> CH2CO (+M)  # Reaction 246
+  note: Reaction 246
+- equation: CH2 + CO (+M) <=> CH2CO (+M)  # Reaction 247
   type: falloff
   low-P-rate-constant: {A: 2.69e+33, b: -5.11, Ea: 7095.0}
   high-P-rate-constant: {A: 8.1e+11, b: 0.5, Ea: 4510.0}
   Troe: {A: 0.5907, T3: 275.0, T1: 1226.0, T2: 5185.0}
-  efficiencies: {AR: 0.7, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0,
-    H2O: 6.0, HE: 0.7}
-  note: Reaction 246
-- equation: CH2CO + H <=> H2 + HCCO  # Reaction 247
-  rate-constant: {A: 1.401e+15, b: -0.171, Ea: 8783.2}
+  efficiencies: {AR: 0.7, HE: 0.7, CO: 1.5, H2: 2.0, CH4: 2.0, CO2: 2.0,
+    C2H6: 3.0, H2O: 6.0}
   note: Reaction 247
-- equation: CH2CO + OH => H2O + HCCO  # Reaction 248
+- equation: CH2CO + H <=> HCCO + H2  # Reaction 248
+  rate-constant: {A: 1.401e+15, b: -0.171, Ea: 8783.2}
+  note: Reaction 248
+- equation: CH2CO + OH => HCCO + H2O  # Reaction 249
   duplicate: true
   rate-constant: {A: 3.93e+04, b: 2.45, Ea: 4524.0}
-  note: Reaction 248
-- equation: CH2CO + OH => H2O + HCCO  # Reaction 249
+  note: Reaction 249
+- equation: CH2CO + OH => HCCO + H2O  # Reaction 250
   duplicate: true
   rate-constant: {A: 260.0, b: 2.7, Ea: 1279.0}
-  note: Reaction 249
-- equation: CH2CO + OH <=> CH2OH + CO  # Reaction 250
-  duplicate: true
-  rate-constant: {A: 3.5e+07, b: 1.41, Ea: -1249.0}
   note: Reaction 250
 - equation: CH2CO + OH <=> CH2OH + CO  # Reaction 251
   duplicate: true
-  rate-constant: {A: 4.09e+06, b: 1.76, Ea: 2088.0}
+  rate-constant: {A: 3.5e+07, b: 1.41, Ea: -1249.0}
   note: Reaction 251
-- equation: CH2CO + OH => CH3 + CO2  # Reaction 252
+- equation: CH2CO + OH <=> CH2OH + CO  # Reaction 252
+  duplicate: true
+  rate-constant: {A: 4.09e+06, b: 1.76, Ea: 2088.0}
+  note: Reaction 252
+- equation: CH2CO + OH => CH3 + CO2  # Reaction 253
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.0001 atm, A: 1.17e+12, b: -0.11, Ea: 36.7}
@@ -2368,44 +2495,44 @@ reactions:
   - {P: 50.0 atm, A: 990.0, b: 2.38, Ea: 196.4}
   - {P: 100.0 atm, A: 9.59e+21, b: -2.66, Ea: 1.667e+04}
   - {P: 100.0 atm, A: 26.7, b: 2.83, Ea: 3.0}
-  note: Reaction 252
-- equation: CH2CO + H <=> CH3 + CO  # Reaction 253
-  rate-constant: {A: 7.8e+08, b: 1.45, Ea: 2780.0}
   note: Reaction 253
-- equation: CH2CO + O2 => CH2O + CO2  # Reaction 254
-  rate-constant: {A: 1.0e+14, b: 0.0, Ea: 3.7e+04}
+- equation: CH2CO + H <=> CH3 + CO  # Reaction 254
+  rate-constant: {A: 7.8e+08, b: 1.45, Ea: 2780.0}
   note: Reaction 254
-- equation: CH2CO + O2 => CO + HCO + OH  # Reaction 255
-  rate-constant: {A: 3.0e+14, b: 0.0, Ea: 4.0e+04}
+- equation: O2 + CH2CO => CO2 + CH2O  # Reaction 255
+  rate-constant: {A: 1.0e+14, b: 0.0, Ea: 3.7e+04}
   note: Reaction 255
-- equation: CH2CO + O2 => HCCO + HO2  # Reaction 256
-  rate-constant: {A: 1.36e+07, b: 2.0, Ea: 5.45264e+04}
+- equation: O2 + CH2CO => OH + CO + HCO  # Reaction 256
+  rate-constant: {A: 3.0e+14, b: 0.0, Ea: 4.0e+04}
   note: Reaction 256
-- equation: CH2CO + O <=> CH2 + CO2  # Reaction 257
-  rate-constant: {A: 1.8e+12, b: 0.0, Ea: 1350.0}
+- equation: O2 + CH2CO => HO2 + HCCO  # Reaction 257
+  rate-constant: {A: 1.36e+07, b: 2.0, Ea: 5.452643e+04}
   note: Reaction 257
-- equation: CH2CO + CH3 <=> C2H5 + CO  # Reaction 258
-  rate-constant: {A: 4.769e+04, b: 2.312, Ea: 9468.0}
+- equation: CH2CO + O <=> CO2 + CH2  # Reaction 258
+  rate-constant: {A: 1.8e+12, b: 0.0, Ea: 1350.0}
   note: Reaction 258
-- equation: HCCO + O2 => 2 CO + OH  # Reaction 259
-  rate-constant: {A: 2.865e+11, b: -0.02, Ea: 1020.0}
+- equation: CH2CO + CH3 <=> C2H5 + CO  # Reaction 259
+  rate-constant: {A: 4.769e+04, b: 2.312, Ea: 9468.0}
   note: Reaction 259
-- equation: HCCO + O2 => CO + CO2 + H  # Reaction 260
-  rate-constant: {A: 7.17e+12, b: -0.142, Ea: 1150.0}
+- equation: HCCO + O2 => OH + CO + CO  # Reaction 260
+  rate-constant: {A: 2.865e+11, b: -0.02, Ea: 1020.0}
   note: Reaction 260
-- equation: HCCO + O2 => CO + HCO + O  # Reaction 261
-  rate-constant: {A: 327.0, b: 2.692, Ea: 3541.0}
+- equation: HCCO + O2 => CO2 + CO + H  # Reaction 261
+  rate-constant: {A: 7.17e+12, b: -0.142, Ea: 1150.0}
   note: Reaction 261
-- equation: HCCO + OH <=> CH2CO + O  # Reaction 262
-  rate-constant: {A: 1.265e+06, b: 1.99, Ea: 1.128e+04}
+- equation: HCCO + O2 => HCO + CO + O  # Reaction 262
+  rate-constant: {A: 327.0, b: 2.692, Ea: 3541.0}
   note: Reaction 262
-- equation: HCCO + OH <=> CH2O + CO  # Reaction 263
+- equation: HCCO + OH <=> CH2CO + O  # Reaction 263
+  rate-constant: {A: 1.265e+06, b: 1.99, Ea: 1.128e+04}
+  note: Reaction 263
+- equation: HCCO + OH <=> CH2O + CO  # Reaction 264
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 1.0 atm, A: 1.187e+21, b: -2.459, Ea: 2527.6}
   - {P: 100.0 atm, A: 1.1e+08, b: 0.11, Ea: 52.0}
-  note: Reaction 263
-- equation: HCCO + OH => 2 CO + 2 H  # Reaction 264
+  note: Reaction 264
+- equation: HCCO + OH => H + CO + CO + H  # Reaction 265
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.632e+08, b: 1.41, Ea: 845.0}
@@ -2413,8 +2540,8 @@ reactions:
   - {P: 1.0 atm, A: 2.638e+08, b: 1.41, Ea: 849.0}
   - {P: 10.0 atm, A: 2.963e+08, b: 1.4, Ea: 917.0}
   - {P: 100.0 atm, A: 8.19e+08, b: 1.28, Ea: 1531.0}
-  note: Reaction 264
-- equation: HCCO + OH <=> CH2 + CO2  # Reaction 265
+  note: Reaction 265
+- equation: HCCO + OH <=> CO2 + CH2  # Reaction 266
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.018e+19, b: -2.08, Ea: 44.0}
@@ -2423,126 +2550,126 @@ reactions:
   - {P: 1.0 atm, A: 1.47e+27, b: -4.654, Ea: 2176.2}
   - {P: 1.0 atm, A: 2.082e+20, b: -2.415, Ea: 2101.0}
   - {P: 10.0 atm, A: 2.126e+24, b: -3.6, Ea: 1997.1}
-  note: Reaction 265
-- equation: HCCO + O => 2 CO + H  # Reaction 266
-  rate-constant: {A: 1.6e+14, b: 0.0, Ea: 0.0}
   note: Reaction 266
-- equation: CH2 + HCCO <=> C2H3 + CO  # Reaction 267
-  rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
+- equation: HCCO + O => H + 2 CO  # Reaction 267
+  rate-constant: {A: 1.6e+14, b: 0.0, Ea: 0.0}
   note: Reaction 267
-- equation: H + HCCO <=> CH2 + CO  # Reaction 268
-  rate-constant: {A: 1.05e+04, b: 2.77, Ea: 1463.0}
-  note: Reaction 268
-- equation: 2 HCCO => C2H2 + 2 CO  # Reaction 269
+- equation: HCCO + CH2 <=> C2H3 + CO  # Reaction 268
   rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 268
+- equation: HCCO + H <=> CH2 + CO  # Reaction 269
+  rate-constant: {A: 1.05e+04, b: 2.77, Ea: 1463.0}
   note: Reaction 269
-- equation: CH3CHO + H <=> C2H5O  # Reaction 270
-  rate-constant: {A: 4.61e+07, b: 1.71, Ea: 7090.0}
+- equation: HCCO + HCCO => C2H2 + CO + CO  # Reaction 270
+  rate-constant: {A: 1.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 270
-- equation: C2H5O (+M) <=> CH2O + CH3 (+M)  # Reaction 271
+- equation: CH3CHO + H <=> C2H5O  # Reaction 271
+  rate-constant: {A: 4.61e+07, b: 1.71, Ea: 7090.0}
+  note: Reaction 271
+- equation: C2H5O (+M) <=> CH3 + CH2O (+M)  # Reaction 272
   type: falloff
   low-P-rate-constant: {A: 4.7e+25, b: -3.0, Ea: 1.6532e+04}
   high-P-rate-constant: {A: 6.3e+10, b: 0.93, Ea: 1.7098e+04}
   Troe: {A: 0.426, T3: 0.3, T1: 2278.0, T2: 1.0e+05}
-  note: Reaction 271
-- equation: C2H5O + O2 <=> CH3CHO + HO2  # Reaction 272
-  rate-constant: {A: 4.28e+10, b: 0.0, Ea: 1097.0}
   note: Reaction 272
-- equation: CH3O + HCO <=> CH3OH + CO  # Reaction 273
-  rate-constant: {A: 9.0e+13, b: 0.0, Ea: 0.0}
+- equation: C2H5O + O2 <=> CH3CHO + HO2  # Reaction 273
+  rate-constant: {A: 4.28e+10, b: 0.0, Ea: 1097.0}
   note: Reaction 273
-- equation: C3H8 (+M) <=> C2H5 + CH3 (+M)  # Reaction 274
+- equation: CH3O + HCO <=> CH3OH + CO  # Reaction 274
+  rate-constant: {A: 9.0e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 274
+- equation: C3H8 (+M) <=> CH3 + C2H5 (+M)  # Reaction 275
   type: falloff
   low-P-rate-constant: {A: 5.64e+74, b: -15.74, Ea: 9.8714e+04}
   high-P-rate-constant: {A: 1.29e+37, b: -5.84, Ea: 9.738e+04}
   Troe: {A: 0.31, T3: 50.0, T1: 3000.0, T2: 9000.0}
-  efficiencies: {C2H6: 4.3, CH4: 2.9, CO: 2.2, CO2: 2.9, H2: 3.0, H2O: 9.0,
-    HE: 0.7, N2: 1.5}
-  note: Reaction 274
-- equation: H + NC3H7 (+M) <=> C3H8 (+M)  # Reaction 275
+  efficiencies: {H2: 3.0, H2O: 9.0, CO: 2.2, CO2: 2.9, CH4: 2.9, C2H6: 4.3,
+    N2: 1.5, HE: 0.7}
+  note: Reaction 275
+- equation: NC3H7 + H (+M) <=> C3H8 (+M)  # Reaction 276
   type: falloff
   low-P-rate-constant: {A: 3.01e+48, b: -9.32, Ea: 5833.6}
   high-P-rate-constant: {A: 3.6e+13, b: 0.0, Ea: 0.0}
   Troe: {A: 0.498, T3: 1314.0, T1: 1314.0, T2: 5.0e+04}
-  efficiencies: {AR: 0.7, C2H6: 3.0, CH4: 2.0, CO: 1.5, CO2: 2.0, H2: 2.0,
-    H2O: 6.0}
-  note: Reaction 275
-- equation: H + IC3H7 <=> C3H8  # Reaction 276
-  rate-constant: {A: 1.66e+13, b: 0.22, Ea: 0.0}
+  efficiencies: {H2: 2.0, H2O: 6.0, CH4: 2.0, CO: 1.5, CO2: 2.0, C2H6: 3.0,
+    AR: 0.7}
   note: Reaction 276
-- equation: C3H8 + IC3H7 <=> C3H8 + NC3H7  # Reaction 277
-  rate-constant: {A: 8.44e-03, b: 4.2, Ea: 8724.0}
+- equation: IC3H7 + H <=> C3H8  # Reaction 277
+  rate-constant: {A: 1.66e+13, b: 0.22, Ea: 0.0}
   note: Reaction 277
-- equation: C3H8 + O2 <=> HO2 + NC3H7  # Reaction 278
-  rate-constant: {A: 3.97e+13, b: 0.0, Ea: 5.09e+04}
+- equation: C3H8 + IC3H7 <=> NC3H7 + C3H8  # Reaction 278
+  rate-constant: {A: 8.44e-03, b: 4.2, Ea: 8724.0}
   note: Reaction 278
-- equation: C3H8 + H <=> H2 + NC3H7  # Reaction 279
-  rate-constant: {A: 7.7e+06, b: 2.25, Ea: 7428.0}
+- equation: C3H8 + O2 <=> NC3H7 + HO2  # Reaction 279
+  rate-constant: {A: 3.97e+13, b: 0.0, Ea: 5.09e+04}
   note: Reaction 279
-- equation: C3H8 + H <=> H2 + IC3H7  # Reaction 280
-  rate-constant: {A: 6.1e+06, b: 2.22, Ea: 4960.0}
+- equation: C3H8 + H <=> NC3H7 + H2  # Reaction 280
+  rate-constant: {A: 7.7e+06, b: 2.25, Ea: 7428.0}
   note: Reaction 280
-- equation: C3H8 + O <=> NC3H7 + OH  # Reaction 281
-  rate-constant: {A: 3.71e+06, b: 2.4, Ea: 5505.0}
+- equation: C3H8 + H <=> IC3H7 + H2  # Reaction 281
+  rate-constant: {A: 6.1e+06, b: 2.22, Ea: 4960.0}
   note: Reaction 281
-- equation: C3H8 + OH <=> H2O + NC3H7  # Reaction 282
-  rate-constant: {A: 6.86508e+06, b: 2.0, Ea: 677.309}
+- equation: C3H8 + O <=> NC3H7 + OH  # Reaction 282
+  rate-constant: {A: 3.71e+06, b: 2.4, Ea: 5505.0}
   note: Reaction 282
-- equation: C3H8 + OH <=> H2O + IC3H7  # Reaction 283
-  rate-constant: {A: 5.3e+06, b: 1.93, Ea: -241.0}
+- equation: C3H8 + OH <=> NC3H7 + H2O  # Reaction 283
+  rate-constant: {A: 6.86508e+06, b: 2.0, Ea: 677.3087}
   note: Reaction 283
-- equation: C3H8 + HO2 <=> H2O2 + NC3H7  # Reaction 284
-  rate-constant: {A: 0.2704, b: 4.125, Ea: 1.5176e+04}
+- equation: C3H8 + OH <=> IC3H7 + H2O  # Reaction 284
+  rate-constant: {A: 5.3e+06, b: 1.93, Ea: -241.0}
   note: Reaction 284
-- equation: C3H8 + HO2 <=> H2O2 + IC3H7  # Reaction 285
-  rate-constant: {A: 6.324, b: 3.67, Ea: 1.3416e+04}
+- equation: C3H8 + HO2 <=> NC3H7 + H2O2  # Reaction 285
+  rate-constant: {A: 0.2704, b: 4.125, Ea: 1.5176e+04}
   note: Reaction 285
-- equation: C3H8 + CH3 <=> CH4 + IC3H7  # Reaction 286
-  rate-constant: {A: 1.51, b: 3.46, Ea: 5480.0}
+- equation: C3H8 + HO2 <=> IC3H7 + H2O2  # Reaction 286
+  rate-constant: {A: 6.324, b: 3.67, Ea: 1.3416e+04}
   note: Reaction 286
-- equation: C3H8 + CH3 <=> CH4 + NC3H7  # Reaction 287
-  rate-constant: {A: 34.5, b: 3.44, Ea: 1.04e+04}
+- equation: C3H8 + CH3 <=> IC3H7 + CH4  # Reaction 287
+  rate-constant: {A: 1.51, b: 3.46, Ea: 5480.0}
   note: Reaction 287
-- equation: C2H3 + C3H8 <=> C2H4 + NC3H7  # Reaction 288
-  rate-constant: {A: 840.0, b: 3.05, Ea: 6000.0}
+- equation: C3H8 + CH3 <=> NC3H7 + CH4  # Reaction 288
+  rate-constant: {A: 34.5, b: 3.44, Ea: 1.04e+04}
   note: Reaction 288
-- equation: C2H5 + C3H8 <=> C2H6 + NC3H7  # Reaction 289
-  rate-constant: {A: 0.3132, b: 3.76, Ea: 9585.8}
+- equation: C3H8 + C2H3 <=> NC3H7 + C2H4  # Reaction 289
+  rate-constant: {A: 840.0, b: 3.05, Ea: 6000.0}
   note: Reaction 289
-- equation: C3H8 + CH3O2 <=> CH3O2H + NC3H7  # Reaction 290
-  rate-constant: {A: 6.71, b: 3.72, Ea: 1.69e+04}
+- equation: C3H8 + C2H5 <=> NC3H7 + C2H6  # Reaction 290
+  rate-constant: {A: 0.3132, b: 3.76, Ea: 9585.8}
   note: Reaction 290
-- equation: C2H5O2 + C3H8 <=> C2H5O2H + NC3H7  # Reaction 291
-  rate-constant: {A: 7.14, b: 3.65, Ea: 1.71e+04}
+- equation: C3H8 + CH3O2 <=> NC3H7 + CH3O2H  # Reaction 291
+  rate-constant: {A: 6.71, b: 3.72, Ea: 1.69e+04}
   note: Reaction 291
-- equation: C3H8 + O2 <=> HO2 + IC3H7  # Reaction 292
-  rate-constant: {A: 3.97e+13, b: 0.0, Ea: 4.77e+04}
+- equation: C3H8 + C2H5O2 <=> NC3H7 + C2H5O2H  # Reaction 292
+  rate-constant: {A: 7.14, b: 3.65, Ea: 1.71e+04}
   note: Reaction 292
-- equation: C3H8 + O <=> IC3H7 + OH  # Reaction 293
-  rate-constant: {A: 5.49e+05, b: 2.5, Ea: 3140.0}
+- equation: C3H8 + O2 <=> IC3H7 + HO2  # Reaction 293
+  rate-constant: {A: 3.97e+13, b: 0.0, Ea: 4.77e+04}
   note: Reaction 293
-- equation: C2H3 + C3H8 <=> C2H4 + IC3H7  # Reaction 294
-  rate-constant: {A: 1020.0, b: 2.92, Ea: 4200.0}
+- equation: C3H8 + O <=> IC3H7 + OH  # Reaction 294
+  rate-constant: {A: 5.49e+05, b: 2.5, Ea: 3140.0}
   note: Reaction 294
-- equation: C2H5 + C3H8 <=> C2H6 + IC3H7  # Reaction 295
-  rate-constant: {A: 0.1566, b: 3.71, Ea: 6555.4}
+- equation: C3H8 + C2H3 <=> IC3H7 + C2H4  # Reaction 295
+  rate-constant: {A: 1020.0, b: 2.92, Ea: 4200.0}
   note: Reaction 295
-- equation: C3H8 + CH3O2 <=> CH3O2H + IC3H7  # Reaction 296
-  rate-constant: {A: 40.2, b: 3.41, Ea: 1.41e+04}
+- equation: C3H8 + C2H5 <=> IC3H7 + C2H6  # Reaction 296
+  rate-constant: {A: 0.1566, b: 3.71, Ea: 6555.4}
   note: Reaction 296
-- equation: H + IC3H7 <=> C2H5 + CH3  # Reaction 297
-  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
+- equation: C3H8 + CH3O2 <=> IC3H7 + CH3O2H  # Reaction 297
+  rate-constant: {A: 40.2, b: 3.41, Ea: 1.41e+04}
   note: Reaction 297
-- equation: IC3H7 + OH <=> C3H6 + H2O  # Reaction 298
-  rate-constant: {A: 2.41e+13, b: 0.0, Ea: 0.0}
+- equation: IC3H7 + H <=> C2H5 + CH3  # Reaction 298
+  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 298
-- equation: IC3H7 + O <=> CH3 + CH3CHO  # Reaction 299
-  rate-constant: {A: 4.56e+13, b: 0.0, Ea: 0.0}
+- equation: IC3H7 + OH <=> C3H6 + H2O  # Reaction 299
+  rate-constant: {A: 2.41e+13, b: 0.0, Ea: 0.0}
   note: Reaction 299
-- equation: IC3H7 + O <=> C3H6 + OH  # Reaction 300
-  rate-constant: {A: 2.74e+13, b: 0.0, Ea: 0.0}
+- equation: IC3H7 + O <=> CH3CHO + CH3  # Reaction 300
+  rate-constant: {A: 4.56e+13, b: 0.0, Ea: 0.0}
   note: Reaction 300
-- equation: NC3H7 + O2 <=> C3H6 + HO2  # Reaction 301
+- equation: IC3H7 + O <=> C3H6 + OH  # Reaction 301
+  rate-constant: {A: 2.74e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 301
+- equation: O2 + NC3H7 <=> HO2 + C3H6  # Reaction 302
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 5.05e+10, b: 0.0206, Ea: 501.905}
@@ -2550,8 +2677,8 @@ reactions:
   - {P: 1.0 atm, A: 1.18e+19, b: -2.35, Ea: 7299.53}
   - {P: 10.0 atm, A: 2.63, b: 3.46, Ea: 2481.17}
   - {P: 100.0 atm, A: 737.0, b: 2.71, Ea: 5496.47}
-  note: Reaction 301
-- equation: IC3H7 + O2 <=> C3H6 + HO2  # Reaction 302
+  note: Reaction 302
+- equation: O2 + IC3H7 <=> HO2 + C3H6  # Reaction 303
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 5.91e+09, b: 0.428, Ea: -1438.57}
@@ -2559,8 +2686,8 @@ reactions:
   - {P: 1.0 atm, A: 4.05e+18, b: -2.07, Ea: 4971.47}
   - {P: 10.0 atm, A: 4.91e+17, b: -1.66, Ea: 6964.04}
   - {P: 100.0 atm, A: 9.84e+07, b: 1.34, Ea: 5379.12}
-  note: Reaction 302
-- equation: NC3H7 + O2 <=> C3H6OOH1-3  # Reaction 303
+  note: Reaction 303
+- equation: O2 + NC3H7 <=> C3H6OOH1-3  # Reaction 304
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 3.09e+146, b: -45.9, Ea: 3.12822e+04}
@@ -2573,8 +2700,8 @@ reactions:
   - {P: 10.0 atm, A: 1.02e+21, b: -2.26, Ea: 1.8554e+04}
   - {P: 100.0 atm, A: 6.58e-15, b: 7.8, Ea: -3431.01}
   - {P: 100.0 atm, A: 1.05e+15, b: -0.486, Ea: 1.58767e+04}
-  note: Reaction 303
-- equation: NC3H7 + O2 <=> NC3H7O2  # Reaction 304
+  note: Reaction 304
+- equation: O2 + NC3H7 <=> NC3H7O2  # Reaction 305
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 9.2e+08, b: 0.405, Ea: -4398.65}
@@ -2582,15 +2709,15 @@ reactions:
   - {P: 1.0 atm, A: 2.09001e+13, b: -0.499, Ea: -938.423}
   - {P: 10.0 atm, A: 1.15001e+20, b: -2.42, Ea: 2451.26}
   - {P: 100.0 atm, A: 2.07001e+16, b: -1.3, Ea: 803.419}
-  note: Reaction 304
-- equation: NC3H7O2 <=> C3H6OOH1-3  # Reaction 305
+  note: Reaction 305
+- equation: NC3H7O2 <=> C3H6OOH1-3  # Reaction 306
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 1.0 atm, A: 1500.0, b: 2.32, Ea: 1.98e+04}
   - {P: 10.0 atm, A: 1.44e+04, b: 2.06, Ea: 1.97e+04}
   - {P: 100.0 atm, A: 7.87, b: 3.12, Ea: 1.93e+04}
-  note: Reaction 305
-- equation: C3H6OOH1-3 <=> C3H6 + HO2  # Reaction 306
+  note: Reaction 306
+- equation: C3H6OOH1-3 <=> HO2 + C3H6  # Reaction 307
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 3.55e-90, b: 27.5, Ea: -3.5057e+04}
@@ -2598,8 +2725,8 @@ reactions:
   - {P: 1.0 atm, A: 1.97e+26, b: -5.97, Ea: 1.87428e+04}
   - {P: 10.0 atm, A: 1.6e+10, b: -0.444, Ea: 1.75318e+04}
   - {P: 100.0 atm, A: 3.45e+17, b: -2.82, Ea: 2.15791e+04}
-  note: Reaction 306
-- equation: C3H6OOH1-3 + O2 <=> C3H6OOH1-3O2  # Reaction 307
+  note: Reaction 307
+- equation: O2 + C3H6OOH1-3 <=> C3H6OOH1-3O2  # Reaction 308
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2.95e+42, b: -10.2, Ea: 5862.36}
@@ -2607,8 +2734,8 @@ reactions:
   - {P: 1.0 atm, A: 7.47e+36, b: -7.85, Ea: 6724.35}
   - {P: 10.0 atm, A: 2.18e+27, b: -4.75, Ea: 4026.17}
   - {P: 100.0 atm, A: 1.46e+18, b: -1.85, Ea: 1005.84}
-  note: Reaction 307
-- equation: C3H6OOH1-3 + O2 => OCHCH2CH2O + 2 OH  # Reaction 308
+  note: Reaction 308
+- equation: O2 + C3H6OOH1-3 => OH + OH + OCHCH2CH2O  # Reaction 309
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 6.2e+30, b: -6.23, Ea: 5241.55}
@@ -2616,18 +2743,18 @@ reactions:
   - {P: 1.0 atm, A: 3.7e+27, b: -5.03, Ea: 8654.43}
   - {P: 10.0 atm, A: 3.58e+15, b: -1.36, Ea: 5985.73}
   - {P: 100.0 atm, A: 6.32, b: 3.02, Ea: 1625.07}
-  note: Reaction 308
-- equation: C3H6OOH1-3O2 <=> C3KET13 + OH  # Reaction 309
+  note: Reaction 309
+- equation: C3H6OOH1-3O2 <=> C3KET13 + OH  # Reaction 310
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 1.0 atm, A: 1.5e+19, b: -2.88, Ea: 2.08e+04}
   - {P: 10.0 atm, A: 8.03e+11, b: -0.538, Ea: 1.84e+04}
   - {P: 100.0 atm, A: 3.01e+05, b: 1.48, Ea: 1.62e+04}
-  note: Reaction 309
-- equation: NC3H7O2 <=> C3H6 + HO2  # Reaction 310
-  rate-constant: {A: 1.872e+08, b: 1.25, Ea: 2.96e+04}
   note: Reaction 310
-- equation: C3KET13 <=> OCHCH2CH2O + OH  # Reaction 311
+- equation: NC3H7O2 <=> HO2 + C3H6  # Reaction 311
+  rate-constant: {A: 1.872e+08, b: 1.25, Ea: 2.96e+04}
+  note: Reaction 311
+- equation: C3KET13 <=> OCHCH2CH2O + OH  # Reaction 312
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 3.41e+64, b: -15.9, Ea: 5.70614e+04}
@@ -2635,35 +2762,35 @@ reactions:
   - {P: 1.0 atm, A: 1.07e+54, b: -12.1, Ea: 5.58628e+04}
   - {P: 10.0 atm, A: 5.29e+43, b: -8.74, Ea: 5.28685e+04}
   - {P: 100.0 atm, A: 4.06e+33, b: -5.54, Ea: 5.00254e+04}
-  note: Reaction 311
-- equation: OCHCH2CH2O <=> CH2CHO + CH2O  # Reaction 312
-  rate-constant: {A: 4.94e+10, b: 0.857, Ea: 5809.2}
   note: Reaction 312
-- equation: C3KET13 + OH => CH2CO + CH2O + H2O + OH  # Reaction 313
-  rate-constant: {A: 6.39e+05, b: 2.0, Ea: -3343.83}
+- equation: OCHCH2CH2O <=> CH2O + CH2CHO  # Reaction 313
+  rate-constant: {A: 4.94e+10, b: 0.857, Ea: 5809.2}
   note: Reaction 313
-- equation: C3KET13 + OH => CH3CHO + CO + H2O + OH  # Reaction 314
-  rate-constant: {A: 1.598e+05, b: 2.0, Ea: -3343.83}
+- equation: OH + C3KET13 => H2O + CH2CO + CH2O + OH  # Reaction 314
+  rate-constant: {A: 6.39e+05, b: 2.0, Ea: -3343.83}
   note: Reaction 314
-- equation: H + NC3H7 <=> C3H6 + H2  # Reaction 315
-  rate-constant: {A: 1.81e+12, b: 0.0, Ea: 0.0}
+- equation: OH + C3KET13 => H2O + CO + CH3CHO + OH  # Reaction 315
+  rate-constant: {A: 1.598e+05, b: 2.0, Ea: -3343.83}
   note: Reaction 315
-- equation: NC3H7 + OH <=> C3H6 + H2O  # Reaction 316
-  rate-constant: {A: 2.4e+13, b: 0.0, Ea: 0.0}
+- equation: NC3H7 + H <=> C3H6 + H2  # Reaction 316
+  rate-constant: {A: 1.81e+12, b: 0.0, Ea: 0.0}
   note: Reaction 316
-- equation: CH3 + NC3H7 <=> C3H6 + CH4  # Reaction 317
-  rate-constant: {A: 1.1e+13, b: 0.0, Ea: 0.0}
+- equation: NC3H7 + OH <=> C3H6 + H2O  # Reaction 317
+  rate-constant: {A: 2.4e+13, b: 0.0, Ea: 0.0}
   note: Reaction 317
-- equation: H + IC3H7 <=> C3H6 + H2  # Reaction 318
-  rate-constant: {A: 3.61e+12, b: 0.0, Ea: 0.0}
+- equation: NC3H7 + CH3 <=> CH4 + C3H6  # Reaction 318
+  rate-constant: {A: 1.1e+13, b: 0.0, Ea: 0.0}
   note: Reaction 318
-- equation: C2H4 + IC3H7 <=> C2H5 + C3H6  # Reaction 319
-  rate-constant: {A: 2.65e+10, b: 0.0, Ea: 6598.0}
+- equation: IC3H7 + H <=> C3H6 + H2  # Reaction 319
+  rate-constant: {A: 3.61e+12, b: 0.0, Ea: 0.0}
   note: Reaction 319
-- equation: CH2CHO + H <=> CH3CHO  # Reaction 320
-  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
+- equation: IC3H7 + C2H4 <=> C3H6 + C2H5  # Reaction 320
+  rate-constant: {A: 2.65e+10, b: 0.0, Ea: 6598.0}
   note: Reaction 320
-- equation: C3H6 <=> C2H3 + CH3  # Reaction 321
+- equation: CH2CHO + H <=> CH3CHO  # Reaction 321
+  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 321
+- equation: C3H6 <=> C2H3 + CH3  # Reaction 322
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.88e+78, b: -18.7, Ea: 1.3e+05}
@@ -2676,17 +2803,17 @@ reactions:
   - {P: 10.0 atm, A: 1.06e+47, b: -9.27, Ea: 1.1151e+05}
   - {P: 100.0 atm, A: 2.15e+64, b: -13.4, Ea: 1.35e+05}
   - {P: 100.0 atm, A: 7.29e+38, b: -6.7, Ea: 1.0874e+05}
-  note: Reaction 321
-- equation: C3H6 + O <=> CH2CHO + CH3  # Reaction 322
-  rate-constant: {A: 9.24e+08, b: 1.2, Ea: -238.3}
   note: Reaction 322
-- equation: C3H6 + O <=> C2H5 + HCO  # Reaction 323
-  rate-constant: {A: 6.23e+09, b: 0.79, Ea: -147.0}
+- equation: C3H6 + O <=> CH2CHO + CH3  # Reaction 323
+  rate-constant: {A: 9.24e+08, b: 1.2, Ea: -238.3}
   note: Reaction 323
-- equation: C3H6 + O <=> C2H4 + CH2O  # Reaction 324
-  rate-constant: {A: 1.46e+05, b: 2.365, Ea: -832.1}
+- equation: C3H6 + O <=> C2H5 + HCO  # Reaction 324
+  rate-constant: {A: 6.23e+09, b: 0.79, Ea: -147.0}
   note: Reaction 324
-- equation: C3H6 + H <=> NC3H7  # Reaction 325
+- equation: C3H6 + O <=> C2H4 + CH2O  # Reaction 325
+  rate-constant: {A: 1.46e+05, b: 2.365, Ea: -832.1}
+  note: Reaction 325
+- equation: C3H6 + H <=> NC3H7  # Reaction 326
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 5.63e+38, b: -9.36, Ea: 7964.0}
@@ -2695,8 +2822,8 @@ reactions:
   - {P: 10.0 atm, A: 1.38e+27, b: -4.6, Ea: 7441.0}
   - {P: 100.0 atm, A: 1.5e+20, b: -2.27, Ea: 5817.0}
   - {P: 1000.0 atm, A: 1.53e+15, b: -0.63, Ea: 4527.0}
-  note: Reaction 325
-- equation: C3H6 + H <=> C2H4 + CH3  # Reaction 326
+  note: Reaction 326
+- equation: C3H6 + H <=> C2H4 + CH3  # Reaction 327
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.0013 atm, A: 1.54e+09, b: 1.35, Ea: 2542.0}
@@ -2709,8 +2836,8 @@ reactions:
   - {P: 10.0 atm, A: 1.24e+05, b: 2.52, Ea: 3679.1}
   - {P: 100.0 atm, A: 1.32e+23, b: -2.42, Ea: 1.65e+04}
   - {P: 100.0 atm, A: 2510.0, b: 2.91, Ea: 3980.9}
-  note: Reaction 326
-- equation: C3H6 + H <=> IC3H7  # Reaction 327
+  note: Reaction 327
+- equation: C3H6 + H <=> IC3H7  # Reaction 328
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 9.14e+38, b: -8.49, Ea: 8655.0}
@@ -2719,8 +2846,8 @@ reactions:
   - {P: 10.0 atm, A: 1.15e+21, b: -2.41, Ea: 4781.0}
   - {P: 100.0 atm, A: 1.96e+17, b: -1.17, Ea: 3815.0}
   - {P: 1000.0 atm, A: 2.4e+12, b: 0.38, Ea: 2310.0}
-  note: Reaction 327
-- equation: NC3H7 <=> C2H4 + CH3  # Reaction 328
+  note: Reaction 328
+- equation: NC3H7 <=> C2H4 + CH3  # Reaction 329
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1.16e+41, b: -9.4, Ea: 3.722e+04}
@@ -2729,8 +2856,8 @@ reactions:
   - {P: 10.0 atm, A: 3.25e+24, b: -3.52, Ea: 3.445e+04}
   - {P: 100.0 atm, A: 2.18e+19, b: -1.8, Ea: 3.319e+04}
   - {P: 1000.0 atm, A: 7.8e+15, b: -0.67, Ea: 3.229e+04}
-  note: Reaction 328
-- equation: C2H3 + CH2O <=> C2H4 + HCO  # Reaction 329
+  note: Reaction 329
+- equation: C2H3 + CH2O <=> C2H4 + HCO  # Reaction 330
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.001 atm, A: 1.11e+07, b: 1.09, Ea: 1807.2}
@@ -2740,8 +2867,8 @@ reactions:
   - {P: 10.0 atm, A: 3.45e+13, b: -0.726, Ea: 6944.3}
   - {P: 100.0 atm, A: 3.31e+14, b: -0.866, Ea: 1.09657e+04}
   - {P: 1000.0 atm, A: 16.5, b: 3.17, Ea: 9399.8}
-  note: Reaction 329
-- equation: C3H6 + OH <=> CH3 + CH3CHO  # Reaction 330
+  note: Reaction 330
+- equation: C3H6 + OH <=> CH3CHO + CH3  # Reaction 331
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.0013 atm, A: 6.93e+05, b: 1.49, Ea: -536.0}
@@ -2753,16 +2880,16 @@ reactions:
   - {P: 1.0 atm, A: 3.16e-04, b: 4.05, Ea: -1144.0}
   - {P: 10.0 atm, A: 7.59e-06, b: 4.49, Ea: -680.0}
   - {P: 100.0 atm, A: 5.45e-05, b: 4.22, Ea: 1141.0}
-  note: Reaction 330
-- equation: C2H2 + HCO <=> C2H3 + CO  # Reaction 331
+  note: Reaction 331
+- equation: HCO + C2H2 <=> C2H3 + CO  # Reaction 332
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.03 atm, A: 140.0, b: 2.43, Ea: 1.3788e+04}
   - {P: 0.1 atm, A: 9.3e-49, b: 16.21, Ea: -3.0227e+04}
   - {P: 1.0 atm, A: 4.01e+61, b: -14.55, Ea: 4.8776e+04}
   - {P: 10.0 atm, A: 5.88e-34, b: 12.44, Ea: -9469.0}
-  note: Reaction 331
-- equation: C2H4 + C2H5 <=> C3H6 + CH3  # Reaction 332
+  note: Reaction 332
+- equation: C2H4 + C2H5 <=> C3H6 + CH3  # Reaction 333
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 2720.0, b: 2.47, Ea: 1.406e+04}
@@ -2771,8 +2898,8 @@ reactions:
   - {P: 10.0 atm, A: 1.43e+12, b: 0.25, Ea: 2.558e+04}
   - {P: 100.0 atm, A: 0.457, b: 4.07, Ea: 2.427e+04}
   - {P: 1000.0 atm, A: 6.33e-21, b: 9.94, Ea: 1.973e+04}
-  note: Reaction 332
-- equation: C2H3 + C2H4 <=> C2H2 + C2H5  # Reaction 333
+  note: Reaction 333
+- equation: C2H4 + C2H3 <=> C2H5 + C2H2  # Reaction 334
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 9.96e+12, b: -1.1, Ea: 1.66e+04}
@@ -2785,391 +2912,390 @@ reactions:
   - {P: 10.0 atm, A: 18.0, b: 2.8, Ea: 2.316e+04}
   - {P: 100.0 atm, A: 7560.0, b: 2.51, Ea: 3.152e+04}
   - {P: 100.0 atm, A: 3.38e-03, b: 0.44, Ea: 1.418e+04}
-  note: Reaction 333
-- equation: C2H4 + NC3H7 <=> C2H5 + C3H6  # Reaction 334
+  note: Reaction 334
+- equation: C2H4 + NC3H7 <=> C3H6 + C2H5  # Reaction 335
   type: pressure-dependent-Arrhenius
   rate-constants:
-  - {P: 0.01 atm, A: 6.88e+27, b: -4.89, Ea: 1.78144e+04}
-  - {P: 0.1 atm, A: 4.6e+37, b: -7.61, Ea: 2.58226e+04}
-  - {P: 1.0 atm, A: 3.01e+40, b: -8.18, Ea: 3.23027e+04}
-  - {P: 10.0 atm, A: 1.29e+26, b: -3.65, Ea: 3.1781e+04}
-  - {P: 100.0 atm, A: 1340.0, b: 3.21, Ea: 2.6175e+04}
-  - {P: 1000.0 atm, A: 1.34e-29, b: 12.49, Ea: 1.46728e+04}
-  note: Reaction 334
-- equation: NH3 + M <=> H + NH2 + M  # Reaction 335
+  - {P: 0.01 atm, A: 6.879e+27, b: -4.8858, Ea: 1.781623e+04}
+  - {P: 0.1 atm, A: 4.6018e+37, b: -7.607, Ea: 2.582522e+04}
+  - {P: 1.0 atm, A: 3.0124e+40, b: -8.1768, Ea: 3.230602e+04}
+  - {P: 10.0 atm, A: 1.2937e+26, b: -3.6489, Ea: 3.178423e+04}
+  - {P: 100.0 atm, A: 1343.1, b: 3.2058, Ea: 2.617766e+04}
+  - {P: 1000.0 atm, A: 1.3429e-29, b: 12.4863, Ea: 1.46743e+04}
+  note: Reaction 335
+- equation: NH3 + M <=> H + NH2 + M  # Reaction 336
   type: three-body
   rate-constant: {A: 2.86e+16, b: 0.0, Ea: 9.347e+04}
-  note: Reaction 335
-- equation: H + NH3 <=> H2 + NH2  # Reaction 336
-  rate-constant: {A: 2.89e+06, b: 2.23, Ea: 1.04e+04}
   note: Reaction 336
-- equation: NH3 + O <=> NH2 + OH  # Reaction 337
-  rate-constant: {A: 93.3, b: 3.29, Ea: 3670.0}
+- equation: H + NH3 <=> H2 + NH2  # Reaction 337
+  rate-constant: {A: 2.89e+06, b: 2.23, Ea: 1.04e+04}
   note: Reaction 337
-- equation: NH3 + OH <=> H2O + NH2  # Reaction 338
-  rate-constant: {A: 1.09e+05, b: 2.37, Ea: -181.0}
+- equation: NH3 + O <=> NH2 + OH  # Reaction 338
+  rate-constant: {A: 93.3, b: 3.29, Ea: 3670.0}
   note: Reaction 338
-- equation: HO2 + NH3 <=> H2O2 + NH2  # Reaction 339
-  rate-constant: {A: 1.173, b: 3.839, Ea: 1.726e+04}
+- equation: NH3 + OH <=> H2O + NH2  # Reaction 339
+  rate-constant: {A: 1.09e+05, b: 2.37, Ea: -181.0}
   note: Reaction 339
-- equation: NH3 + NO2 <=> HONO + NH2  # Reaction 340
-  duplicate: true
-  rate-constant: {A: 4.23562e-10, b: 6.48, Ea: 2.70076e+04}
+- equation: HO2 + NH3 <=> H2O2 + NH2  # Reaction 340
+  rate-constant: {A: 1.173, b: 3.839, Ea: 1.726e+04}
   note: Reaction 340
 - equation: NH3 + NO2 <=> HONO + NH2  # Reaction 341
   duplicate: true
-  rate-constant: {A: 0.268376, b: 4.02, Ea: 2.32505e+04}
+  rate-constant: {A: 4.235619e-10, b: 6.48, Ea: 2.700765e+04}
   note: Reaction 341
-- equation: NH2 + M <=> H + NH + M  # Reaction 342
-  type: three-body
-  rate-constant: {A: 1.2e+15, b: 0.0, Ea: 7.60028e+04}
-  note: Reaction 342
-- equation: H + NH2 <=> H2 + NH  # Reaction 343
-  rate-constant: {A: 1.09e+05, b: 2.59, Ea: 1810.0}
-  note: Reaction 343
-- equation: NH2 + O <=> NH + OH  # Reaction 344
-  rate-constant: {A: 3090.0, b: 2.84, Ea: -2780.0}
-  note: Reaction 344
-- equation: NH2 + OH <=> H2O + NH  # Reaction 345
-  rate-constant: {A: 3.3e+06, b: 1.949, Ea: -217.0}
-  note: Reaction 345
-- equation: 2 NH2 <=> NH + NH3  # Reaction 346
-  rate-constant: {A: 5.636, b: 3.53, Ea: 552.6}
-  note: Reaction 346
-- equation: 2 NH <=> N + NH2  # Reaction 347
-  rate-constant: {A: 0.566, b: 3.88, Ea: 342.0}
-  note: Reaction 347
-- equation: NH2 + O <=> H + HNO  # Reaction 348
-  rate-constant: {A: 2.78e+13, b: -0.065, Ea: -188.0}
-  note: Reaction 348
-- equation: NH2 + O <=> H2 + NO  # Reaction 349
-  rate-constant: {A: 2.38e+12, b: 0.112, Ea: -347.0}
-  note: Reaction 349
-- equation: NH2 + OH <=> H + H2NO  # Reaction 350
-  rate-constant: {A: 6.3812e+13, b: 0.0, Ea: 1.84273e+04}
-  note: Reaction 350
-- equation: NH2 + O2 <=> HNO + OH  # Reaction 351
-  rate-constant: {A: 0.029, b: 3.764, Ea: 1.8185e+04}
-  note: Reaction 351
-- equation: NH2 + O2 <=> H2NO + O  # Reaction 352
-  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 2.98e+04}
-  note: Reaction 352
-- equation: HO2 + NH2 <=> NH3 + O2  # Reaction 353
+- equation: NH3 + NO2 <=> HONO + NH2  # Reaction 342
   duplicate: true
-  rate-constant: {A: 6.04e+18, b: -1.91, Ea: 306.0}
+  rate-constant: {A: 0.2683758, b: 4.02, Ea: 2.325048e+04}
+  note: Reaction 342
+- equation: NH2 + M <=> H + NH + M  # Reaction 343
+  type: three-body
+  rate-constant: {A: 1.2e+15, b: 0.0, Ea: 7.600275e+04}
+  note: Reaction 343
+- equation: H + NH2 <=> H2 + NH  # Reaction 344
+  rate-constant: {A: 1.09e+05, b: 2.59, Ea: 1810.0}
+  note: Reaction 344
+- equation: NH2 + O <=> NH + OH  # Reaction 345
+  rate-constant: {A: 3090.0, b: 2.84, Ea: -2780.0}
+  note: Reaction 345
+- equation: NH2 + OH <=> H2O + NH  # Reaction 346
+  rate-constant: {A: 3.3e+06, b: 1.949, Ea: -217.0}
+  note: Reaction 346
+- equation: 2 NH2 <=> NH + NH3  # Reaction 347
+  rate-constant: {A: 5.636, b: 3.53, Ea: 552.6}
+  note: Reaction 347
+- equation: 2 NH <=> N + NH2  # Reaction 348
+  rate-constant: {A: 0.566, b: 3.88, Ea: 342.0}
+  note: Reaction 348
+- equation: NH2 + O <=> H + HNO  # Reaction 349
+  rate-constant: {A: 2.78e+13, b: -0.065, Ea: -188.0}
+  note: Reaction 349
+- equation: NH2 + O <=> H2 + NO  # Reaction 350
+  rate-constant: {A: 2.38e+12, b: 0.112, Ea: -347.0}
+  note: Reaction 350
+- equation: NH2 + OH <=> H + H2NO  # Reaction 351
+  rate-constant: {A: 6.3812e+13, b: 0.0, Ea: 1.842734e+04}
+  note: Reaction 351
+- equation: NH2 + O2 <=> HNO + OH  # Reaction 352
+  rate-constant: {A: 0.029, b: 3.764, Ea: 1.8185e+04}
+  note: Reaction 352
+- equation: NH2 + O2 <=> H2NO + O  # Reaction 353
+  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 2.98e+04}
   note: Reaction 353
 - equation: HO2 + NH2 <=> NH3 + O2  # Reaction 354
   duplicate: true
-  rate-constant: {A: 5.91e+07, b: 1.59, Ea: -1373.0}
+  rate-constant: {A: 6.04e+18, b: -1.91, Ea: 306.0}
   note: Reaction 354
-- equation: HO2 + NH2 <=> H2NO + OH  # Reaction 355
-  rate-constant: {A: 2.55e+12, b: 0.166, Ea: -938.0}
+- equation: HO2 + NH2 <=> NH3 + O2  # Reaction 355
+  duplicate: true
+  rate-constant: {A: 5.91e+07, b: 1.59, Ea: -1373.0}
   note: Reaction 355
-- equation: HO2 + NH2 <=> H2O + HNO  # Reaction 356
-  rate-constant: {A: 2.19e+09, b: 0.791, Ea: -1428.0}
+- equation: HO2 + NH2 <=> H2NO + OH  # Reaction 356
+  rate-constant: {A: 2.55e+12, b: 0.166, Ea: -938.0}
   note: Reaction 356
-- equation: NH2 + NO <=> NNH + OH  # Reaction 357
-  rate-constant: {A: 4.3e+10, b: 0.294, Ea: -866.0}
+- equation: HO2 + NH2 <=> H2O + HNO  # Reaction 357
+  rate-constant: {A: 2.19e+09, b: 0.791, Ea: -1428.0}
   note: Reaction 357
-- equation: NH2 + NO <=> H2O + N2  # Reaction 358
-  rate-constant: {A: 2.6e+19, b: -2.369, Ea: 870.0}
+- equation: NH2 + NO <=> NNH + OH  # Reaction 358
+  rate-constant: {A: 4.3e+10, b: 0.294, Ea: -866.0}
   note: Reaction 358
-- equation: NH2 + NO2 <=> H2NO + NO  # Reaction 359
-  rate-constant: {A: 8.18e+11, b: 0.032, Ea: -1510.0}
+- equation: NH2 + NO <=> H2O + N2  # Reaction 359
+  rate-constant: {A: 2.6e+19, b: -2.369, Ea: 870.0}
   note: Reaction 359
-- equation: NH2 + NO2 <=> H2O + N2O  # Reaction 360
-  rate-constant: {A: 2.6e+18, b: -2.19, Ea: 455.0}
+- equation: NH2 + NO2 <=> H2NO + NO  # Reaction 360
+  rate-constant: {A: 8.18e+11, b: 0.032, Ea: -1510.0}
   note: Reaction 360
-- equation: NH + NH2 <=> H + N2H2  # Reaction 361
-  rate-constant: {A: 1.5e+15, b: -0.5, Ea: 0.0}
+- equation: NH2 + NO2 <=> H2O + N2O  # Reaction 361
+  rate-constant: {A: 2.6e+18, b: -2.19, Ea: 455.0}
   note: Reaction 361
-- equation: N + NH2 => 2 H + N2  # Reaction 362
-  rate-constant: {A: 4.55e+13, b: 0.0, Ea: 0.0}
+- equation: NH + NH2 <=> H + N2H2  # Reaction 362
+  rate-constant: {A: 1.5e+15, b: -0.5, Ea: 0.0}
   note: Reaction 362
-- equation: N + NH2 <=> H2 + N2  # Reaction 363
-  rate-constant: {A: 2.45e+13, b: 0.0, Ea: 0.0}
+- equation: N + NH2 => 2 H + N2  # Reaction 363
+  rate-constant: {A: 4.55e+13, b: 0.0, Ea: 0.0}
   note: Reaction 363
-- equation: 2 NH2 <=> H2 + N2H2  # Reaction 364
-  rate-constant: {A: 1.74e+08, b: 1.02, Ea: 1.1783e+04}
+- equation: N + NH2 <=> H2 + N2  # Reaction 364
+  rate-constant: {A: 2.45e+13, b: 0.0, Ea: 0.0}
   note: Reaction 364
-- equation: NH2 + NH3 <=> H2 + N2H3  # Reaction 365
-  rate-constant: {A: 1.5e+13, b: 0.0, Ea: 5.89e+04}
+- equation: 2 NH2 <=> H2 + N2H2  # Reaction 365
+  rate-constant: {A: 1.74e+08, b: 1.02, Ea: 1.1783e+04}
   note: Reaction 365
-- equation: NH + M <=> H + N + M  # Reaction 366
+- equation: NH2 + NH3 <=> H2 + N2H3  # Reaction 366
+  rate-constant: {A: 1.5e+13, b: 0.0, Ea: 5.89e+04}
+  note: Reaction 366
+- equation: NH + M <=> H + N + M  # Reaction 367
   type: three-body
   rate-constant: {A: 1.8e+14, b: 0.0, Ea: 7.476e+04}
-  note: Reaction 366
-- equation: H + NH <=> H2 + N  # Reaction 367
-  rate-constant: {A: 1.65e+11, b: 0.71, Ea: 931.0}
   note: Reaction 367
-- equation: NH + O <=> N + OH  # Reaction 368
-  rate-constant: {A: 2.07e+10, b: 0.622, Ea: -358.0}
+- equation: H + NH <=> H2 + N  # Reaction 368
+  rate-constant: {A: 1.65e+11, b: 0.71, Ea: 931.0}
   note: Reaction 368
-- equation: NH + OH <=> H2O + N  # Reaction 369
-  rate-constant: {A: 2.61e+07, b: 1.66, Ea: -945.0}
+- equation: NH + O <=> N + OH  # Reaction 369
+  rate-constant: {A: 2.07e+10, b: 0.622, Ea: -358.0}
   note: Reaction 369
-- equation: NH + NH2 <=> N + NH3  # Reaction 370
-  rate-constant: {A: 9570.0, b: 2.46, Ea: 107.0}
+- equation: NH + OH <=> H2O + N  # Reaction 370
+  rate-constant: {A: 2.61e+07, b: 1.66, Ea: -945.0}
   note: Reaction 370
-- equation: NH + O <=> H + NO  # Reaction 371
-  rate-constant: {A: 1.41e+14, b: -0.216, Ea: 46.3734}
+- equation: NH + NH2 <=> N + NH3  # Reaction 371
+  rate-constant: {A: 9570.0, b: 2.46, Ea: 107.0}
   note: Reaction 371
-- equation: NH + OH <=> H + HNO  # Reaction 372
-  rate-constant: {A: 1.51e+14, b: -0.314, Ea: -308.0}
+- equation: NH + O <=> H + NO  # Reaction 372
+  rate-constant: {A: 1.41e+14, b: -0.21603, Ea: 46.37343}
   note: Reaction 372
-- equation: NH + OH <=> H2 + NO  # Reaction 373
-  rate-constant: {A: 3.43e+13, b: -0.303, Ea: -336.0}
+- equation: NH + OH <=> H + HNO  # Reaction 373
+  rate-constant: {A: 1.51e+14, b: -0.314, Ea: -308.0}
   note: Reaction 373
-- equation: NH + O2 <=> HNO + O  # Reaction 374
-  rate-constant: {A: 3.32e+09, b: 1.034, Ea: 1.142e+04}
+- equation: NH + OH <=> H2 + NO  # Reaction 374
+  rate-constant: {A: 3.43e+13, b: -0.303, Ea: -336.0}
   note: Reaction 374
-- equation: NH + O2 <=> NO + OH  # Reaction 375
-  rate-constant: {A: 4.5e+08, b: 0.79, Ea: 1195.0}
+- equation: NH + O2 <=> HNO + O  # Reaction 375
+  rate-constant: {A: 3.32e+09, b: 1.034, Ea: 1.142e+04}
   note: Reaction 375
-- equation: 2 NH => H2 + N2  # Reaction 376
-  rate-constant: {A: 6.26e+12, b: -0.036, Ea: -160.9}
+- equation: NH + O2 <=> NO + OH  # Reaction 376
+  rate-constant: {A: 4.5e+08, b: 0.79, Ea: 1195.0}
   note: Reaction 376
-- equation: 2 NH => 2 H + N2  # Reaction 377
-  rate-constant: {A: 5.634e+13, b: -0.036, Ea: -160.9}
+- equation: 2 NH => H2 + N2  # Reaction 377
+  rate-constant: {A: 6.26e+12, b: -0.036, Ea: -160.9}
   note: Reaction 377
-- equation: N + NH <=> H + N2  # Reaction 378
-  rate-constant: {A: 6.42e+11, b: 0.51, Ea: 19.1}
+- equation: 2 NH => 2 H + N2  # Reaction 378
+  rate-constant: {A: 5.634e+13, b: -0.036, Ea: -160.9}
   note: Reaction 378
-- equation: NH + NO <=> H + N2O  # Reaction 379
-  rate-constant: {A: 2.25e+15, b: -0.78, Ea: 20.0}
+- equation: N + NH <=> H + N2  # Reaction 379
+  rate-constant: {A: 6.42e+11, b: 0.51, Ea: 19.1}
   note: Reaction 379
-- equation: NH + NO <=> N2 + OH  # Reaction 380
-  rate-constant: {A: 6.8e+14, b: -0.78, Ea: 20.0}
+- equation: NH + NO <=> H + N2O  # Reaction 380
+  rate-constant: {A: 2.25e+15, b: -0.78, Ea: 20.0}
   note: Reaction 380
-- equation: NH + NO2 <=> HNO + NO  # Reaction 381
-  rate-constant: {A: 5.7184e+12, b: 0.0, Ea: 0.0}
+- equation: NH + NO <=> N2 + OH  # Reaction 381
+  rate-constant: {A: 6.8e+14, b: -0.78, Ea: 20.0}
   note: Reaction 381
-- equation: NH + NO2 <=> N2O + OH  # Reaction 382
-  rate-constant: {A: 3.9738e+12, b: 0.0, Ea: 0.0}
+- equation: NH + NO2 <=> HNO + NO  # Reaction 382
+  rate-constant: {A: 5.718398e+12, b: 0.0, Ea: 0.0}
   note: Reaction 382
-- equation: N2 + M <=> 2 N + M  # Reaction 383
+- equation: NH + NO2 <=> N2O + OH  # Reaction 383
+  rate-constant: {A: 3.973802e+12, b: 0.0, Ea: 0.0}
+  note: Reaction 383
+- equation: N2 + M <=> 2 N + M  # Reaction 384
   type: three-body
   rate-constant: {A: 1.89e+18, b: -0.85, Ea: 2.2495e+05}
   efficiencies: {H2O: 16.25}
-  note: Reaction 383
-- equation: N + OH <=> H + NO  # Reaction 384
-  rate-constant: {A: 1.85e+14, b: -0.3094, Ea: 3.98725}
   note: Reaction 384
-- equation: N + O2 <=> NO + O  # Reaction 385
-  rate-constant: {A: 5.84e+09, b: 1.01, Ea: 6200.0}
+- equation: N + OH <=> H + NO  # Reaction 385
+  rate-constant: {A: 1.85e+14, b: -0.30941, Ea: 3.98725}
   note: Reaction 385
-- equation: N + NO <=> N2 + O  # Reaction 386
-  duplicate: true
-  rate-constant: {A: 7.03e+13, b: -0.0505, Ea: 243.378}
+- equation: N + O2 <=> NO + O  # Reaction 386
+  rate-constant: {A: 5.84e+09, b: 1.01, Ea: 6200.0}
   note: Reaction 386
 - equation: N + NO <=> N2 + O  # Reaction 387
   duplicate: true
-  rate-constant: {A: -6.55e+16, b: -1.0436, Ea: 1491.01}
-  negative-A: true
+  rate-constant: {A: 7.46141e+13, b: -0.05711, Ea: 2280.836}
   note: Reaction 387
-- equation: 2 NH2 (+M) <=> N2H4 (+M)  # Reaction 388
+- equation: N + NO <=> N2 + O  # Reaction 388
+  duplicate: true
+  rate-constant: {A: 3.22982e+18, b: -1.88075, Ea: 756.8998}
+  note: Reaction 388
+- equation: 2 NH2 (+M) <=> N2H4 (+M)  # Reaction 389
   type: falloff
   low-P-rate-constant: {A: 4.13e+28, b: -3.41, Ea: 0.0}
   high-P-rate-constant: {A: 5.62e+14, b: -0.414, Ea: 65.6}
   Troe: {A: 0.13, T3: 1.0e-30, T1: 1.0e+30, T2: 1.0e+30}
   efficiencies: {AR: 0.59, N2: 1.0, NH3: 4.87, O2: 0.69}
-  note: Reaction 388
-- equation: H + N2H4 <=> H2 + N2H3  # Reaction 389
-  rate-constant: {A: 2.76e+05, b: 2.56, Ea: 1220.0}
   note: Reaction 389
-- equation: N2H4 + O <=> N2H3 + OH  # Reaction 390
-  rate-constant: {A: 4.5e+11, b: 0.0, Ea: -1270.0}
+- equation: H + N2H4 <=> H2 + N2H3  # Reaction 390
+  rate-constant: {A: 2.76e+05, b: 2.56, Ea: 1220.0}
   note: Reaction 390
-- equation: N2H4 + OH <=> H2O + N2H3  # Reaction 391
-  rate-constant: {A: 1.51e+08, b: 1.6491, Ea: -1503.96}
+- equation: N2H4 + O <=> N2H3 + OH  # Reaction 391
+  rate-constant: {A: 4.5e+11, b: 0.0, Ea: -1270.0}
   note: Reaction 391
-- equation: N2H4 + O2 <=> HO2 + N2H3  # Reaction 392
-  rate-constant: {A: 5.05e+12, b: 0.0, Ea: 3.21e+04}
+- equation: N2H4 + OH <=> H2O + N2H3  # Reaction 392
+  rate-constant: {A: 1.51e+08, b: 1.64915, Ea: -1503.965}
   note: Reaction 392
-- equation: N2H4 + NH2 <=> N2H3 + NH3  # Reaction 393
-  rate-constant: {A: 38.0, b: 3.44, Ea: -574.0}
+- equation: N2H4 + O2 <=> HO2 + N2H3  # Reaction 393
+  rate-constant: {A: 5.05e+12, b: 0.0, Ea: 3.21e+04}
   note: Reaction 393
-- equation: N2H4 + NH <=> N2H3 + NH2  # Reaction 394
-  rate-constant: {A: 60.9, b: 3.61, Ea: 5807.84}
+- equation: N2H4 + NH2 <=> N2H3 + NH3  # Reaction 394
+  rate-constant: {A: 38.0, b: 3.44, Ea: -574.0}
   note: Reaction 394
-- equation: N + N2H4 <=> N2H3 + NH  # Reaction 395
-  rate-constant: {A: 1.0e+10, b: 1.0, Ea: 2000.0}
+- equation: N2H4 + NH <=> N2H3 + NH2  # Reaction 395
+  rate-constant: {A: 60.9, b: 3.61, Ea: 5807.839}
   note: Reaction 395
-- equation: N2H4 + NO <=> HNO + N2H3  # Reaction 396
-  rate-constant: {A: 60.0, b: 3.16, Ea: 3.0845e+04}
+- equation: N + N2H4 <=> N2H3 + NH  # Reaction 396
+  rate-constant: {A: 1.0e+10, b: 1.0, Ea: 2000.0}
   note: Reaction 396
-- equation: N2H4 + NO2 <=> HONO + N2H3  # Reaction 397
-  rate-constant: {A: 82.0, b: 3.13, Ea: 8860.0}
+- equation: N2H4 + NO <=> HNO + N2H3  # Reaction 397
+  rate-constant: {A: 60.0, b: 3.16, Ea: 3.0845e+04}
   note: Reaction 397
-- equation: N2H4 + O <=> H2O + N2H2  # Reaction 398
-  rate-constant: {A: 2.9e+11, b: 0.0, Ea: -1270.0}
+- equation: N2H4 + NO2 <=> HONO + N2H3  # Reaction 398
+  rate-constant: {A: 82.0, b: 3.13, Ea: 8860.0}
   note: Reaction 398
-- equation: H + N2H4 <=> NH2 + NH3  # Reaction 399
-  rate-constant: {A: 2.4e+09, b: 0.0, Ea: 3100.0}
+- equation: N2H4 + O <=> H2O + N2H2  # Reaction 399
+  rate-constant: {A: 2.9e+11, b: 0.0, Ea: -1270.0}
   note: Reaction 399
-- equation: N2H3 (+M) <=> NH + NH2 (+M)  # Reaction 400
+- equation: H + N2H4 <=> NH2 + NH3  # Reaction 400
+  rate-constant: {A: 2.4e+09, b: 0.0, Ea: 3100.0}
+  note: Reaction 400
+- equation: N2H3 (+M) <=> NH + NH2 (+M)  # Reaction 401
   type: falloff
-  low-P-rate-constant: {A: 3.344e+42, b: -6.531, Ea: 1.26211e+05}
+  low-P-rate-constant: {A: 3.344e+42, b: -6.531, Ea: 1.262113e+05}
   high-P-rate-constant: {A: 1.479e+13, b: -0.179, Ea: 8.8748e+04}
   Troe: {A: 0.606, T3: 1.15583e+05, T1: 9186.0, T2: 9792.2}
-  efficiencies: {AR: 1.0, H2: 3.0, HE: 1.0, NH3: 3.0}
-  note: Reaction 400
-- equation: N2H3 + M <=> H + N2H2 + M  # Reaction 401
-  type: three-body
-  rate-constant: {A: 3.54e+44, b: -7.9298, Ea: 6.80612e+04}
+  efficiencies: {AR: 1.0, C2H6: 4.5, CH4: 3.0, H2: 3.0, HE: 1.0, NH3: 3.0}
   note: Reaction 401
-- equation: H + N2H3 <=> H2 + N2H2  # Reaction 402
-  rate-constant: {A: 7476.0, b: 2.796, Ea: 4680.0}
+- equation: N2H3 + M <=> H + N2H2 + M  # Reaction 402
+  type: three-body
+  rate-constant: {A: 3.54e+44, b: -7.92978, Ea: 6.806116e+04}
   note: Reaction 402
-- equation: N2H3 + O <=> N2H2 + OH  # Reaction 403
-  rate-constant: {A: 1.7e+08, b: 1.5, Ea: -646.0}
+- equation: H + N2H3 <=> H2 + N2H2  # Reaction 403
+  rate-constant: {A: 7476.0, b: 2.796, Ea: 4680.0}
   note: Reaction 403
-- equation: N2H3 + OH <=> H2O + N2H2  # Reaction 404
-  rate-constant: {A: 1.2e+06, b: 2.0, Ea: -1192.0}
+- equation: N2H3 + O <=> N2H2 + OH  # Reaction 404
+  rate-constant: {A: 1.7e+08, b: 1.5, Ea: -646.0}
   note: Reaction 404
-- equation: HO2 + N2H3 <=> H2O2 + N2H2  # Reaction 405
-  rate-constant: {A: 2.8e+04, b: 2.69, Ea: -1600.0}
+- equation: N2H3 + OH <=> H2O + N2H2  # Reaction 405
+  rate-constant: {A: 1.2e+06, b: 2.0, Ea: -1192.0}
   note: Reaction 405
-- equation: N2H3 + NH <=> N2H2 + NH2  # Reaction 406
-  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
+- equation: HO2 + N2H3 <=> H2O2 + N2H2  # Reaction 406
+  rate-constant: {A: 2.8e+04, b: 2.69, Ea: -1600.0}
   note: Reaction 406
-- equation: N2H3 + NH2 <=> N2H2 + NH3  # Reaction 407
-  rate-constant: {A: 0.608, b: 3.574, Ea: 1190.0}
+- equation: N2H3 + NH <=> N2H2 + NH2  # Reaction 407
+  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 407
-- equation: H + N2H3 <=> NH + NH3  # Reaction 408
-  rate-constant: {A: 1.0e+11, b: 0.0, Ea: 0.0}
+- equation: N2H3 + NH2 <=> N2H2 + NH3  # Reaction 408
+  rate-constant: {A: 0.608, b: 3.574, Ea: 1190.0}
   note: Reaction 408
-- equation: N2H3 + O <=> HNO + NH2  # Reaction 409
-  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
+- equation: H + N2H3 <=> NH + NH3  # Reaction 409
+  rate-constant: {A: 1.0e+11, b: 0.0, Ea: 0.0}
   note: Reaction 409
-- equation: N2H3 + O => H + NH2 + NO  # Reaction 410
+- equation: N2H3 + O <=> HNO + NH2  # Reaction 410
   rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 410
-- equation: N2H3 + OH <=> HNO + NH3  # Reaction 411
-  rate-constant: {A: 1.0e+12, b: 0.0, Ea: 1.5e+04}
+- equation: N2H3 + O => H + NH2 + NO  # Reaction 411
+  rate-constant: {A: 3.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 411
-- equation: N2H2 + M <=> H + NNH + M  # Reaction 412
-  type: three-body
-  rate-constant: {A: 1.41e+43, b: -7.6036, Ea: 7.47655e+04}
-  efficiencies: {H2O: 7.0}
+- equation: N2H3 + OH <=> HNO + NH3  # Reaction 412
+  rate-constant: {A: 1.0e+12, b: 0.0, Ea: 1.5e+04}
   note: Reaction 412
-- equation: H + N2H2 <=> H2 + NNH  # Reaction 413
-  rate-constant: {A: 4.34e+08, b: 1.76, Ea: 2740.0}
+- equation: N2H2 + M <=> H + NNH + M  # Reaction 413
+  type: three-body
+  rate-constant: {A: 1.41e+43, b: -7.60359, Ea: 7.476553e+04}
+  efficiencies: {H2O: 7.0}
   note: Reaction 413
-- equation: N2H2 + O <=> NNH + OH  # Reaction 414
-  rate-constant: {A: 1.11e+08, b: 1.62, Ea: 804.816}
+- equation: H + N2H2 <=> H2 + NNH  # Reaction 414
+  rate-constant: {A: 4.34e+08, b: 1.76, Ea: 2740.0}
   note: Reaction 414
-- equation: N2H2 + OH <=> H2O + NNH  # Reaction 415
-  rate-constant: {A: 6740.0, b: 2.8, Ea: -507.0}
+- equation: N2H2 + O <=> NNH + OH  # Reaction 415
+  rate-constant: {A: 1.11e+08, b: 1.62, Ea: 804.816}
   note: Reaction 415
-- equation: N2H2 + NH <=> NH2 + NNH  # Reaction 416
-  rate-constant: {A: 2.4e+06, b: 2.0, Ea: -1192.0}
+- equation: N2H2 + OH <=> H2O + NNH  # Reaction 416
+  rate-constant: {A: 6740.0, b: 2.8, Ea: -507.0}
   note: Reaction 416
-- equation: N2H2 + NH2 <=> NH3 + NNH  # Reaction 417
-  rate-constant: {A: 2.71e+05, b: 2.226, Ea: -1030.0}
+- equation: N2H2 + NH <=> NH2 + NNH  # Reaction 417
+  rate-constant: {A: 2.4e+06, b: 2.0, Ea: -1192.0}
   note: Reaction 417
-- equation: N2H2 + NO <=> N2O + NH2  # Reaction 418
-  rate-constant: {A: 4.0e+12, b: 0.0, Ea: 1.1922e+04}
+- equation: N2H2 + NH2 <=> NH3 + NNH  # Reaction 418
+  rate-constant: {A: 2.71e+05, b: 2.226, Ea: -1030.0}
   note: Reaction 418
-- equation: NNH <=> H + N2  # Reaction 419
-  rate-constant: {A: 3.0e+08, b: 0.0, Ea: 0.0}
+- equation: N2H2 + NO <=> N2O + NH2  # Reaction 419
+  rate-constant: {A: 4.0e+12, b: 0.0, Ea: 1.1922e+04}
   note: Reaction 419
-- equation: NNH + O <=> N2 + OH  # Reaction 420
-  rate-constant: {A: 1.2e+13, b: 0.145, Ea: -217.0}
+- equation: NNH <=> H + N2  # Reaction 420
+  rate-constant: {A: 3.0e+08, b: 0.0, Ea: 0.0}
   note: Reaction 420
-- equation: NNH + O2 <=> HO2 + N2  # Reaction 421
-  rate-constant: {A: 5.6e+14, b: -0.385, Ea: -13.0}
+- equation: NNH + O <=> N2 + OH  # Reaction 421
+  rate-constant: {A: 1.2e+13, b: 0.145, Ea: -217.0}
   note: Reaction 421
-- equation: HO2 + NNH <=> H2O2 + N2  # Reaction 422
-  rate-constant: {A: 1.4e+04, b: 2.69, Ea: -1599.54}
+- equation: NNH + O2 <=> HO2 + N2  # Reaction 422
+  rate-constant: {A: 5.6e+14, b: -0.385, Ea: -13.0}
   note: Reaction 422
-- equation: NH + NNH <=> N2 + NH2  # Reaction 423
-  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
+- equation: HO2 + NNH <=> H2O2 + N2  # Reaction 423
+  rate-constant: {A: 1.4e+04, b: 2.69, Ea: -1599.535}
   note: Reaction 423
-- equation: H + NNH <=> H2 + N2  # Reaction 424
-  rate-constant: {A: 1.0e+14, b: 0.0, Ea: 0.0}
-  note: Reaction 424
-- equation: NNH + OH <=> H2O + N2  # Reaction 425
+- equation: NH + NNH <=> N2 + NH2  # Reaction 424
   rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 424
+- equation: H + NNH <=> H2 + N2  # Reaction 425
+  rate-constant: {A: 1.0e+14, b: 0.0, Ea: 0.0}
   note: Reaction 425
-- equation: NNH + NO <=> HNO + N2  # Reaction 426
+- equation: NNH + OH <=> H2O + N2  # Reaction 426
   rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 426
-- equation: NH2 + NNH <=> N2 + NH3  # Reaction 427
+- equation: NNH + NO <=> HNO + N2  # Reaction 427
   rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 427
-- equation: NNH + O <=> NH + NO  # Reaction 428
-  rate-constant: {A: 7.8e+11, b: 0.381, Ea: -409.0}
+- equation: NH2 + NNH <=> N2 + NH3  # Reaction 428
+  rate-constant: {A: 5.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 428
-- equation: NNH + O <=> H + N2O  # Reaction 429
-  rate-constant: {A: 1.9e+14, b: -0.274, Ea: -22.0}
+- equation: NNH + O <=> NH + NO  # Reaction 429
+  rate-constant: {A: 7.8e+11, b: 0.381, Ea: -409.0}
   note: Reaction 429
-- equation: N + O + M <=> NO + M  # Reaction 430
+- equation: NNH + O <=> H + N2O  # Reaction 430
+  rate-constant: {A: 1.9e+14, b: -0.274, Ea: -22.0}
+  note: Reaction 430
+- equation: N + O + M <=> NO + M  # Reaction 431
   type: three-body
   rate-constant: {A: 7.6e+14, b: -0.1, Ea: -1770.0}
   efficiencies: {H2O: 16.25}
-  note: Reaction 430
-- equation: HO2 + NO <=> NO2 + OH  # Reaction 431
-  rate-constant: {A: 2.1e+12, b: 0.0, Ea: -497.0}
   note: Reaction 431
-- equation: NO + O (+M) <=> NO2 (+M)  # Reaction 432
+- equation: HO2 + NO <=> NO2 + OH  # Reaction 432
+  rate-constant: {A: 2.1e+12, b: 0.0, Ea: -497.0}
+  note: Reaction 432
+- equation: NO + O (+M) <=> NO2 (+M)  # Reaction 433
   type: falloff
   low-P-rate-constant: {A: 9.44e+24, b: -2.87, Ea: 1551.0}
   high-P-rate-constant: {A: 1.3e+15, b: -0.75, Ea: 0.0}
   Troe: {A: 0.962, T3: 10.0, T1: 7962.0}
   efficiencies: {AR: 0.6, CO2: 6.0, H2O: 10.0, N2O: 4.4, NO: 1.8, NO2: 6.2,
     O2: 0.8}
-  note: Reaction 432
-- equation: H + NO2 <=> NO + OH  # Reaction 433
-  rate-constant: {A: 2.3e+11, b: 0.84, Ea: -1058.0}
   note: Reaction 433
-- equation: NO2 + O <=> NO + O2  # Reaction 434
-  duplicate: true
-  rate-constant: {A: 5.18e+15, b: -1.035, Ea: 53.9914}
+- equation: H + NO2 <=> NO + OH  # Reaction 434
+  rate-constant: {A: 2.3e+11, b: 0.84, Ea: -1058.0}
   note: Reaction 434
 - equation: NO2 + O <=> NO + O2  # Reaction 435
   duplicate: true
-  rate-constant: {A: 8.48e+16, b: -0.861, Ea: 1.21641e+04}
+  rate-constant: {A: 5.18e+15, b: -1.035, Ea: 53.9914}
   note: Reaction 435
-- equation: 2 NO2 <=> 2 NO + O2  # Reaction 436
-  rate-constant: {A: 4.5e+12, b: 0.0, Ea: 2.7599e+04}
+- equation: NO2 + O <=> NO + O2  # Reaction 436
+  duplicate: true
+  rate-constant: {A: 8.48e+16, b: -0.861, Ea: 1.216407e+04}
   note: Reaction 436
-- equation: H2 + NO2 <=> H + HONO  # Reaction 437
-  rate-constant: {A: 1.155, b: 3.886, Ea: 2.598e+04}
+- equation: 2 NO2 <=> 2 NO + O2  # Reaction 437
+  rate-constant: {A: 4.5e+12, b: 0.0, Ea: 2.7599e+04}
   note: Reaction 437
-- equation: HO2 + NO2 <=> HONO + O2  # Reaction 438
-  rate-constant: {A: 1.9, b: 3.32, Ea: 3044.0}
+- equation: H2 + NO2 <=> H + HONO  # Reaction 438
+  rate-constant: {A: 1.155, b: 3.886, Ea: 2.598e+04}
   note: Reaction 438
-- equation: N2O (+M) <=> N2 + O (+M)  # Reaction 439
+- equation: HO2 + NO2 <=> HONO + O2  # Reaction 439
+  rate-constant: {A: 1.9, b: 3.32, Ea: 3044.0}
+  note: Reaction 439
+- equation: N2O (+M) <=> N2 + O (+M)  # Reaction 440
   type: falloff
   low-P-rate-constant: {A: 1.04e+15, b: 0.0, Ea: 5.981e+04}
   high-P-rate-constant: {A: 1.69e+11, b: 0.0, Ea: 5.7653e+04}
   efficiencies: {H2O: 12.0, N2: 1.7, N2O: 3.5, NO: 3.0, O2: 1.4}
-  note: Reaction 439
-- equation: H + N2O <=> N2 + OH  # Reaction 440
-  duplicate: true
-  rate-constant: {A: 6.7e+10, b: 0.0, Ea: 5390.0}
   note: Reaction 440
 - equation: H + N2O <=> N2 + OH  # Reaction 441
   duplicate: true
-  rate-constant: {A: 4.4e+14, b: 0.0, Ea: 1.89e+04}
+  rate-constant: {A: 6.7e+10, b: 0.0, Ea: 5390.0}
   note: Reaction 441
-- equation: N2O + O <=> 2 NO  # Reaction 442
-  rate-constant: {A: 1.748e+16, b: -0.557, Ea: 2.805e+04}
+- equation: H + N2O <=> N2 + OH  # Reaction 442
+  duplicate: true
+  rate-constant: {A: 4.4e+14, b: 0.0, Ea: 1.89e+04}
   note: Reaction 442
-- equation: N2O + O <=> N2 + O2  # Reaction 443
-  rate-constant: {A: 3.69e+12, b: 0.0, Ea: 1.5936e+04}
+- equation: N2O + O <=> 2 NO  # Reaction 443
+  rate-constant: {A: 1.748e+16, b: -0.557, Ea: 2.805e+04}
   note: Reaction 443
-- equation: N2O + OH <=> HO2 + N2  # Reaction 444
-  rate-constant: {A: 0.013, b: 4.72, Ea: 3.656e+04}
+- equation: N2O + O <=> N2 + O2  # Reaction 444
+  rate-constant: {A: 3.69e+12, b: 0.0, Ea: 1.5936e+04}
   note: Reaction 444
-- equation: N2O + OH <=> HNO + NO  # Reaction 445
-  rate-constant: {A: 1.2e-04, b: 4.33, Ea: 2.508e+04}
+- equation: N2O + OH <=> HO2 + N2  # Reaction 445
+  rate-constant: {A: 0.013, b: 4.72, Ea: 3.656e+04}
   note: Reaction 445
-- equation: N2O + NO <=> N2 + NO2  # Reaction 446
-  rate-constant: {A: 5.3e+05, b: 2.23, Ea: 4.6281e+04}
+- equation: N2O + OH <=> HNO + NO  # Reaction 446
+  rate-constant: {A: 1.2e-04, b: 4.33, Ea: 2.508e+04}
   note: Reaction 446
-- equation: HNO <=> H + NO  # Reaction 447
+- equation: N2O + NO <=> N2 + NO2  # Reaction 447
+  rate-constant: {A: 5.3e+05, b: 2.23, Ea: 4.6281e+04}
+  note: Reaction 447
+- equation: HNO <=> H + NO  # Reaction 448
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.1 atm, A: 2.0121e+19, b: -3.021, Ea: 4.7792e+04}
@@ -3177,21 +3303,21 @@ reactions:
   - {P: 10.0 atm, A: 1.2762e+21, b: -2.959, Ea: 4.81e+04}
   - {P: 100.0 atm, A: 5.6445e+21, b: -2.855, Ea: 4.8459e+04}
   - {P: 1000.0 atm, A: 9.7111e+21, b: -2.642, Ea: 4.894e+04}
-  note: Reaction 447
-- equation: H + HNO <=> H2 + NO  # Reaction 448
-  rate-constant: {A: 1.66e+10, b: 1.18, Ea: -446.0}
   note: Reaction 448
-- equation: NH3 + NO <=> HNO + NH2  # Reaction 449
-  rate-constant: {A: 1458.3, b: 3.12, Ea: 5.44933e+04}
+- equation: H + HNO <=> H2 + NO  # Reaction 449
+  rate-constant: {A: 1.66e+10, b: 1.18, Ea: -446.0}
   note: Reaction 449
-- equation: HNO + O <=> NO + OH  # Reaction 450
-  rate-constant: {A: 2.3e+13, b: 0.0, Ea: 0.0}
+- equation: NH3 + NO <=> HNO + NH2  # Reaction 450
+  rate-constant: {A: 1458.295, b: 3.12, Ea: 5.449331e+04}
   note: Reaction 450
-- equation: HNO + OH <=> H2O + NO  # Reaction 451
-  duplicate: true
-  rate-constant: {A: 1.2e+09, b: 1.189, Ea: 334.0}
+- equation: HNO + O <=> NO + OH  # Reaction 451
+  rate-constant: {A: 2.3e+13, b: 0.0, Ea: 0.0}
   note: Reaction 451
 - equation: HNO + OH <=> H2O + NO  # Reaction 452
+  duplicate: true
+  rate-constant: {A: 1.2e+09, b: 1.189, Ea: 334.0}
+  note: Reaction 452
+- equation: HNO + OH <=> H2O + NO  # Reaction 453
   duplicate: true
   type: pressure-dependent-Arrhenius
   rate-constants:
@@ -3203,14 +3329,14 @@ reactions:
   - {P: 10.0 atm, A: 2.6e+11, b: 0.23, Ea: 4413.0}
   - {P: 31.6 atm, A: 3.83e+11, b: 0.2, Ea: 5099.0}
   - {P: 100.0 atm, A: 4.18e+10, b: 0.51, Ea: 5532.0}
-  note: Reaction 452
-- equation: HNO + O2 <=> HO2 + NO  # Reaction 453
-  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 1.4e+04}
   note: Reaction 453
-- equation: HNO + NO2 <=> HONO + NO  # Reaction 454
-  rate-constant: {A: 4.4e+04, b: 2.6, Ea: 4040.0}
+- equation: HNO + O2 <=> HO2 + NO  # Reaction 454
+  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 1.4e+04}
   note: Reaction 454
-- equation: HNO + OH <=> H + HONO  # Reaction 455
+- equation: HNO + NO2 <=> HONO + NO  # Reaction 455
+  rate-constant: {A: 4.4e+04, b: 2.6, Ea: 4040.0}
+  note: Reaction 455
+- equation: HNO + OH <=> H + HONO  # Reaction 456
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 1060.0, b: 2.76, Ea: 4439.0}
@@ -3221,40 +3347,40 @@ reactions:
   - {P: 10.0 atm, A: 9670.0, b: 2.49, Ea: 5253.0}
   - {P: 31.6 atm, A: 5.31e+04, b: 2.29, Ea: 6063.0}
   - {P: 100.0 atm, A: 1.03e+05, b: 2.24, Ea: 6951.0}
-  note: Reaction 455
-- equation: 2 HNO <=> H2O + N2O  # Reaction 456
-  rate-constant: {A: 9.0e+08, b: 0.0, Ea: 3100.0}
   note: Reaction 456
-- equation: H2NO + M <=> H + HNO + M  # Reaction 457
+- equation: 2 HNO <=> H2O + N2O  # Reaction 457
+  rate-constant: {A: 9.0e+08, b: 0.0, Ea: 3100.0}
+  note: Reaction 457
+- equation: H2NO + M <=> H + HNO + M  # Reaction 458
   type: three-body
   rate-constant: {A: 2.8e+24, b: -2.83, Ea: 6.4915e+04}
   efficiencies: {H2O: 10.0}
-  note: Reaction 457
-- equation: H + H2NO <=> H2 + HNO  # Reaction 458
-  rate-constant: {A: 4.8e+08, b: 1.5, Ea: 1559.8}
   note: Reaction 458
-- equation: H2NO + O <=> HNO + OH  # Reaction 459
-  rate-constant: {A: 3.3e+08, b: 1.5, Ea: 486.8}
+- equation: H + H2NO <=> H2 + HNO  # Reaction 459
+  rate-constant: {A: 4.8e+08, b: 1.5, Ea: 1559.8}
   note: Reaction 459
-- equation: H2NO + OH <=> H2O + HNO  # Reaction 460
-  rate-constant: {A: 2.4e+06, b: 2.0, Ea: 1192.2}
+- equation: H2NO + O <=> HNO + OH  # Reaction 460
+  rate-constant: {A: 3.3e+08, b: 1.5, Ea: 486.8}
   note: Reaction 460
-- equation: H2NO + O2 <=> HNO + HO2  # Reaction 461
-  rate-constant: {A: 1.73e+05, b: 2.19, Ea: 1.8e+04}
+- equation: H2NO + OH <=> H2O + HNO  # Reaction 461
+  rate-constant: {A: 2.4e+06, b: 2.0, Ea: 1192.2}
   note: Reaction 461
-- equation: H2NO + HO2 <=> H2O2 + HNO  # Reaction 462
-  rate-constant: {A: 1.082e+05, b: 2.16, Ea: -3597.0}
+- equation: H2NO + O2 <=> HNO + HO2  # Reaction 462
+  rate-constant: {A: 1.73e+05, b: 2.19, Ea: 1.8e+04}
   note: Reaction 462
-- equation: H2NO + NO2 <=> HNO + HONO  # Reaction 463
-  rate-constant: {A: 3.0e+11, b: 0.0, Ea: 2000.0}
+- equation: H2NO + HO2 <=> H2O2 + HNO  # Reaction 463
+  rate-constant: {A: 1.082e+05, b: 2.16, Ea: -3597.0}
   note: Reaction 463
-- equation: H2NO + NH2 <=> HNO + NH3  # Reaction 464
-  rate-constant: {A: 9.0e+05, b: 1.94, Ea: -580.0}
+- equation: H2NO + NO2 <=> HNO + HONO  # Reaction 464
+  rate-constant: {A: 3.0e+11, b: 0.0, Ea: 2000.0}
   note: Reaction 464
-- equation: H2NO + NO <=> 2 HNO  # Reaction 465
-  rate-constant: {A: 2.0e+04, b: 2.0, Ea: 1.3e+04}
+- equation: H2NO + NH2 <=> HNO + NH3  # Reaction 465
+  rate-constant: {A: 9.0e+05, b: 1.94, Ea: -580.0}
   note: Reaction 465
-- equation: NO + OH <=> HONO  # Reaction 466
+- equation: H2NO + NO <=> 2 HNO  # Reaction 466
+  rate-constant: {A: 2.0e+04, b: 2.0, Ea: 1.3e+04}
+  note: Reaction 466
+- equation: NO + OH <=> HONO  # Reaction 467
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 5.02e+21, b: -4.24, Ea: 898.9}
@@ -3265,17 +3391,17 @@ reactions:
   - {P: 10.0 atm, A: 6.35e+23, b: -3.97, Ea: 2222.0}
   - {P: 31.6 atm, A: 3.68e+23, b: -3.75, Ea: 2501.0}
   - {P: 100.0 atm, A: 7.29e+22, b: -3.41, Ea: 2660.0}
-  note: Reaction 466
-- equation: HONO + O <=> NO2 + OH  # Reaction 467
-  rate-constant: {A: 1.2e+13, b: 0.0, Ea: 5960.0}
   note: Reaction 467
-- equation: HONO + OH <=> H2O + NO2  # Reaction 468
-  rate-constant: {A: 1.7e+12, b: 0.0, Ea: -520.0}
+- equation: HONO + O <=> NO2 + OH  # Reaction 468
+  rate-constant: {A: 1.2e+13, b: 0.0, Ea: 5960.0}
   note: Reaction 468
-- equation: 2 HONO <=> H2O + NO + NO2  # Reaction 469
-  rate-constant: {A: 0.35, b: 3.64, Ea: 1.214e+04}
+- equation: HONO + OH <=> H2O + NO2  # Reaction 469
+  rate-constant: {A: 1.7e+12, b: 0.0, Ea: -520.0}
   note: Reaction 469
-- equation: H + HONO <=> H2O + NO  # Reaction 470
+- equation: 2 HONO <=> H2O + NO + NO2  # Reaction 470
+  rate-constant: {A: 0.35, b: 3.64, Ea: 1.214e+04}
+  note: Reaction 470
+- equation: H + HONO <=> H2O + NO  # Reaction 471
   type: pressure-dependent-Arrhenius
   rate-constants:
   - {P: 0.01 atm, A: 3.91e+09, b: 0.99, Ea: 4049.0}
@@ -3286,163 +3412,163 @@ reactions:
   - {P: 10.0 atm, A: 2.6e+10, b: 0.76, Ea: 4736.0}
   - {P: 31.6 atm, A: 7.91e+10, b: 0.64, Ea: 5519.0}
   - {P: 100.0 atm, A: 2.79e+10, b: 0.8, Ea: 6146.0}
-  note: Reaction 470
-- equation: CO + NO2 <=> CO2 + NO  # Reaction 471
-  rate-constant: {A: 9.0e+13, b: 0.0, Ea: 3.38e+04}
   note: Reaction 471
-- equation: CO + N2O <=> CO2 + N2  # Reaction 472
-  rate-constant: {A: 2.7e+11, b: 0.0, Ea: 2.0237e+04}
+- equation: CO + NO2 <=> NO + CO2  # Reaction 472
+  rate-constant: {A: 9.0e+13, b: 0.0, Ea: 3.38e+04}
   note: Reaction 472
-- equation: HCO + NO <=> CO + HNO  # Reaction 473
-  rate-constant: {A: 6.9e+12, b: 0.0, Ea: 0.0}
+- equation: CO + N2O <=> N2 + CO2  # Reaction 473
+  rate-constant: {A: 2.7e+11, b: 0.0, Ea: 2.0237e+04}
   note: Reaction 473
-- equation: HCO + HNO <=> CH2O + NO  # Reaction 474
-  rate-constant: {A: 0.58, b: 3.84, Ea: 115.0}
+- equation: HCO + NO <=> HNO + CO  # Reaction 474
+  rate-constant: {A: 6.9e+12, b: 0.0, Ea: 0.0}
   note: Reaction 474
-- equation: HCO + NO2 <=> CO2 + H + NO  # Reaction 475
-  rate-constant: {A: 2.3e+13, b: 0.0, Ea: 0.0}
+- equation: HCO + HNO <=> NO + CH2O  # Reaction 475
+  rate-constant: {A: 0.58, b: 3.84, Ea: 115.0}
   note: Reaction 475
-- equation: HCO + NO2 <=> CO + HONO  # Reaction 476
-  rate-constant: {A: 5.0e+12, b: 0.0, Ea: 0.0}
+- equation: HCO + NO2 <=> NO + CO2 + H  # Reaction 476
+  rate-constant: {A: 2.3e+13, b: 0.0, Ea: 0.0}
   note: Reaction 476
-- equation: HCO + NO2 <=> CO + NO + OH  # Reaction 477
+- equation: HCO + NO2 <=> HONO + CO  # Reaction 477
   rate-constant: {A: 5.0e+12, b: 0.0, Ea: 0.0}
   note: Reaction 477
-- equation: CH4 + NH2 <=> CH3 + NH3  # Reaction 478
-  rate-constant: {A: 1500.0, b: 3.01, Ea: 9940.0}
+- equation: HCO + NO2 <=> NO + CO + OH  # Reaction 478
+  rate-constant: {A: 5.0e+12, b: 0.0, Ea: 0.0}
   note: Reaction 478
-- equation: CH4 + NO2 <=> CH3 + HONO  # Reaction 479
-  duplicate: true
-  rate-constant: {A: 0.11, b: 4.28, Ea: 2.63e+04}
+- equation: CH4 + NH2 <=> CH3 + NH3  # Reaction 479
+  rate-constant: {A: 1500.0, b: 3.01, Ea: 9940.0}
   note: Reaction 479
 - equation: CH4 + NO2 <=> CH3 + HONO  # Reaction 480
   duplicate: true
-  rate-constant: {A: 74.0, b: 3.42, Ea: 3.31e+04}
+  rate-constant: {A: 0.11, b: 4.28, Ea: 2.63e+04}
   note: Reaction 480
-- equation: CH3 + NH2 <=> CH4 + NH  # Reaction 481
-  rate-constant: {A: 2.8e+06, b: 1.94, Ea: 9210.0}
+- equation: CH4 + NO2 <=> CH3 + HONO  # Reaction 481
+  duplicate: true
+  rate-constant: {A: 74.0, b: 3.42, Ea: 3.31e+04}
   note: Reaction 481
-- equation: CH3 + NH2 <=> CH2 + NH3  # Reaction 482
-  rate-constant: {A: 1.6e+06, b: 1.87, Ea: 7570.0}
+- equation: CH3 + NH2 <=> CH4 + NH  # Reaction 482
+  rate-constant: {A: 2.8e+06, b: 1.94, Ea: 9210.0}
   note: Reaction 482
-- equation: CH3 + H2NO <=> CH3O + NH2  # Reaction 483
-  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
+- equation: CH3 + NH2 <=> CH2 + NH3  # Reaction 483
+  rate-constant: {A: 1.6e+06, b: 1.87, Ea: 7570.0}
   note: Reaction 483
-- equation: CH3 + H2NO <=> CH4 + HNO  # Reaction 484
-  rate-constant: {A: 1.6e+06, b: 1.87, Ea: 2961.0}
+- equation: CH3 + H2NO <=> CH3O + NH2  # Reaction 484
+  rate-constant: {A: 2.0e+13, b: 0.0, Ea: 0.0}
   note: Reaction 484
-- equation: CH3 + HNO <=> CH4 + NO  # Reaction 485
-  rate-constant: {A: 1.5e+11, b: 0.76, Ea: 348.0}
+- equation: CH3 + H2NO <=> CH4 + HNO  # Reaction 485
+  rate-constant: {A: 1.6e+06, b: 1.87, Ea: 2961.0}
   note: Reaction 485
-- equation: CH3 + NO <=> H2CN + OH  # Reaction 486
-  rate-constant: {A: 0.15, b: 3.52, Ea: 3950.0}
+- equation: CH3 + HNO <=> NO + CH4  # Reaction 486
+  rate-constant: {A: 1.5e+11, b: 0.76, Ea: 348.0}
   note: Reaction 486
-- equation: CH3 + NO2 <=> CH3O + NO  # Reaction 487
-  rate-constant: {A: 4.3e+13, b: -0.2, Ea: 0.0}
+- equation: CH3 + NO <=> H2CN + OH  # Reaction 487
+  rate-constant: {A: 0.15, b: 3.52, Ea: 3950.0}
   note: Reaction 487
-- equation: CH2 + NO2 <=> CH2O + NO  # Reaction 488
-  rate-constant: {A: 5.9e+13, b: 0.0, Ea: 0.0}
+- equation: CH3 + NO2 <=> CH3O + NO  # Reaction 488
+  rate-constant: {A: 4.3e+13, b: -0.2, Ea: 0.0}
   note: Reaction 488
-- equation: CH3O + NO <=> CH2O + HNO  # Reaction 489
+- equation: CH2 + NO2 <=> CH2O + NO  # Reaction 489
+  rate-constant: {A: 5.9e+13, b: 0.0, Ea: 0.0}
+  note: Reaction 489
+- equation: CH3O + NO <=> HNO + CH2O  # Reaction 490
   duplicate: true
   rate-constant: {A: 7.5e+12, b: 0.0, Ea: 2017.0}
-  note: Reaction 489
-- equation: CH3O + NO <=> CH2O + HNO  # Reaction 490
+  note: Reaction 490
+- equation: CH3O + NO <=> HNO + CH2O  # Reaction 491
   duplicate: true
   rate-constant: {A: 2.5e+18, b: -2.56, Ea: 0.0}
-  note: Reaction 490
-- equation: CH3O + NO2 <=> CH2O + HONO  # Reaction 491
-  rate-constant: {A: 6.0e+12, b: 0.0, Ea: 2285.0}
   note: Reaction 491
-- equation: CH2OH + NO2 <=> CH2O + HONO  # Reaction 492
-  rate-constant: {A: 5.0e+12, b: 0.0, Ea: 0.0}
+- equation: CH3O + NO2 <=> HONO + CH2O  # Reaction 492
+  rate-constant: {A: 6.0e+12, b: 0.0, Ea: 2285.0}
   note: Reaction 492
-- equation: CH3O2 + NO <=> CH3O + NO2  # Reaction 493
-  rate-constant: {A: 1.4e+12, b: 0.0, Ea: -715.0}
+- equation: CH2OH + NO2 <=> HONO + CH2O  # Reaction 493
+  rate-constant: {A: 5.0e+12, b: 0.0, Ea: 0.0}
   note: Reaction 493
-- equation: CH3NO2 (+M) <=> CH3 + NO2 (+M)  # Reaction 494
+- equation: CH3O2 + NO <=> CH3O + NO2  # Reaction 494
+  rate-constant: {A: 1.4e+12, b: 0.0, Ea: -715.0}
+  note: Reaction 494
+- equation: CH3NO2 (+M) <=> CH3 + NO2 (+M)  # Reaction 495
   type: falloff
   low-P-rate-constant: {A: 1.992e+61, b: -12.662, Ea: 7.089e+04}
   high-P-rate-constant: {A: 2.14e+16, b: 0.0, Ea: 5.95e+04}
   Troe: {A: 0.68, T3: 1.0e-06, T1: 1500.0}
-  efficiencies: {AR: 0.7, CO: 1.75, CO2: 3.6, H2: 2.0, H2O: 12.0, N2: 1.0,
-    O2: 0.9}
-  note: Reaction 494
-- equation: CH3NO2 <=> CH3O + NO  # Reaction 495
-  rate-constant: {A: 1.299e+57, b: -13.41, Ea: 7.356e+04}
+  efficiencies: {AR: 0.7, O2: 0.9, N2: 1.0, CO: 1.75, H2: 2.0, CO2: 3.6,
+    H2O: 12.0}
   note: Reaction 495
-- equation: CH3OH + NH2 <=> CH3O + NH3  # Reaction 496
-  rate-constant: {A: 2.4669, b: 3.564, Ea: 4133.55}
+- equation: CH3NO2 <=> CH3O + NO  # Reaction 496
+  rate-constant: {A: 1.299e+57, b: -13.41, Ea: 7.356e+04}
   note: Reaction 496
-- equation: CH3OH + NH2 <=> CH2OH + NH3  # Reaction 497
-  rate-constant: {A: 3.55145, b: 3.7243, Ea: 4006.53}
+- equation: NH2 + CH3OH <=> NH3 + CH3O  # Reaction 497
+  rate-constant: {A: 2.4669, b: 3.56401, Ea: 4133.55}
   note: Reaction 497
-- equation: CH2OH + NH2 <=> CH2O + NH3  # Reaction 498
-  rate-constant: {A: 1.3e+06, b: 1.94, Ea: 1150.0}
+- equation: NH2 + CH3OH <=> NH3 + CH2OH  # Reaction 498
+  rate-constant: {A: 3.55145, b: 3.72435, Ea: 4006.53}
   note: Reaction 498
-- equation: CH2OH + NH2 <=> CH3OH + NH  # Reaction 499
-  rate-constant: {A: 5.6e+06, b: 1.94, Ea: 1.4573e+04}
+- equation: CH2OH + NH2 <=> NH3 + CH2O  # Reaction 499
+  rate-constant: {A: 1.3e+06, b: 1.94, Ea: 1150.0}
   note: Reaction 499
-- equation: CH3O + NH2 <=> CH2O + NH3  # Reaction 500
-  rate-constant: {A: 3.3e+06, b: 1.94, Ea: -1150.0}
+- equation: CH2OH + NH2 <=> CH3OH + NH  # Reaction 500
+  rate-constant: {A: 5.6e+06, b: 1.94, Ea: 1.4573e+04}
   note: Reaction 500
-- equation: H2CN + O2 <=> CH2O + NO  # Reaction 501
-  rate-constant: {A: 3.0e+12, b: 0.0, Ea: 5961.0}
+- equation: CH3O + NH2 <=> NH3 + CH2O  # Reaction 501
+  rate-constant: {A: 3.3e+06, b: 1.94, Ea: -1150.0}
   note: Reaction 501
-- equation: C2H6 + NO2 <=> C2H5 + HONO  # Reaction 502
-  duplicate: true
-  rate-constant: {A: 3.3, b: 3.84, Ea: 2.39e+04}
+- equation: H2CN + O2 <=> CH2O + NO  # Reaction 502
+  rate-constant: {A: 3.0e+12, b: 0.0, Ea: 5961.0}
   note: Reaction 502
 - equation: C2H6 + NO2 <=> C2H5 + HONO  # Reaction 503
   duplicate: true
-  rate-constant: {A: 85.0, b: 3.45, Ea: 3.2e+04}
+  rate-constant: {A: 3.3, b: 3.84, Ea: 2.39e+04}
   note: Reaction 503
-- equation: C2H5 + NO2 <=> C2H5O + NO  # Reaction 504
-  rate-constant: {A: 4.0e+13, b: -0.2, Ea: 0.0}
+- equation: C2H6 + NO2 <=> C2H5 + HONO  # Reaction 504
+  duplicate: true
+  rate-constant: {A: 85.0, b: 3.45, Ea: 3.2e+04}
   note: Reaction 504
-- equation: C2H5O + NO <=> CH3CHO + HNO  # Reaction 505
-  rate-constant: {A: 6.6e+12, b: 0.0, Ea: 0.0}
+- equation: C2H5 + NO2 <=> C2H5O + NO  # Reaction 505
+  rate-constant: {A: 4.0e+13, b: -0.2, Ea: 0.0}
   note: Reaction 505
-- equation: C2H5O + NO2 <=> CH3CHO + HONO  # Reaction 506
-  rate-constant: {A: 1.7e+12, b: 0.0, Ea: 0.0}
+- equation: C2H5O + NO <=> CH3CHO + HNO  # Reaction 506
+  rate-constant: {A: 6.6e+12, b: 0.0, Ea: 0.0}
   note: Reaction 506
-- equation: CH2CHO + NO2 <=> CH2CO + HONO  # Reaction 507
-  rate-constant: {A: 2.0e+15, b: -0.68, Ea: 1430.0}
+- equation: C2H5O + NO2 <=> CH3CHO + HONO  # Reaction 507
+  rate-constant: {A: 1.7e+12, b: 0.0, Ea: 0.0}
   note: Reaction 507
-- equation: C2H5O2 + NO <=> C2H5O + NO2  # Reaction 508
-  rate-constant: {A: 1.4e+12, b: 0.0, Ea: -715.0}
+- equation: CH2CHO + NO2 <=> CH2CO + HONO  # Reaction 508
+  rate-constant: {A: 2.0e+15, b: -0.68, Ea: 1430.0}
   note: Reaction 508
-- equation: C2H4 + NO2 <=> C2H3 + HONO  # Reaction 509
-  rate-constant: {A: 31.698, b: 3.7653, Ea: 3.18161e+04}
+- equation: C2H5O2 + NO <=> C2H5O + NO2  # Reaction 509
+  rate-constant: {A: 1.4e+12, b: 0.0, Ea: -715.0}
   note: Reaction 509
-- equation: CH2CO + NO2 <=> HCCO + HONO  # Reaction 510
-  rate-constant: {A: 31.698, b: 3.7653, Ea: 3.18161e+04}
+- equation: C2H4 + NO2 <=> C2H3 + HONO  # Reaction 510
+  rate-constant: {A: 31.69803, b: 3.76531, Ea: 3.181612e+04}
   note: Reaction 510
-- equation: CH2O + NO2 <=> HCO + HONO  # Reaction 511
-  rate-constant: {A: 1600.0, b: 2.77, Ea: 1.373e+04}
+- equation: CH2CO + NO2 <=> HCCO + HONO  # Reaction 511
+  rate-constant: {A: 31.69803, b: 3.76531, Ea: 3.181612e+04}
   note: Reaction 511
-- equation: C2H3 + NO2 <=> CH2CHO + NO  # Reaction 512
-  rate-constant: {A: 1.2e+13, b: -0.2, Ea: 0.0}
+- equation: CH2O + NO2 <=> HONO + HCO  # Reaction 512
+  rate-constant: {A: 1600.0, b: 2.77, Ea: 1.373e+04}
   note: Reaction 512
-- equation: C3H8 + NO2 <=> HONO + NC3H7  # Reaction 513
+- equation: C2H3 + NO2 <=> NO + CH2CHO  # Reaction 513
+  rate-constant: {A: 1.2e+13, b: -0.2, Ea: 0.0}
+  note: Reaction 513
+- equation: C3H8 + NO2 <=> NC3H7 + HONO  # Reaction 514
   duplicate: true
   rate-constant: {A: 6.175, b: 3.83, Ea: 2.41e+04}
-  note: Reaction 513
-- equation: C3H8 + NO2 <=> HONO + NC3H7  # Reaction 514
+  note: Reaction 514
+- equation: C3H8 + NO2 <=> NC3H7 + HONO  # Reaction 515
   duplicate: true
   rate-constant: {A: 122.5, b: 3.5, Ea: 3.26e+04}
-  note: Reaction 514
-- equation: C3H8 + NO2 <=> HONO + IC3H7  # Reaction 515
+  note: Reaction 515
+- equation: C3H8 + NO2 <=> IC3H7 + HONO  # Reaction 516
   duplicate: true
   rate-constant: {A: 4.125, b: 3.69, Ea: 2.11e+04}
-  note: Reaction 515
-- equation: C3H8 + NO2 <=> HONO + IC3H7  # Reaction 516
+  note: Reaction 516
+- equation: C3H8 + NO2 <=> IC3H7 + HONO  # Reaction 517
   duplicate: true
   rate-constant: {A: 45.0, b: 3.38, Ea: 2.98e+04}
-  note: Reaction 516
-- equation: HNO + NC3H7 <=> C3H8 + NO  # Reaction 517
-  rate-constant: {A: 1.5e+11, b: 0.76, Ea: 348.0}
   note: Reaction 517
-- equation: HNO + IC3H7 <=> C3H8 + NO  # Reaction 518
+- equation: NC3H7 + HNO <=> C3H8 + NO  # Reaction 518
   rate-constant: {A: 1.5e+11, b: 0.76, Ea: 348.0}
   note: Reaction 518
+- equation: IC3H7 + HNO <=> C3H8 + NO  # Reaction 519
+  rate-constant: {A: 1.5e+11, b: 0.76, Ea: 348.0}
+  note: Reaction 519
