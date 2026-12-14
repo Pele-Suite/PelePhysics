@@ -60,6 +60,10 @@ def production_rate(
 
     assert len(reaction_info.index) == 7
 
+    if reaction_info.runtime_plog:
+        cw.writer(fstream)
+        cu.write_plog_rate_function(fstream)
+
     # qdot
     cw.writer(fstream)
     cw.writer(
@@ -167,6 +171,8 @@ def production_rate(
             species_info,
             map(mechanism.reaction, reaction_info.idxmap),
         )
+        if reaction_info.runtime_plog:
+            cu.write_log_pressure(fstream)
 
         # Kc stuff
         cw.writer(fstream, cw.comment("compute the Gibbs free energy"))
@@ -206,7 +212,7 @@ def production_rate(
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
             kc_conv_inv = cu.fkc_conv_inv(reaction)
 
-            rp = cu.rate_params(mechanism, reaction)
+            rp = cu.rate_params(reaction, plog_pressure=reaction_info.plog_pressure)
             third_body = rp.third_body
             falloff = rp.falloff
             pef, beta, ae = rp.pef, rp.beta, rp.ae
@@ -217,8 +223,11 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
-            cw.writer(fstream, f"k_f = {k_f};")
+            if rp.plog_tables is not None:
+                cu.write_plog_rate(fstream, rp)
+            else:
+                k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
+                cw.writer(fstream, f"k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
@@ -311,6 +320,8 @@ def production_rate(
         cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
         cw.writer(fstream, "mixture += sc[i];")
         cw.writer(fstream, "}")
+        if reaction_info.runtime_plog:
+            cu.write_log_pressure(fstream)
         cw.writer(fstream)
 
         # Kc stuff
@@ -386,7 +397,7 @@ def production_rate(
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
             kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(reaction, syms)
 
-            rp = cu.rate_params(mechanism, reaction)
+            rp = cu.rate_params(reaction, plog_pressure=reaction_info.plog_pressure)
             third_body = rp.third_body
             falloff = rp.falloff
             pef, beta, ae = rp.pef, rp.beta, rp.ae
@@ -401,8 +412,16 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            k_f, _, k_f_smp = cu.forward_rate_code(pef, beta, ae, plog_sums, syms)
-            cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
+            if rp.plog_tables is not None:
+                cw.writer(fstream, "amrex::Real k_f = 0.0;")
+                cu.write_plog_rate(fstream, rp)
+                # Only QSS mechanisms use the symbolic rates, and the converter
+                # refuses QSS mechanisms with PLOG: a placeholder
+                assert species_info.n_qssa_species == 0
+                k_f_smp = sme.Symbol(f"k_f_plog_{orig_idx}")
+            else:
+                k_f, _, k_f_smp = cu.forward_rate_code(pef, beta, ae, plog_sums, syms)
+                cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
@@ -655,7 +674,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
             kc_conv_inv = cu.fkc_conv_inv(reaction)
 
-            rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+            rp = cu.rate_params(reaction, allow_plog=False)
             third_body = rp.third_body
             falloff = rp.falloff
             pef, beta, ae = rp.pef, rp.beta, rp.ae

@@ -96,12 +96,18 @@ There are three ways to use CEPTR to generate C++ mechanism files for a given ch
 
    .. note:: CEPTR interpretations of heterogeneous mechanisms is currently a work in progress.
 
-   .. note:: CEPTR offers only partial support for mechanisms with pressure-dependent Arrhenius (PLOG) reactions.
-             These reactions are fixed to a constant pressure, specified with the ``--plog_pressure`` argument,
-             in the CEPTR-generated source code. Mechanisms with PLOG reactions generated in this way are limited
-             in validity to that specific pressure and would not be suitable for compressible flows with significant
-             pressure variation. For that reason, source code for these mechanisms is saved in pressure-specific directories, for
-             example ``${PELE_PHYSICS_HOME}/Mechanisms/POLIMI2020/1_000atm/``.
+   .. note:: The generated code evaluates pressure-dependent Arrhenius (PLOG) reactions at the pressure of each call, as Cantera does:
+             :math:`\ln k` is interpolated linearly in :math:`\ln P` between the tabulated pressures, and takes the value at the
+             nearer end outside them; the expressions given at the same pressure add up. The pressure is the ideal-gas pressure of
+             the concentrations and temperature the rates are evaluated with, so ``productionRate``, ``CKWC`` and the codes that
+             call them take no pressure; with the SRK equation of state, the PLOG rates are therefore evaluated at the ideal-gas
+             pressure, not the real-gas one. The analytical Jacobian has the rates' dependence on the concentrations and the
+             temperature through the pressure (at constant volume, ``consP = 0``; at constant pressure it has none on the
+             concentrations, as for the third-body concentrations). QSS mechanisms with PLOG reactions are not supported.
+
+             With ``--plog_pressure`` (in Pa), the PLOG reactions are instead evaluated at that pressure only, and the
+             generated code, valid at that pressure only, is saved in a pressure-specific directory, for example
+             ``${PELE_PHYSICS_HOME}/Mechanisms/POLIMI2020/1_000atm/``.
 
 
 2. Using a helper script in the directory containing the ``mechanism.yaml`` file::
@@ -162,8 +168,9 @@ For non-reduced chemistries, CEPTR can take a file with a list of ``mechanism.ya
   $ uv run convert -l ${PELE_PHYSICS_HOME}/Mechanisms/list_mech
 
 The list files take one mechanism per line; blank lines and lines starting with ``#`` are skipped. A mechanism with PLOG
-reactions needs its pressure in Pa, given on its line as ``mechanism.yaml --plog=101325.0``; for the lines without it,
-``--plog_pressure`` gives the pressure for the whole list. The pressure must be finite and positive.
+reactions is evaluated at the runtime pressure, or at a fixed pressure in Pa given on its line as
+``mechanism.yaml --plog=101325.0``; for the lines without it, ``--plog_pressure`` gives the pressure for the whole list.
+The pressure must be finite and positive.
 
 For reduced chemistries, CEPTR can take a file with a list of ``qssa.yaml`` and ``qssa_input.toml`` to convert::
 
