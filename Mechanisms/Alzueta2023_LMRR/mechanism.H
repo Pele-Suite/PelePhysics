@@ -10465,8 +10465,9 @@ comp_qfqr(
     0.104529 * exp(0.550787 * logT + 117.086604956825 * invT);
   const amrex::Real S_lmr275 =
     mixture + (eps_lmr275_39 - 1.0) * sc[39] + (eps_lmr275_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr275 =
-    log(amrex::max(S_lmr275 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr275 = log(
+    amrex::max(
+      amrex::Real(S_lmr275 * 8.31446261815324 * T), amrex::Real(1e-30)));
   {
     const amrex::Real logp[9] = {
       2.31574807952033, 4.61833317251437, 6.92091826550842,
@@ -10510,8 +10511,9 @@ comp_qfqr(
     mixture + (eps_lmr276_40 - 1.0) * sc[40] + (eps_lmr276_41 - 1.0) * sc[41] +
     (eps_lmr276_4 - 1.0) * sc[4] + (eps_lmr276_14 - 1.0) * sc[14] +
     (eps_lmr276_0 - 1.0) * sc[0] + (eps_lmr276_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr276 =
-    log(amrex::max(S_lmr276 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr276 = log(
+    amrex::max(
+      amrex::Real(S_lmr276 * 8.31446261815324 * T), amrex::Real(1e-30)));
   {
     const amrex::Real logp[8] = {
       7.19551509841154, 9.49810019140559, 10.5964591551832, 11.5260884514965,
@@ -10547,8 +10549,9 @@ comp_qfqr(
   const amrex::Real S_lmr277 =
     mixture + (eps_lmr277_41 - 1.0) * sc[41] + (eps_lmr277_14 - 1.0) * sc[14] +
     (eps_lmr277_12 - 1.0) * sc[12] + (eps_lmr277_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr277 =
-    log(amrex::max(S_lmr277 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr277 = log(
+    amrex::max(
+      amrex::Real(S_lmr277 * 8.31446261815324 * T), amrex::Real(1e-30)));
   {
     const amrex::Real logp[9] = {
       2.31574807952033, 4.61833317251437, 6.92091826550842,
@@ -10590,8 +10593,9 @@ comp_qfqr(
     mixture + (eps_lmr278_41 - 1.0) * sc[41] + (eps_lmr278_5 - 1.0) * sc[5] +
     (eps_lmr278_14 - 1.0) * sc[14] + (eps_lmr278_0 - 1.0) * sc[0] +
     (eps_lmr278_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr278 =
-    log(amrex::max(S_lmr278 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr278 = log(
+    amrex::max(
+      amrex::Real(S_lmr278 * 8.31446261815324 * T), amrex::Real(1e-30)));
   {
     const amrex::Real logp[4] = {
       9.22350335850246, 11.5260884514965, 13.8286735444906, 16.1312586374846};
@@ -10623,8 +10627,9 @@ comp_qfqr(
   const amrex::Real S_lmr279 =
     mixture + (eps_lmr279_41 - 1.0) * sc[41] + (eps_lmr279_5 - 1.0) * sc[5] +
     (eps_lmr279_0 - 1.0) * sc[0] + (eps_lmr279_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr279 =
-    log(amrex::max(S_lmr279 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr279 = log(
+    amrex::max(
+      amrex::Real(S_lmr279 * 8.31446261815324 * T), amrex::Real(1e-30)));
   {
     const amrex::Real logp[9] = {
       2.31574807952033, 4.61833317251437, 6.92091826550842,
@@ -10658,8 +10663,9 @@ comp_qfqr(
     3.35451 * exp(0.133352 * logT - 33.4456308207885 * invT);
   const amrex::Real S_lmr280 =
     mixture + (eps_lmr280_41 - 1.0) * sc[41] + (eps_lmr280_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr280 =
-    log(amrex::max(S_lmr280 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr280 = log(
+    amrex::max(
+      amrex::Real(S_lmr280 * 8.31446261815324 * T), amrex::Real(1e-30)));
   {
     const amrex::Real logp[5] = {
       9.22350335850246, 11.5260884514965, 13.8286735444906, 16.1312586374846,
@@ -15563,8 +15569,9 @@ productionRate(
       0.104529 * exp(0.550787 * logT + 117.086604956825 * invT);
     const amrex::Real S_lmr275 =
       mixture + (eps_lmr275_39 - 1.0) * sc[39] + (eps_lmr275_11 - 1.0) * sc[11];
-    const amrex::Real logPeff_lmr275 =
-      log(amrex::max(S_lmr275 * 8.31446261815324 * T, amrex::Real(1e-30)));
+    const amrex::Real logPeff_lmr275 = log(
+      amrex::max(
+        amrex::Real(S_lmr275 * 8.31446261815324 * T), amrex::Real(1e-30)));
     {
       const amrex::Real logp[9] = {
         2.31574807952033, 4.61833317251437, 6.92091826550842,
@@ -15619,8 +15626,9 @@ productionRate(
       (eps_lmr276_41 - 1.0) * sc[41] + (eps_lmr276_4 - 1.0) * sc[4] +
       (eps_lmr276_14 - 1.0) * sc[14] + (eps_lmr276_0 - 1.0) * sc[0] +
       (eps_lmr276_11 - 1.0) * sc[11];
-    const amrex::Real logPeff_lmr276 =
-      log(amrex::max(S_lmr276 * 8.31446261815324 * T, amrex::Real(1e-30)));
+    const amrex::Real logPeff_lmr276 = log(
+      amrex::max(
+        amrex::Real(S_lmr276 * 8.31446261815324 * T), amrex::Real(1e-30)));
     {
       const amrex::Real logp[8] = {
         7.19551509841154, 9.49810019140559, 10.5964591551832, 11.5260884514965,
@@ -15666,8 +15674,9 @@ productionRate(
                                  (eps_lmr277_14 - 1.0) * sc[14] +
                                  (eps_lmr277_12 - 1.0) * sc[12] +
                                  (eps_lmr277_11 - 1.0) * sc[11];
-    const amrex::Real logPeff_lmr277 =
-      log(amrex::max(S_lmr277 * 8.31446261815324 * T, amrex::Real(1e-30)));
+    const amrex::Real logPeff_lmr277 = log(
+      amrex::max(
+        amrex::Real(S_lmr277 * 8.31446261815324 * T), amrex::Real(1e-30)));
     {
       const amrex::Real logp[9] = {
         2.31574807952033, 4.61833317251437, 6.92091826550842,
@@ -15718,8 +15727,9 @@ productionRate(
       mixture + (eps_lmr278_41 - 1.0) * sc[41] + (eps_lmr278_5 - 1.0) * sc[5] +
       (eps_lmr278_14 - 1.0) * sc[14] + (eps_lmr278_0 - 1.0) * sc[0] +
       (eps_lmr278_11 - 1.0) * sc[11];
-    const amrex::Real logPeff_lmr278 =
-      log(amrex::max(S_lmr278 * 8.31446261815324 * T, amrex::Real(1e-30)));
+    const amrex::Real logPeff_lmr278 = log(
+      amrex::max(
+        amrex::Real(S_lmr278 * 8.31446261815324 * T), amrex::Real(1e-30)));
     {
       const amrex::Real logp[4] = {
         9.22350335850246, 11.5260884514965, 13.8286735444906, 16.1312586374846};
@@ -15760,8 +15770,9 @@ productionRate(
     const amrex::Real S_lmr279 =
       mixture + (eps_lmr279_41 - 1.0) * sc[41] + (eps_lmr279_5 - 1.0) * sc[5] +
       (eps_lmr279_0 - 1.0) * sc[0] + (eps_lmr279_11 - 1.0) * sc[11];
-    const amrex::Real logPeff_lmr279 =
-      log(amrex::max(S_lmr279 * 8.31446261815324 * T, amrex::Real(1e-30)));
+    const amrex::Real logPeff_lmr279 = log(
+      amrex::max(
+        amrex::Real(S_lmr279 * 8.31446261815324 * T), amrex::Real(1e-30)));
     {
       const amrex::Real logp[9] = {
         2.31574807952033, 4.61833317251437, 6.92091826550842,
@@ -15804,8 +15815,9 @@ productionRate(
       3.35451 * exp(0.133352 * logT - 33.4456308207885 * invT);
     const amrex::Real S_lmr280 =
       mixture + (eps_lmr280_41 - 1.0) * sc[41] + (eps_lmr280_11 - 1.0) * sc[11];
-    const amrex::Real logPeff_lmr280 =
-      log(amrex::max(S_lmr280 * 8.31446261815324 * T, amrex::Real(1e-30)));
+    const amrex::Real logPeff_lmr280 = log(
+      amrex::max(
+        amrex::Real(S_lmr280 * 8.31446261815324 * T), amrex::Real(1e-30)));
     {
       const amrex::Real logp[5] = {
         9.22350335850246, 11.5260884514965, 13.8286735444906, 16.1312586374846,
@@ -30600,8 +30612,9 @@ aJacobian_impl(
     0.104529 * exp(0.550787 * logT + 117.086604956825 * invT);
   const amrex::Real S_lmr275 =
     mixture + (eps_lmr275_39 - 1.0) * sc[39] + (eps_lmr275_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr275 =
-    log(amrex::max(S_lmr275 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr275 = log(
+    amrex::max(
+      amrex::Real(S_lmr275 * 8.31446261815324 * T), amrex::Real(1e-30)));
   const amrex::Real invS_lmr275 = S_lmr275 > 0.0 ? 1.0 / S_lmr275 : 0.0;
   const amrex::Real dlneps_lmr275_39 =
     (0.474036 - 56.9382837763183 * invT) * invT;
@@ -30694,8 +30707,9 @@ aJacobian_impl(
     mixture + (eps_lmr276_40 - 1.0) * sc[40] + (eps_lmr276_41 - 1.0) * sc[41] +
     (eps_lmr276_4 - 1.0) * sc[4] + (eps_lmr276_14 - 1.0) * sc[14] +
     (eps_lmr276_0 - 1.0) * sc[0] + (eps_lmr276_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr276 =
-    log(amrex::max(S_lmr276 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr276 = log(
+    amrex::max(
+      amrex::Real(S_lmr276 * 8.31446261815324 * T), amrex::Real(1e-30)));
   const amrex::Real invS_lmr276 = S_lmr276 > 0.0 ? 1.0 / S_lmr276 : 0.0;
   const amrex::Real dlneps_lmr276_40 =
     (0.182568 + 18.2370784696221 * invT) * invT;
@@ -30808,8 +30822,9 @@ aJacobian_impl(
   const amrex::Real S_lmr277 =
     mixture + (eps_lmr277_41 - 1.0) * sc[41] + (eps_lmr277_14 - 1.0) * sc[14] +
     (eps_lmr277_12 - 1.0) * sc[12] + (eps_lmr277_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr277 =
-    log(amrex::max(S_lmr277 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr277 = log(
+    amrex::max(
+      amrex::Real(S_lmr277 * 8.31446261815324 * T), amrex::Real(1e-30)));
   const amrex::Real invS_lmr277 = S_lmr277 > 0.0 ? 1.0 / S_lmr277 : 0.0;
   const amrex::Real dlneps_lmr277_41 =
     (0.046009 - 1.47147933448975 * invT) * invT;
@@ -30901,8 +30916,9 @@ aJacobian_impl(
     mixture + (eps_lmr278_41 - 1.0) * sc[41] + (eps_lmr278_5 - 1.0) * sc[5] +
     (eps_lmr278_14 - 1.0) * sc[14] + (eps_lmr278_0 - 1.0) * sc[0] +
     (eps_lmr278_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr278 =
-    log(amrex::max(S_lmr278 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr278 = log(
+    amrex::max(
+      amrex::Real(S_lmr278 * 8.31446261815324 * T), amrex::Real(1e-30)));
   const amrex::Real invS_lmr278 = S_lmr278 > 0.0 ? 1.0 / S_lmr278 : 0.0;
   const amrex::Real dlneps_lmr278_41 =
     (-0.0946265 - 55.3898772717426 * invT) * invT;
@@ -31004,8 +31020,9 @@ aJacobian_impl(
   const amrex::Real S_lmr279 =
     mixture + (eps_lmr279_41 - 1.0) * sc[41] + (eps_lmr279_5 - 1.0) * sc[5] +
     (eps_lmr279_0 - 1.0) * sc[0] + (eps_lmr279_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr279 =
-    log(amrex::max(S_lmr279 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr279 = log(
+    amrex::max(
+      amrex::Real(S_lmr279 * 8.31446261815324 * T), amrex::Real(1e-30)));
   const amrex::Real invS_lmr279 = S_lmr279 > 0.0 ? 1.0 / S_lmr279 : 0.0;
   const amrex::Real dlneps_lmr279_41 =
     (-0.300962 + 83.1046930791871 * invT) * invT;
@@ -31089,8 +31106,9 @@ aJacobian_impl(
     3.35451 * exp(0.133352 * logT - 33.4456308207885 * invT);
   const amrex::Real S_lmr280 =
     mixture + (eps_lmr280_41 - 1.0) * sc[41] + (eps_lmr280_11 - 1.0) * sc[11];
-  const amrex::Real logPeff_lmr280 =
-    log(amrex::max(S_lmr280 * 8.31446261815324 * T, amrex::Real(1e-30)));
+  const amrex::Real logPeff_lmr280 = log(
+    amrex::max(
+      amrex::Real(S_lmr280 * 8.31446261815324 * T), amrex::Real(1e-30)));
   const amrex::Real invS_lmr280 = S_lmr280 > 0.0 ? 1.0 / S_lmr280 : 0.0;
   const amrex::Real dlneps_lmr280_41 =
     (-0.196878 + 127.399082856815 * invT) * invT;

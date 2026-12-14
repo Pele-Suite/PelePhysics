@@ -122,7 +122,9 @@ def _write_rate(fstream, lmrr, species_info, orig_idx, derivatives):
     cw.writer(
         fstream,
         f"const amrex::Real {log_peff} ="
-        f" log(amrex::max({s_var} * {cc.R_si:.15g} * T,"
+        # amrex::Real: the literal R would make the product a double, which
+        # amrex::max does not take with the float floor in single precision
+        f" log(amrex::max(amrex::Real({s_var} * {cc.R_si:.15g} * T),"
         f" {cu.PLOG_PRESSURE_FLOOR_CODE}));",
     )
     if derivatives or own:
