@@ -171,6 +171,7 @@ The list files take one mechanism per line; blank lines and lines starting with 
 reactions is evaluated at the runtime pressure, or at a fixed pressure in Pa given on its line as
 ``mechanism.yaml --plog=101325.0``; for the lines without it, ``--plog_pressure`` gives the pressure for the whole list.
 The pressure must be finite and positive.
+A mechanism listed twice at the same pressure (with ``--plog_pressure``, as POLIMI2020 and C3MechLite are) is converted once.
 
 For reduced chemistries, CEPTR can take a file with a list of ``qssa.yaml`` and ``qssa_input.toml`` to convert::
 

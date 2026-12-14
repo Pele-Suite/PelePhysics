@@ -800,6 +800,15 @@ def test_parse_lst_file(tmp_path):
     assert names == [tmp_path / "air/mechanism.yaml", tmp_path / "plog/mechanism.yaml"]
     assert pressures == [None, 1e5]
 
+    # With a pressure for the list, a mechanism also listed at that pressure
+    # is converted once: both entries would write the same folder
+    lst.write_text("plog/mechanism.yaml\nplog/mechanism.yaml --plog=1e5\n")
+    names, pressures = parse_lst_file(lst)
+    assert pressures == [None, 1e5]
+    names, pressures = parse_lst_file(lst, 1e5)
+    assert names == [tmp_path / "plog/mechanism.yaml"]
+    assert pressures == [1e5]
+
     # A mechanism path may contain spaces
     lst.write_text("my mechs/air/mechanism.yaml --plog=1e5\n")
     names, pressures = parse_lst_file(lst)
