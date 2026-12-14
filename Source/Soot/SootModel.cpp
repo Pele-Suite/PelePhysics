@@ -1,14 +1,12 @@
 
 // AMReX include statements
 #include <AMReX_Reduce.H>
-#ifdef AMREX_USE_SUNDIALS
 #include <AMReX_Sundials.H>
 #include <cvode/cvode.h>
 #include <nvector/nvector_serial.h>
 #include <sunlinsol/sunlinsol_spgmr.h>
 #include <sunnonlinsol/sunnonlinsol_fixedpoint.h>
 #include "ReactorUtils.H"
-#endif
 
 // PelePhysics include statements
 #include "PelePhysics.H"
@@ -157,11 +155,7 @@ SootModel::readSootParams()
   std::string integrator = "subcycle";
   pp.query("integrator", integrator);
   if (integrator == "cvode") {
-#ifdef AMREX_USE_SUNDIALS
     m_useCvode = true;
-#else
-    Abort("soot.integrator = cvode requires SUNDIALS");
-#endif
   } else if (integrator != "subcycle") {
     Abort("soot.integrator must be subcycle or cvode");
   }
@@ -661,7 +655,6 @@ SootModel::computeSootSourceImpl(
   });
 }
 
-#ifdef AMREX_USE_SUNDIALS
 namespace {
 struct SootCvodeData
 {
@@ -748,7 +741,6 @@ sootCvodeRHS(sunrealtype /*t*/, N_Vector y_in, N_Vector ydot_in, void* udata)
   return 0;
 }
 } // namespace
-#endif
 
 // Integrate the soot ODEs of all cells of vbox together with CVODE, from the
 // same initial state, constants and forcing as the subcycles, and add the
@@ -763,7 +755,6 @@ SootModel::computeSootSourceCvode(
   const bool pres_term,
   SootForcing const& forcing) const
 {
-#ifdef AMREX_USE_SUNDIALS
   BL_PROFILE("SootModel::computeSootSourceCvode");
   const int ncells = static_cast<int>(vbox.numPts());
   constexpr int neq = cvNeq;
@@ -862,11 +853,6 @@ SootModel::computeSootSourceCvode(
   amrex::Gpu::streamSynchronize();
   N_VDestroy(y);
   N_VDestroy(atol);
-#else
-  amrex::ignore_unused(
-    vbox, Qstate, coeff_mu, soot_state, dt, pres_term, forcing);
-  Abort("soot.integrator = cvode requires SUNDIALS");
-#endif
 }
 
 // Compute time step estimate for soot
