@@ -276,7 +276,7 @@ def _write_collider_rate(fstream, rate, log_peff, target, derivatives):
     for name, values in (
         ("low", rate.low),
         ("high", rate.high),
-        ("troe", rate.coeffs),
+        ("troe_fc", rate.coeffs),
     ):
         cw.writer(
             fstream,
@@ -289,7 +289,7 @@ def _write_collider_rate(fstream, rate, log_peff, target, derivatives):
         derivatives = ("dlnkdT_troe", "dlnkdlnP_troe")
     cw.writer(
         fstream,
-        f"{target} = troe_rate({log_peff}, T, logT, invT, low, high, troe,"
+        f"{target} = troe_rate({log_peff}, T, logT, invT, low, high, troe_fc,"
         f" {derivatives[0]}, {derivatives[1]});",
     )
     cw.writer(fstream, "}")
