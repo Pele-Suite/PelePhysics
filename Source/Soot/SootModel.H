@@ -112,9 +112,22 @@ public:
   };
 
   // Number of CVODE unknowns per cell: moments (and weight), gas species,
-  // density; and of the constants held per cell during the integration
+  // density
   static constexpr int cvNeq = NUM_SOOT_MOMENTS + 1 + NUM_SOOT_GS + 1;
-  static constexpr int cvNconst = 7 + NUM_SOOT_MOMENTS + 1 + NUM_SOOT_GS + 1;
+  // Constants held per cell during the integration, by offset: whether the
+  // cell is active, T, mu, molar mass, convT, betaNucl, colConst, then the
+  // forcing of each unknown (in the order of the unknowns)
+  enum CvConst {
+    cvActive = 0,
+    cvT,
+    cvMu,
+    cvMolarMass,
+    cvConvT,
+    cvBetaNucl,
+    cvColConst,
+    cvFrc
+  };
+  static constexpr int cvNconst = cvFrc + cvNeq;
 
   // Shared kernel of computeSootSourceTerm and computeSootSourceRate (public
   // because it holds a device lambda). cv_y / cv_c are the CVODE state and

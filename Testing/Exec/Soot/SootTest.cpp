@@ -33,17 +33,6 @@ sootIndices()
 
 } // namespace
 
-namespace {
-// A real as an input, in full (std::to_string has 6 decimals)
-std::string
-realString(const amrex::Real x)
-{
-  std::ostringstream os;
-  os << std::setprecision(17) << x;
-  return os.str();
-}
-} // namespace
-
 std::string
 str(const amrex::Real x)
 {
@@ -63,18 +52,26 @@ defineSoot(SootModel& soot, const SootOptions& opt)
     {"conserve_mass", opt.conserve_mass ? "true" : "false"},
     {"num_subcycles", std::to_string(opt.num_subcycles)},
     {"max_subcycles", std::to_string(opt.max_subcycles)},
-    {"temp_cutoff", std::to_string(opt.temp_cutoff)},
-    {"integrator", opt.integrator},
-    {"cvode_rtol", realString(opt.cvode_rtol)},
-    {"cvode_atol", realString(opt.cvode_atol)},
-    {"closure_split", realString(opt.closure_split)}};
+    {"integrator", opt.integrator}};
+  // Reals: ParmParse writes them in full
+  const std::pair<const char*, amrex::Real> reals[] = {
+    {"temp_cutoff", opt.temp_cutoff},
+    {"cvode_rtol", opt.cvode_rtol},
+    {"cvode_atol", opt.cvode_atol},
+    {"closure_split", opt.closure_split}};
   for (const auto& [key, value] : keys) {
+    pp.add(key, value);
+  }
+  for (const auto& [key, value] : reals) {
     pp.add(key, value);
   }
   soot.readSootParams();
   soot.setIndices(sootIndices());
   soot.define();
   for (const auto& kv : keys) {
+    pp.remove(kv.first);
+  }
+  for (const auto& kv : reals) {
     pp.remove(kv.first);
   }
 }

@@ -142,9 +142,10 @@ testClosure(const SootModel& soot, Checker& check)
       r[sweepWMax] = amrex::max(r[sweepWMax], w / M00);
     }
 
-    // Where s3 reaches closureSplit - 0.25 (bisection in ln lambda, from all
+    // Where s3 reaches closureSplit - closureSplitBand (bisection in ln
+    // lambda, from all
     // large aggregates towards more small particles)
-    const amrex::Real s0 = sp_d->closureSplit - 0.25;
+    const amrex::Real s0 = sp_d->closureSplit - SootData::closureSplitBand;
     amrex::Real lo = 0.;
     amrex::Real hi = std::log(amrex::Real(1.e-3));
     for (int it = 0; it < 100; ++it) {

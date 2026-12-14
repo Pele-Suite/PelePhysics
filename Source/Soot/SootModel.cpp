@@ -6,6 +6,7 @@
 #include <nvector/nvector_serial.h>
 #include <sunlinsol/sunlinsol_spgmr.h>
 #include <sunnonlinsol/sunnonlinsol_fixedpoint.h>
+#include "ReactorCvodeUtils.H"
 #include "ReactorUtils.H"
 
 // PelePhysics include statements
@@ -16,6 +17,15 @@
 #include "SootModel_derive.H"
 
 using namespace amrex;
+
+namespace {
+#if NUM_SOOT_MOMENTS == 6
+// With 6 moments and CVODE: why it may fail, and the remedy
+const char* const cvodeSplitHint =
+  "with 6 moments, a broad second mode makes the source too stiff for "
+  "CVODE: soot.closure_split = 2 prevents it";
+#endif
+} // namespace
 
 // Default constructor
 SootModel::SootModel()
@@ -176,8 +186,10 @@ SootModel::readSootParams()
   pp.query("closure_split", m_closureSplit);
   if (m_closureSplit != 0.) {
 #if NUM_SOOT_MOMENTS == 6
-    if (m_closureSplit <= 0.25) {
-      Abort("soot.closure_split must be 0 (no split) or above 0.25");
+    if (m_closureSplit <= SootData::closureSplitBand) {
+      Abort(
+        "soot.closure_split must be 0 (no split) or above " +
+        std::to_string(SootData::closureSplitBand));
     }
 #else
     Abort("soot.closure_split needs 6 moments");
@@ -185,10 +197,8 @@ SootModel::readSootParams()
   }
 #if NUM_SOOT_MOMENTS == 6
   if (m_useCvode && m_closureSplit == 0.) {
-    Print() << "WARNING: soot.integrator = cvode with 6 moments and no "
-               "soot.closure_split: a broad second mode makes the source "
-               "too stiff for CVODE, which then fails. soot.closure_split = "
-               "2 prevents it.\n";
+    Print() << "WARNING: soot.integrator = cvode without soot.closure_split: "
+            << cvodeSplitHint << "\n";
   }
 #endif
   m_readSootParams = true;
@@ -449,8 +459,6 @@ SootModel::computeSootSourceImpl(
         mu = 0.5 * (mu + mu_end(i, j, k));
       }
       mu *= sc.mu_conv;
-      // Compute species enthalpy
-      eos.T2Hi(T, Hi.data());
       // Extract mass fractions for gas phases corresponding to GasSpecIndx
       for (int sp = 0; sp < NUM_SPECIES; ++sp) {
         const int peleIndx = qSpecIndx + sp;
@@ -546,23 +554,23 @@ SootModel::computeSootSourceImpl(
           soot_state(i, j, k, sootIndx + mom) += mom_src[mom];
         }
       } else if (cv_setup) {
-        cc[0] = 1.0;
-        cc[1] = T;
-        cc[2] = mu;
-        cc[3] = molarMass;
-        cc[4] = convT;
-        cc[5] = betaNucl;
-        cc[6] = colConst;
+        cc[cvActive] = 1.0;
+        cc[cvT] = T;
+        cc[cvMu] = mu;
+        cc[cvMolarMass] = molarMass;
+        cc[cvConvT] = convT;
+        cc[cvBetaNucl] = betaNucl;
+        cc[cvColConst] = colConst;
         for (int mom = 0; mom < nmom; ++mom) {
           yc[mom] = moments[mom];
-          cc[7 + mom] = mom_frc[mom];
+          cc[cvFrc + mom] = mom_frc[mom];
         }
         for (int sp = 0; sp < NUM_SOOT_GS; ++sp) {
           yc[nmom + sp] = xi_n[sp];
-          cc[7 + nmom + sp] = xi_frc[sp];
+          cc[cvFrc + nmom + sp] = xi_frc[sp];
         }
         yc[nmom + NUM_SOOT_GS] = rho;
-        cc[7 + nmom + NUM_SOOT_GS] = rho_frc;
+        cc[cvFrc + nmom + NUM_SOOT_GS] = rho_frc;
         return;
       } else {
         if (cv_final) {
@@ -584,6 +592,27 @@ SootModel::computeSootSourceImpl(
           Real sootdt = dt / Real(nsub);
           int isub = 1;
           Real tstart = 0.0;
+          // Advance over h with the sources just computed: the soot part,
+          // then the forcing
+          auto advance = [&](const Real h) {
+            for (int sp = 0; sp < NUM_SOOT_GS; ++sp) {
+              xi_n[sp] += h * (omega_src[sp] + xi_frc[sp]);
+              rho += h * omega_src[sp] * mw_fluid[sp];
+              omega_src[sp] = 0.; // Reset omega source
+            }
+            rho += h * rho_frc;
+            for (int mom = 0; mom < NUM_SOOT_MOMENTS + 1; ++mom) {
+              moments[mom] += h * mom_src[mom];
+              mom_src[mom] = 0.0; // Reset moment source
+            }
+            sd->clipMoments(momentsPtr);
+            if (has_forcing) {
+              for (int mom = 0; mom < nmom; ++mom) {
+                moments[mom] += h * mom_frc[mom];
+              }
+              clip_forced();
+            }
+          };
           // Subcycling
           while (tstart < dt && isub < nsubMAX + 1) {
             sd->computeSrcTerms(
@@ -602,65 +631,33 @@ SootModel::computeSootSourceImpl(
             if (tstart + sootdt > dt) {
               sootdt = dt - tstart;
             }
-            // Update species concentrations within subcycle
-            for (int sp = 0; sp < NUM_SOOT_GS; ++sp) {
-              xi_n[sp] += sootdt * (omega_src[sp] + xi_frc[sp]);
-              rho += sootdt * omega_src[sp] * mw_fluid[sp];
-              omega_src[sp] = 0.; // Reset omega source
-            }
-            rho += sootdt * rho_frc;
-            // Update moments within subcycle: the soot part, then the forcing
-            for (int mom = 0; mom < NUM_SOOT_MOMENTS + 1; ++mom) {
-              moments[mom] += sootdt * mom_src[mom];
-              mom_src[mom] = 0.0; // Reset moment source
-            }
-            sd->clipMoments(momentsPtr);
-            if (has_forcing) {
-              for (int mom = 0; mom < nmom; ++mom) {
-                moments[mom] += sootdt * mom_frc[mom];
-              }
-              clip_forced();
-            }
+            advance(sootdt);
             tstart += sootdt;
             isub++;
           }
           // If not finished with the time step, add remaining source
           if (tstart < dt) {
-            Real remdt = dt - tstart;
             sd->computeSrcTerms(
               T, mu, rho, molarMass, convT, betaNucl, colConst, xi_src(),
               omega_src.data(), momentsPtr, mom_srcPtr, mom_fvPtr, sr);
-            // Update species concentrations within subcycle
-            for (int sp = 0; sp < NUM_SOOT_GS; ++sp) {
-              xi_n[sp] += remdt * (omega_src[sp] + xi_frc[sp]);
-              rho += remdt * omega_src[sp] * mw_fluid[sp];
-            }
-            rho += remdt * rho_frc;
-            for (int mom = 0; mom < NUM_SOOT_MOMENTS + 1; ++mom) {
-              moments[mom] += remdt * mom_src[mom];
-            }
-            sd->clipMoments(momentsPtr);
-            if (has_forcing) {
-              for (int mom = 0; mom < nmom; ++mom) {
-                moments[mom] += remdt * mom_frc[mom];
-              }
-              clip_forced();
-            }
+            advance(dt - tstart);
           }
         }
         // Moment sources over the step, converted from mol of C: with
         // forcing, less the forcing and what clip_forced added, which are not
         // soot sources (mom_src, for conserve_mass)
-        sd->convertFromMol(clip_add.data());
         for (int mom = 0; mom < nmom; ++mom) {
           const int peleIndx = sootIndx + mom;
-          mom_src[mom] = (moments[mom] - mom0[mom]) * sd->unitConv[mom] / dt;
+          mom_src[mom] =
+            (moments[mom] - mom0[mom] - clip_add[mom]) * sd->unitConv[mom] / dt;
           if (has_forcing) {
-            mom_src[mom] -= F(i, j, k, peleIndx) + clip_add[mom] / dt;
+            mom_src[mom] -= F(i, j, k, peleIndx);
           }
           soot_state(i, j, k, peleIndx) += mom_src[mom];
         }
       }
+      // Compute species enthalpy
+      eos.T2Hi(T, Hi.data());
       Real rho_src = 0.0;
       Real eng_src = 0.0;
       Real p_src = 0.0;
@@ -750,7 +747,7 @@ sootCvodeRHS(sunrealtype /*t*/, N_Vector y_in, N_Vector ydot_in, void* udata)
     const amrex::Real* yc = y + icell * neq;
     const amrex::Real* cc = cv_c + icell * nconst;
     amrex::Real* fc = ydot + icell * neq;
-    if (cc[0] == 0.0) {
+    if (cc[SootModel::cvActive] == 0.0) {
       for (int n = 0; n < neq; ++n) {
         fc[n] = 0.0;
       }
@@ -770,14 +767,16 @@ sootCvodeRHS(sunrealtype /*t*/, N_Vector y_in, N_Vector ydot_in, void* udata)
     const amrex::Real rho = yc[nmom + NUM_SOOT_GS];
     sd->clipMoments(moments.data());
     sd->computeSrcTerms(
-      cc[1], cc[2], rho, cc[3], cc[4], cc[5], cc[6], xi.data(),
-      omega_src.data(), moments.data(), mom_src.data(), mom_fv.data(), sr);
-    amrex::Real rho_dot = cc[7 + nmom + NUM_SOOT_GS];
+      cc[SootModel::cvT], cc[SootModel::cvMu], rho, cc[SootModel::cvMolarMass],
+      cc[SootModel::cvConvT], cc[SootModel::cvBetaNucl],
+      cc[SootModel::cvColConst], xi.data(), omega_src.data(), moments.data(),
+      mom_src.data(), mom_fv.data(), sr);
+    amrex::Real rho_dot = cc[SootModel::cvFrc + nmom + NUM_SOOT_GS];
     for (int mom = 0; mom < nmom; ++mom) {
-      fc[mom] = mom_src[mom] + cc[7 + mom];
+      fc[mom] = mom_src[mom] + cc[SootModel::cvFrc + mom];
     }
     for (int sp = 0; sp < NUM_SOOT_GS; ++sp) {
-      fc[nmom + sp] = omega_src[sp] + cc[7 + nmom + sp];
+      fc[nmom + sp] = omega_src[sp] + cc[SootModel::cvFrc + nmom + sp];
       rho_dot += omega_src[sp] * mw[sp];
     }
     fc[nmom + NUM_SOOT_GS] = rho_dot;
@@ -818,7 +817,7 @@ SootModel::computeSootSourceCvode(
   // Skip boxes without any soot-active cell
   const Real nactive =
     amrex::Reduce::Sum<Real>(ncells, [=] AMREX_GPU_DEVICE(int icell) noexcept {
-      return cd[icell * cvNconst];
+      return cd[icell * cvNconst + cvActive];
     });
   if (nactive > 0.0) {
     // Absolute tolerance from the largest magnitude of each unknown over the
@@ -878,12 +877,11 @@ SootModel::computeSootSourceCvode(
     }
     Real tout = 0.0;
     flag = CVode(cvode_mem, dt, y, &tout, CV_NORMAL);
-    if (flag < 0) {
+    if (pele::physics::reactions::cvode::is_failure(flag)) {
       std::string hint;
 #if NUM_SOOT_MOMENTS == 6
       if (m_closureSplit == 0.) {
-        hint = " (with 6 moments, a broad second mode makes the source too "
-               "stiff: soot.closure_split = 2 prevents it)";
+        hint = std::string(" (") + cvodeSplitHint + ")";
       }
 #endif
       Abort(
@@ -901,12 +899,13 @@ SootModel::computeSootSourceCvode(
     CVodeFree(&cvode_mem);
     SUNLinSolFree(LS);
     SUNNonlinSolFree(NLS);
+    // No source without an active cell: only boxes with one are finalized
+    computeSootSourceImpl(
+      vbox, Qstate, coeff_mu, soot_state, dt, pres_term, forcing,
+      SrcMode::CvodeFinalize, yd, cd);
+    // The finalize kernel reads y and cv_c, which are freed below
+    amrex::Gpu::streamSynchronize();
   }
-  computeSootSourceImpl(
-    vbox, Qstate, coeff_mu, soot_state, dt, pres_term, forcing,
-    SrcMode::CvodeFinalize, yd, cd);
-  // The finalize kernel reads y and cv_c, which are freed below
-  amrex::Gpu::streamSynchronize();
   N_VDestroy(y);
   N_VDestroy(atol);
 }

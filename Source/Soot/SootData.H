@@ -14,6 +14,9 @@ struct SootData
   // second mode is split into small aggregates and a log-normal remainder
   // (splitWeight); 0 for no split
   amrex::Real closureSplit = 0.;
+  // Width in s3 over which the split starts (splitWeight): closureSplit must
+  // exceed it
+  static constexpr amrex::Real closureSplitBand = 0.25;
   // Volume and surface of the small aggregates: two nuclei, coalesced
   amrex::Real splitVol;
   amrex::Real splitSurf;
@@ -525,7 +528,8 @@ struct SootData
 #if NUM_SOOT_MOMENTS == 6
   // Weight w of small aggregates (splitVol, splitSurf) that brings the second
   // mode's half log-variance in ln V, s3, down to a target t:
-  // t = s3 below closureSplit - 0.25, saturating smoothly to closureSplit
+  // t = s3 below closureSplit - closureSplitBand, saturating smoothly to
+  // closureSplit
   // above. The remainder's moments M - w a satisfy
   // (M20 - w a20)(M00 - w a00) = e^(2t) (M10 - w a10)^2, quadratic in w with
   // one positive root; the six second-mode moments stay exact. w is bounded
@@ -543,7 +547,7 @@ struct SootData
     if (closureSplit <= 0.) {
       return 0.;
     }
-    const amrex::Real band = 0.25;
+    const amrex::Real band = closureSplitBand;
     const amrex::Real s0 = closureSplit - band;
     const amrex::Real s3 = 0.5 * std::log(M20 * M00 / (M10 * M10));
     if (s3 <= s0) {
@@ -618,8 +622,8 @@ struct SootData
     prod *= std::pow(momFV[5], surfOrd * surfOrd);
     const amrex::Real wSplit = momFV[NUM_SOOT_MOMENTS + 2];
     if (wSplit > 0.) {
-      prod +=
-        wSplit * std::pow(splitVol, volOrd) * std::pow(splitSurf, surfOrd);
+      // splitSurf = splitVol^(2/3)
+      prod += wSplit * std::pow(splitVol, volOrd + 2. / 3. * surfOrd);
     }
     return bothPFact + prod;
 #endif
