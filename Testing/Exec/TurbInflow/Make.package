@@ -1,0 +1,12 @@
+CEXE_sources += main.cpp
+
+# The TurbInflowGenerator's periodic_plt mode, which the test runs (the CMake
+# build adds the same sources; ":=" keeps them out of its Make.package
+# parse).  A vpath for these two files only, not VPATH_LOCATIONS: AMReX
+# searches those for its generated headers too, which an in-place build of
+# the generator would then shadow.
+TIG_HOME := $(PELE_PHYSICS_HOME)/Support/TurbInflowGenerator
+CEXE_sources := $(CEXE_sources) periodic_plt.cpp Utilities.cpp
+vpath periodic_plt.cpp $(TIG_HOME)
+vpath Utilities.cpp $(TIG_HOME)
+INCLUDE_LOCATIONS += $(TIG_HOME)

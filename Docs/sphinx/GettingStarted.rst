@@ -107,8 +107,8 @@ from the top of PelePhysics, with AMReX and `SUNDIALS` from the submodules
 
 This builds and runs the 2D tests that CI runs (``IgnitionDelay``'s check
 needs Python with numpy; without, ctest skips it). ``-DPELE_DIM=3
--DPELE_ENABLE_EB=ON`` builds the 3D ones (``UtilityUnitTest``, ``PMFReader``
-and the 3D and EB radiation tests, and ``Spray``, which only runs in 2D
+-DPELE_ENABLE_EB=ON`` builds the 3D ones (``UtilityUnitTest``, ``PMFReader``,
+``TurbInflow``, the 3D and EB radiation tests, and ``Spray``, which only runs in 2D
 without EB), and ``-DPELE_ENABLE_MPI=ON``, ``-DPELE_ENABLE_OPENMP=ON``,
 ``-DPELE_ENABLE_CUDA=ON``, ``-DPELE_ENABLE_HIP=ON`` or
 ``-DPELE_ENABLE_SYCL=ON`` build for MPI, OpenMP or a GPU

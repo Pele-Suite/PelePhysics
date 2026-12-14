@@ -26,6 +26,7 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 function(_pele_test_areas out exe dir)
   set(areas_UtilityUnitTest utility)
   set(areas_PMFReader utility)
+  set(areas_TurbInflow utility)
   set(areas_TranEval transport)
   set(areas_EosEval eos)
   set(areas_ReactEval reactions)
@@ -280,6 +281,20 @@ if(PELE_DIM EQUAL 3)
   pele_test_run(PMFReader PMFReader inputs.3d
                 pmf.datafile=${CMAKE_CURRENT_SOURCE_DIR}/PMFReader/drm19_pmf.dat)
   pele_cover(PMFReader)
+
+  # TurbInflow: a turbulence file made from a plotfile by the
+  # TurbInflowGenerator (its periodic_plt mode, compiled in), read back. The
+  # generator is serial: TurbInflow.Generate writes the file on one rank and
+  # checks it there, then TurbInflow reads it on PELE_NP ranks.
+  set(tig ${CMAKE_CURRENT_SOURCE_DIR}/../../Support/TurbInflowGenerator)
+  pele_test_exe(TurbInflow TurbInflow pp_gammalaw ${tig}/periodic_plt.cpp ${tig}/Utilities.cpp)
+  target_include_directories(TurbInflow PRIVATE ${tig})
+  pele_test_run(TurbInflow.Generate TurbInflow inputs test.generate=1 RANKS 1)
+  _pele_run_dir(tig_run TurbInflow TurbInflow.Generate)
+  pele_test_run(TurbInflow TurbInflow inputs test.turb_dir=${tig_run}/TurbGen)
+  set_tests_properties(TurbInflow.Generate PROPERTIES FIXTURES_SETUP turbinflow_file)
+  set_tests_properties(TurbInflow PROPERTIES FIXTURES_REQUIRED turbinflow_file)
+  pele_cover(TurbInflow)
 endif()
 
 # Jacobian: dodecane_lu_qss's analytical Jacobian against finite

@@ -9,6 +9,9 @@ print_usage(int, char* argv[])
   std::cerr << argv[0]
             << " type=<turb_box, periodic_plt, diag_frame_planes>"
                " ofile=<output directory name>\n";
+  std::cerr << "   Optional for type=diag_frame_planes and periodic_plt:\n";
+  std::cerr << "      scalars=<plt variables to store next to the velocity,"
+               " e.g. scalars=\"temp Y(N2)\" on the command line>\n";
   std::cerr << "   Additional inputs for type=diag_frame_planes:\n";
   std::cerr << "      ifiles=<list of DiagFramePlanes to include>\n";
   std::cerr << "      level=<AMR level from DiagFramePlanes to use, DEF=0>\n";
@@ -41,6 +44,15 @@ main(int argc, char* argv[])
     if (farg == "-h" || farg == "--help")
       print_usage(argc, argv);
 
+    InputType itype;
+    pp.get("type", itype);
+    // A turb_box holds only the velocity; stop before the output is opened
+    if (itype == InputType::turb_box && pp.contains("scalars")) {
+      amrex::Abort(
+        "scalars: type = turb_box has no scalar fields; use periodic_plt or "
+        "diag_frame_planes");
+    }
+
     std::string ofile;
     pp.get("ofile", ofile);
     std::string TurbDir = ofile;
@@ -63,8 +75,6 @@ main(int argc, char* argv[])
     if (!ifsd.good())
       FileOpenFailed(Dat);
 
-    InputType itype;
-    pp.get("type", itype);
     if (itype == InputType::diag_frame_planes) {
       turbinflow_from_diag_frame_planes(ifsd, ifsh);
     } else if (itype == InputType::periodic_plt) {
