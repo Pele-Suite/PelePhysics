@@ -196,6 +196,23 @@ if(PELE_DIM EQUAL 2)
   endforeach()
   # drm19: ReactEval's CH4 fuel (#ifdef CH4_ID)
   pele_cover(ReactEval-drm19)
+  # C3MechLite: PLOG at the runtime pressure (summed expressions, negative A,
+  # three-body PLOG), in the covering set so that the GPU builds compile it,
+  # and run on the CPU with its analytical Jacobian, which has the rates'
+  # dependence on the concentrations through the pressure: in full
+  # (denseAJ_direct) and simplified as the preconditioner.
+  pele_physics_lib(pp_C3MechLite_Simple EOS Fuego CHEMISTRY C3MechLite
+                   TRANSPORT Simple DEFINITIONS MOD_REACTOR)
+  pele_test_exe(ReactEval-C3MechLite ReactEval pp_C3MechLite_Simple)
+  pele_cover(ReactEval-C3MechLite)
+  if(AMReX_GPU_BACKEND STREQUAL "NONE")
+    set(c3_cvode chem_integrator=ReactorCvode ode.dt=1.e-05 ode.ndt=10)
+    pele_test_run(ReactEval.C3MechLite.Cvode.precGMRES ReactEval-C3MechLite
+                  inputs.3d_Array4 ${c3_cvode} cvode.solve_type=precGMRES
+                  cvode.precond_type=dense_simplified_AJacobian)
+    pele_test_run(ReactEval.C3MechLite.Cvode.denseAJ_direct ReactEval-C3MechLite
+                  inputs.3d_Array4 ${c3_cvode} cvode.solve_type=denseAJ_direct)
+  endif()
   # The reactors' run-time options, with drm19. Smoke tests: ReactEval checks
   # no result, so a run fails only on an abort, an FPE trap, or (in the
   # checked build) a sanitizer's or AMReX's report. 10 steps each: an option
