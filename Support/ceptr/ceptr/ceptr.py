@@ -27,12 +27,16 @@ def parse_lst_lines(lst, n_fields=1, default_pressure=None):
     n_fields whitespace-separated fields (an int, or a tuple of the allowed
     counts) before an optional --plog=<pressure>; an entry without it gets
     default_pressure. With one field, the whole entry is the file name, which
-    may contain spaces, but no word of it may start with '--'.
+    may contain spaces, but no word of it may start with '--'. A mechanism
+    listed again at the same pressure (an entry without --plog=, given
+    default_pressure, and one with it) is converted once: both would write
+    the same folder.
     """
     allowed = (n_fields,) if isinstance(n_fields, int) else tuple(n_fields)
     expected = " or ".join(str(n) for n in allowed)
     entries = []
     plog_pressures = []
+    seen = set()
     with open(lst) as f:
         for lineno, line in enumerate(f, start=1):
             line = line.strip()
@@ -56,6 +60,14 @@ def parse_lst_lines(lst, n_fields=1, default_pressure=None):
                         f"{lst}:{lineno}: invalid --plog= pressure '{plog.strip()}':"
                         " give a finite, positive pressure in Pa"
                     ) from None
+            mechanism = entry.strip() if allowed == (1,) else words[0]
+            if (mechanism, entry_pressure) in seen:
+                print(
+                    f"{lst}:{lineno}: {mechanism} is already listed at this"
+                    " pressure: converted once"
+                )
+                continue
+            seen.add((mechanism, entry_pressure))
             entries.append(entry.strip())
             plog_pressures.append(entry_pressure)
     return entries, plog_pressures
