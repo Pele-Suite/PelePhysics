@@ -837,13 +837,85 @@ def test_pressure():
             ceptr_cli.pressure(value)
 
 
-def test_plog_pressure_missing(tmp_path):
-    """Without a PLOG pressure, the error names the mechanism."""
-    yaml_file = tmp_path / "plog_mech.yaml"
+@pytest.mark.parametrize("equation", ["H + O <=> OH", "H + O + AR <=> OH + AR"])
+def test_plog_runtime(tmp_path, equation):
+    """Without a pressure, PLOG is evaluated at the runtime pressure.
+
+    The rates, the Jacobian and the Jacobian's terms through the pressure are
+    checked against Cantera in test_cantera.py (plog-runtime).
+    """
+    yaml_file = tmp_path / "mechanism.yaml"
+    yaml_file.write_text(PLOG_YAML % equation)
+    conv = converter.Converter(ct.Solution(yaml_file), None, "homogeneous")
+    conv.writer()
+    # In the mechanism's folder, not that of a pressure
+    assert not list(tmp_path.glob("*atm"))
+    text = (tmp_path / "mechanism.H").read_text()
+    # The interpolation, and the rates of one expression and of sums
+    assert text.count("AMREX_FORCE_INLINE amrex::Real plog_interp(") == 1
+    assert text.count("AMREX_FORCE_INLINE amrex::Real plog_rate(") == 2
+    # comp_qfqr, productionRate and the Jacobian: the pressure, the rate, and
+    # in the Jacobian the terms through the pressure
+    assert text.count("const amrex::Real logP =") == 3
+    # one expression per pressure: no sums
+    assert text.count("= plog_rate(logP, logT, invT, logp, la, b, ea,") == 3
+    assert "dlnkfdT += dlnkfdlnP * invT;" in text
+    assert "dw *= dlnPdC;" in text
+    # Both tabulated pressures, in ln(Pa)
+    for atm in (0.01, 1.0):
+        assert cu.real_literal(math.log(atm * cc.Patm_pa)) in text
+    # The sparsity pattern has the rows of H, O and OH in every column, the
+    # pressure's terms: not AR's, whose wdot the third body leaves alone
+    rows = cu.runtime_plog_rows(conv.mechanism, conv.species_info, conv.reaction_info)
+    assert rows == [0, 1, 2]
+    assert (
+        "const int plog_rows[3] = {0, 1, 2};"
+        in (tmp_path / "mechanism.cpp").read_text()
+    )
+
+
+def test_plog_fixed_pressure(tmp_path):
+    """Given a pressure, PLOG is evaluated there only, in its own folder."""
+    yaml_file = tmp_path / "mechanism.yaml"
     yaml_file.write_text(PLOG_YAML % "H + O <=> OH")
-    mechanism = ct.Solution(yaml_file)
-    with pytest.raises(ValueError, match=re.escape(str(yaml_file))):
-        converter.Converter(mechanism, None, "homogeneous")
+    (tmp_path / "Make.package").touch()
+    conv = converter.Converter(
+        ct.Solution(yaml_file), None, "homogeneous", plog_pressure=cc.Patm_pa
+    )
+    conv.writer()
+    text = (tmp_path / "1_000atm" / "mechanism.H").read_text()
+    assert "plog_rate" not in text
+    assert "const amrex::Real logP =" not in text
+    assert "plog_rows" not in (tmp_path / "1_000atm" / "mechanism.cpp").read_text()
+
+
+def test_plog_qss_not_supported(tmp_path):
+    """A QSS mechanism with PLOG stops the conversion, naming the mechanism."""
+    yaml_file = tmp_path / "mechanism.yaml"
+    # A QSS mechanism's phase lists its QSS species (as qssa.yaml)
+    qss = "  kinetics: gas\n  qssa_species: [OH]\n  n_qssa_species: 1\n"
+    yaml_file.write_text((PLOG_YAML % "H + O <=> OH").replace("  kinetics: gas\n", qss))
+    with pytest.raises(NotImplementedError, match=re.escape(str(yaml_file))):
+        converter.Converter(ct.Solution(yaml_file), None, "homogeneous")
+
+
+def test_plog_runtime_sum_not_positive(tmp_path):
+    """At the runtime pressure, every tabulated pressure's sum must be positive.
+
+    Even one a fixed pressure would not use: the runtime pressure may.
+    """
+    one = cc.ureg.Quantity(1.0)
+    aeuc = cu.activation_energy_units()
+    atm = cc.Patm_pa
+    rates = [
+        (0.1 * atm, ct.ArrheniusRate(2.0e13, 0.0, 0.0)),
+        (1.0 * atm, ct.ArrheniusRate(3.0e13, 0.0, 0.0)),
+        (10.0 * atm, ct.ArrheniusRate(4.0e13, 0.0, 0.0)),
+        (10.0 * atm, ct.ArrheniusRate(-5.0e13, 0.0, 0.0)),
+    ]
+    assert cu.plog_rate(rates, 0.5 * atm, one, aeuc) is not None
+    with pytest.raises(ValueError, match="not positive"):
+        cu.plog_tables(rates, one, aeuc)
 
 
 def test_sri_not_supported(tmp_path):
