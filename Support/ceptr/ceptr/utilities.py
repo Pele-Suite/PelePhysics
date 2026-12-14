@@ -9,6 +9,7 @@ import numpy as np
 import symengine as sme
 
 import ceptr.constants as cc
+import ceptr.pressure_rates as cpr
 import ceptr.reaction_info as cri
 import ceptr.writer as cw
 
@@ -1289,14 +1290,30 @@ def runtime_plog_rows(mechanism, species_info, reaction_info):
     )
 
 
-def write_plog_rate(fstream, rp, derivatives=None):
-    """Write k_f = plog_rate(...) for a PLOG rate at the runtime pressure.
+@dataclasses.dataclass
+class PlogTables(cpr.PressureRate):
+    """A PLOG rate at a pressure of the state: its tables (see plog_tables)."""
 
-    rp.plog_tables are the reaction's tables (see plog_tables). derivatives:
-    the variables (declared by the caller) for d ln k/dT and d ln k/d ln P,
-    or None to drop them.
+    tables: list
+
+    def device_functions(self):
+        """Return the device functions the rate calls: plog_rate."""
+        return ("plog",)
+
+    def write(self, fstream, log_pressure, target, derivatives):
+        """Write target = the rate at log_pressure (see write_plog_rate)."""
+        write_plog_rate(fstream, self.tables, derivatives, log_pressure, target)
+
+
+def write_plog_rate(
+    fstream, tables, derivatives=None, log_pressure="logP", target="k_f"
+):
+    """Write target = plog_rate(...), a PLOG rate at a pressure of the state.
+
+    tables are the rate's tables (see plog_tables), and log_pressure the
+    C++ of ln P (Pa). derivatives: the variables (declared by the caller) for
+    d ln k/dT and d ln k/d ln P, or None to drop them.
     """
-    tables = rp.plog_tables
     flat = [t for _, ts in tables for t in ts]
     # Sums only where a pressure has several expressions
     single = len(flat) == len(tables)
@@ -1340,7 +1357,8 @@ def write_plog_rate(fstream, rp, derivatives=None):
     arrays = "la, b, ea" if single else "off, la, sa, b, ea"
     cw.writer(
         fstream,
-        f"k_f = plog_rate(logP, logT, invT, logp, {arrays}, {dlnkdt}, {dlnkdlnp});",
+        f"{target} = plog_rate({log_pressure}, logT, invT, logp, {arrays},"
+        f" {dlnkdt}, {dlnkdlnp});",
     )
     cw.writer(fstream, "}")
 
@@ -1427,8 +1445,9 @@ class RateParams:
     beta: float
     ae: object
     plog_sums: list | None = None
-    # A PLOG rate at the runtime pressure: its tables (see plog_tables)
-    plog_tables: list | None = None
+    # A rate written as a call (a cpr.PressureRate), not an Arrhenius
+    # expression: PLOG at the runtime pressure (PlogTables)
+    rate: object = None
     low_pef: object = None
     low_beta: float | None = None
     low_ae: object = None
@@ -1459,7 +1478,7 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
     low_pressure_pef). The activation energies (ae, low_ae) are in
     activation_energy_units. A PLOG rate is evaluated at plog_pressure (Pa,
     see plog_rate) if given, else at the runtime pressure: then pef and ae are
-    None and its tables are in plog_tables (see write_plog_rate). The
+    None and rate, a PlogTables, writes it (see cpr.PressureRate). The
     emitters that don't support PLOG refuse it (allow_plog).
     """
     dim = phase_space_units(reaction.orders or reaction.reactants)
@@ -1511,7 +1530,7 @@ def rate_params(reaction, allow_plog=True, plog_pressure=None):
                 pef=None,
                 beta=0.0,
                 ae=None,
-                plog_tables=plog_tables(reaction.rate.rates, ctuc, aeuc),
+                rate=PlogTables(plog_tables(reaction.rate.rates, ctuc, aeuc)),
             )
         pef, beta, ae, plog_sums = plog_rate(
             reaction.rate.rates, plog_pressure, ctuc, aeuc

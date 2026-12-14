@@ -806,15 +806,10 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    if rp.plog_tables is not None:
-        # At the runtime pressure. QSS mechanisms, the only ones that remove
-        # forward reactions, have no PLOG (the converter refuses them)
-        cu.write_plog_rate(fstream, rp, derivatives=("dlnkfdT", "dlnkfdlnP"))
-        cw.writer(
-            fstream,
-            cw.comment("the ideal-gas pressure is proportional to T at fixed sc"),
-        )
-        cw.writer(fstream, "dlnkfdT += dlnkfdlnP * invT;")
+    if rp.rate is not None:
+        # QSS mechanisms, the only ones that remove forward reactions, have
+        # no rates written as calls (the converter refuses them)
+        rp.rate.write_reaction_rate(fstream, species_info, orig_idx, derivatives=True)
     else:
         k_f, dlnkfdt, _ = cu.forward_rate_code(
             pef, beta, ae, plog_sums, beta_parens=False
@@ -1289,12 +1284,8 @@ def ajac_reaction_d(
                 s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/dT")
                 cw.writer(fstream, s1.ljust(30) + s2)
 
-    if rp.plog_tables is not None:
-        # d wdot/d ln P, for the pressure's dependence on the concentrations
-        for m in sorted(all_dict.keys()):
-            if all_dict[m][1] != 0:
-                s1 = f"dwdotdlnP[{m}] += {all_dict[m][1]:.15g} * dlnkfdlnP * q;"
-                cw.writer(fstream, s1.replace("+= 1 *", "+=").replace("+= -1 *", "-="))
+    if rp.rate is not None:
+        rp.rate.write_jacobian_terms(fstream, species_info, orig_idx, all_dict)
 
 
 def dqdc_d(
