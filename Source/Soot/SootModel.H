@@ -92,7 +92,6 @@ public:
     const bool pres_term = true,
     SootForcing const& forcing = SootForcing{}) const;
 
-
   //
   // Add the instantaneous HMOM source rate at Qstate (no integration), in the
   // same components and units as computeSootSourceTerm

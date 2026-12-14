@@ -339,17 +339,12 @@ SootModel::computeSootSourceImpl(
   const int absorbIndxN = m_sootData->refIndx[absorbIndx];
   const int absorbIndxP = specIndx + absorbIndxN;
 
-  const bool has_forcing = forcing.forcing.dataPtr() != nullptr;
-  const bool has_end = forcing.Qstate_end.dataPtr() != nullptr;
-  const bool has_mu_end = forcing.coeff_mu_end.dataPtr() != nullptr;
   const auto F = forcing.forcing;
   const auto Qend = forcing.Qstate_end;
   const auto mu_end = forcing.coeff_mu_end;
-
-  const bool instantaneous = (mode == SrcMode::Instantaneous);
-  const bool cv_setup = (mode == SrcMode::CvodeSetup);
-  const bool cv_final = (mode == SrcMode::CvodeFinalize);
-  AMREX_ASSERT(!(cv_setup || cv_final) || (cv_y != nullptr && cv_c != nullptr));
+  AMREX_ASSERT(
+    (mode != SrcMode::CvodeSetup && mode != SrcMode::CvodeFinalize) ||
+    (cv_y != nullptr && cv_c != nullptr));
   const auto blo = amrex::lbound(vbox);
   const auto blen = amrex::length(vbox);
   constexpr int nmom = NUM_SOOT_MOMENTS + 1;
@@ -362,6 +357,14 @@ SootModel::computeSootSourceImpl(
       (i - blo.x) + blen.x * ((j - blo.y) + blen.y * (k - blo.z));
     Real* yc = (cv_y != nullptr) ? cv_y + icell * cvNeq : nullptr;
     Real* cc = (cv_c != nullptr) ? cv_c + icell * cvNconst : nullptr;
+    const bool has_forcing = F.dataPtr() != nullptr;
+    const bool has_end = Qend.dataPtr() != nullptr;
+    const bool has_mu_end = mu_end.dataPtr() != nullptr;
+    const bool instantaneous = (mode == SrcMode::Instantaneous);
+    // The CVODE modes have the CVODE arrays (asserted above)
+    const bool cv_setup =
+      (mode == SrcMode::CvodeSetup) && yc != nullptr && cc != nullptr;
+    const bool cv_final = (mode == SrcMode::CvodeFinalize) && yc != nullptr;
     if (cv_setup) {
       // Inactive unless set below
       for (int n = 0; n < cvNeq; ++n) {
@@ -483,8 +486,10 @@ SootModel::computeSootSourceImpl(
       // Collision frequency between two dimer in the free
       // molecular regime with van der Waals enhancement
       // Units: cm^3/mol-s
-      // clipMoments, recording with forcing what it added
-      auto clip = [&]() {
+      // clipMoments after the forcing's part of an update, recording what it
+      // added: transport overshooting below the clip floor is not a soot
+      // source. The clips after the soot part are, with forcing or without.
+      auto clip_forced = [&]() {
         if (has_forcing) {
           for (int mom = 0; mom < nmom; ++mom) {
             clip_add[mom] -= moments[mom];
@@ -544,7 +549,11 @@ SootModel::computeSootSourceImpl(
           for (int sp = 0; sp < NUM_SOOT_GS; ++sp) {
             xi_n[sp] = yc[nmom + sp];
           }
-          clip();
+          // The end state cannot tell the soot part's undershoot from the
+          // forcing's, and taking dt times the forcing out of the whole step
+          // to clip the soot part alone is far from either: with a forcing,
+          // the end clip is taken as the forcing's, not a soot source
+          clip_forced();
         } else {
           int nsub = nsub_init;
           Real mindt = dt / Real(nsubMAX);
@@ -576,12 +585,18 @@ SootModel::computeSootSourceImpl(
               omega_src[sp] = 0.; // Reset omega source
             }
             rho += sootdt * rho_frc;
-            // Update moments within subcycle
+            // Update moments within subcycle: the soot part, then the forcing
             for (int mom = 0; mom < NUM_SOOT_MOMENTS + 1; ++mom) {
-              moments[mom] += sootdt * (mom_src[mom] + mom_frc[mom]);
+              moments[mom] += sootdt * mom_src[mom];
               mom_src[mom] = 0.0; // Reset moment source
             }
-            clip();
+            sd->clipMoments(momentsPtr);
+            if (has_forcing) {
+              for (int mom = 0; mom < nmom; ++mom) {
+                moments[mom] += sootdt * mom_frc[mom];
+              }
+              clip_forced();
+            }
             tstart += sootdt;
             isub++;
           }
@@ -598,14 +613,20 @@ SootModel::computeSootSourceImpl(
             }
             rho += remdt * rho_frc;
             for (int mom = 0; mom < NUM_SOOT_MOMENTS + 1; ++mom) {
-              moments[mom] += remdt * (mom_src[mom] + mom_frc[mom]);
+              moments[mom] += remdt * mom_src[mom];
             }
-            clip();
+            sd->clipMoments(momentsPtr);
+            if (has_forcing) {
+              for (int mom = 0; mom < nmom; ++mom) {
+                moments[mom] += remdt * mom_frc[mom];
+              }
+              clip_forced();
+            }
           }
         }
         // Moment sources over the step, converted from mol of C: with
-        // forcing, less the forcing and what the clips after the first added,
-        // which are not soot sources (mom_src, for conserve_mass)
+        // forcing, less the forcing and what clip_forced added, which are not
+        // soot sources (mom_src, for conserve_mass)
         sd->convertFromMol(clip_add.data());
         for (int mom = 0; mom < nmom; ++mom) {
           const int peleIndx = sootIndx + mom;
@@ -771,8 +792,8 @@ SootModel::computeSootSourceCvode(
     SrcMode::CvodeSetup, yd, cd);
 
   // Skip boxes without any soot-active cell
-  const Real nactive = amrex::Reduce::Sum<Real>(
-    ncells, [=] AMREX_GPU_DEVICE(int icell) noexcept {
+  const Real nactive =
+    amrex::Reduce::Sum<Real>(ncells, [=] AMREX_GPU_DEVICE(int icell) noexcept {
       return cd[icell * cvNconst];
     });
   if (nactive > 0.0) {
@@ -796,11 +817,15 @@ SootModel::computeSootSourceCvode(
       typ[n] = m_cvodeAtol * amrex::max(typ[n], floor);
     }
     Real* ad = sootVectorData(atol);
-    amrex::ParallelFor(neq_tot, [=] AMREX_GPU_DEVICE(int n) noexcept {
-      ad[n] = typ[n % neq];
-    });
+    amrex::ParallelFor(
+      neq_tot, [=] AMREX_GPU_DEVICE(int n) noexcept { ad[n] = typ[n % neq]; });
 
-    SootCvodeData udata{ncells, cd, d_sootData, d_sootReact, {}};
+    SootCvodeData udata{
+      .ncells = ncells,
+      .cv_c = cd,
+      .sd = d_sootData,
+      .sr = d_sootReact,
+      .mw = {}};
     {
       auto eos = pele::physics::PhysicsType::eos();
       amrex::GpuArray<Real, NUM_SPECIES> mwF;
