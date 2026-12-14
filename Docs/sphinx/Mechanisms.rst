@@ -30,13 +30,13 @@ The directories of the reduced mechanisms relying on the quasi-steady state (QSS
 
 There is no ``convert.sh`` in these directories; see :ref:`sec:tutorials` for the procedure to regenerate a QSS mechanism.
 
-For mechanisms with pressure-dependent Arrhenius (PLOG) reactions, the generated code is only valid at the pressure provided to CEPTR, and ``mechanism.H``, ``mechanism.cpp`` and ``Make.package`` are saved in a pressure-specific subdirectory, for example ``Mechanisms/POLIMI2020/1_000atm``.
+Mechanisms with pressure-dependent Arrhenius (PLOG) reactions are evaluated at the runtime (ideal-gas) pressure (see :ref:`sec:ceptr`). Generated at a fixed pressure, the code is valid at that pressure only, and ``mechanism.H``, ``mechanism.cpp`` and ``Make.package`` are saved in a pressure-specific subdirectory, for example ``Mechanisms/POLIMI2020/1_000atm``.
 
 The ``Mechanisms`` directory itself also contains:
 
 * ``PPHYS_CONSTANTS.H``: a header of constants (e.g. the universal gas constant and the atomic weights), which is part of the build for every mechanism.
 * ``converter.sh``: the script called by the ``convert.sh`` of each mechanism.
-* ``list_mech``: the list of the ``mechanism.yaml`` files used for the batched generation of the mechanisms with CEPTR. A PLOG pressure (in Pa) can be appended to a line with ``--plog=``.
+* ``list_mech``: the list of the ``mechanism.yaml`` files used for the batched generation of the mechanisms with CEPTR. A fixed PLOG pressure (in Pa) can be appended to a line with ``--plog=``.
 * ``list_qss_mech``: the equivalent list for the QSS mechanisms. Each line provides ``qssa.yaml``, ``qssa_input.toml``, ``skeletal.yaml`` and ``non_qssa_list.yaml``.
 
 The mechanisms in these two lists can all be regenerated at once, as described in :ref:`sec:ceptr`.
@@ -123,7 +123,7 @@ Methane, natural gas and small hydrocarbons
    * - ``C3MechLite``
      - 61
      - 519
-     - Compact mechanism for natural gas combustion with NOx chemistry (H2, CO, NH3, CH4, CH3OH, natural gas), C3MechLiteV4.0.1, generated from C3MechV4.0.1, with the transport data of the corrigendum. Contains PLOG reactions, generated at 1 atm
+     - Compact mechanism for natural gas combustion with NOx chemistry (H2, CO, NH3, CH4, CH3OH, natural gas), C3MechLiteV4.0.1, generated from C3MechV4.0.1, with the transport data of the corrigendum. Contains PLOG reactions, at the runtime pressure, and at 1 atm in ``1_000atm``
      - C3MechLite [#c3mech]_ [#c3mech_corrigendum]_
    * - ``CH4_lean``
      - 17
@@ -274,8 +274,14 @@ Other reacting mechanisms
    * - ``POLIMI2020``
      - 31
      - 203
-     - Mechanism for ammonia pyrolysis and oxidation. Contains PLOG reactions, generated at 1 atm
+     - Mechanism for ammonia pyrolysis and oxidation. Contains PLOG reactions, at the runtime pressure, and at 1 atm in ``1_000atm``
      - Stagni et al. [#stagni]_
+   * - ``Alzueta2023_LMRR``
+     - 42
+     - 281
+     - CO-assisted NH3 oxidation, the "linear-Burke" variant distributed with Cantera: six complex-forming reactions use
+       the reduced-pressure linear mixture rule (LMR-R), with temperature-dependent collider efficiencies
+     - Alzueta et al. [#alzueta2023]_, Singal et al. [#singal2024]_
 
 Reduced mechanisms with QSS species
 -----------------------------------
@@ -401,6 +407,8 @@ These mechanisms do not contain any reaction, and only provide the thermodynamic
 
 .. [#luo_no] "A Reduced Mechanism for Ethylene/Methane Mixtures with Excessive NO Enrichment", Z. Luo and T. Lu et al., Combust. Flame, Vol. 158, No. 7, pp. 1245-1254 (2011)
 
+.. [#alzueta2023] M. U. Alzueta, I. Salas, H. Hashemi, P. Glarborg, "CO-assisted NH3 oxidation", Combust. Flame 257 (2023) 112438.
+.. [#singal2024] P. J. Singal, J. Lee, L. Lei, R. L. Speth, M. P. Burke, "Implementation of New Mixture Rules Has a Substantial Impact on Combustion Predictions for H2 and NH3", Proc. Combust. Inst. 40 (2024).
 .. [#c3mech] "C3MechLite: An Integrated Component Library of Compact Kinetic Mechanisms for Low-Carbon, Carbon Neutral and Zero-Carbon Fuels", https://doi.org/10.1016/j.combustflame.2025.114410. C3MechLite is available at https://github.com/C3Mech/C3Mech_reduced
 .. [#c3mech_corrigendum] Corrigendum to "C3MechLite: An integrated component library of compact kinetic mechanisms for low-carbon, carbon neutral and zero-carbon fuels" [Combustion and Flame 282 (2025) 114410], Combustion and Flame, 114912, https://doi.org/10.1016/j.combustflame.2026.114912
 

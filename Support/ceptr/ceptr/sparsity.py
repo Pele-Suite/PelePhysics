@@ -3,8 +3,18 @@
 import ceptr.writer as cw
 
 
-def sparsity(fstream, species_info):
-    """Write sparsity pattern of Jacobian."""
+def sparsity(fstream, species_info, plog_rows=(), lmrr_rows=()):
+    """Write sparsity pattern of Jacobian.
+
+    plog_rows are the species whose rows have the terms of the runtime PLOG
+    and Chebyshev rates through the pressure (see cu.runtime_pdep_rows),
+    named for PLOG in the generated code: nonzero in every
+    concentration column of the full Jacobian at constant volume, but zero
+    at the state the pattern is taken at wherever the pressure lies outside a
+    rate's tables. lmrr_rows are those of the LMR-R rates (see
+    cu.reaction_rows), through their effective pressure: at constant pressure
+    too, where the listed colliders' columns have them.
+    """
     n_species = species_info.n_species
 
     # Each routine finds the pattern from one evaluation of the Jacobian. One
@@ -39,6 +49,26 @@ def sparsity(fstream, species_info):
     cw.writer(fstream, "} else {")
     cw.writer(fstream, "aJacobian(Jac.data(), conc.data(), 1500.0, consP);")
     cw.writer(fstream, "}")
+    # Whatever the rates' slopes at this state: the LMR-R rates at constant
+    # pressure too, where the listed colliders' columns have them
+    for name, rows, guard, what in (
+        ("lmrr_rows", lmrr_rows, "!precond", "LMR-R rates through the effective"),
+        ("plog_rows", plog_rows, "!precond && consP == 0", "PLOG rates through the"),
+    ):
+        if not rows:
+            continue
+        cw.writer(fstream, cw.comment(f"the {what} pressure, in every column"))
+        cw.writer(fstream, f"if ({guard}) {{")
+        cw.writer(
+            fstream,
+            f"const int {name}[{len(rows)}] = {{{', '.join(map(str, rows))}}};",
+        )
+        cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+        cw.writer(fstream, f"for (const int m : {name}) {{")
+        cw.writer(fstream, f"Jac[{n_species + 1} * k + m] = 1.0;")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
     cw.writer(fstream, "return Jac;")
     cw.writer(fstream, "}")
     cw.writer(fstream, "} // namespace")

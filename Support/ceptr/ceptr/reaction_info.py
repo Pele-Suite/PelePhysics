@@ -6,9 +6,38 @@ import ceptr.constants as cc
 import ceptr.writer as cw
 
 
+def is_plog(reaction):
+    """Return whether the reaction has a PLOG rate, with or without M."""
+    return reaction.rate.type == "pressure-dependent-Arrhenius"
+
+
 def has_plog_reactions(reactions):
-    """Return whether any of the reactions has a PLOG rate, with or without M."""
-    return any(r.rate.type == "pressure-dependent-Arrhenius" for r in reactions)
+    """Return whether any of the reactions has a PLOG rate."""
+    return any(map(is_plog, reactions))
+
+
+def is_chebyshev(reaction):
+    """Return whether the reaction has a Chebyshev rate, with or without M."""
+    return reaction.rate.type == "Chebyshev"
+
+
+def is_pdep(reaction):
+    """Return whether the rate is a function of the pressure: PLOG, Chebyshev.
+
+    These rates are evaluated at the runtime (ideal-gas) pressure, or at a
+    given pressure (plog_pressure) only.
+    """
+    return is_plog(reaction) or is_chebyshev(reaction)
+
+
+def is_lmrr(reaction):
+    """Return whether the reaction has an LMR-R rate (Cantera's linear-Burke).
+
+    The reduced-pressure linear mixture rule of Burke and coworkers. Cantera
+    gives these reactions a third body M without efficiencies: the
+    colliders' efficiencies and rates are in the rate (see lmrr.lmrr_params).
+    """
+    return reaction.rate.type == "linear-Burke"
 
 
 class ReactionInfo:
@@ -36,8 +65,36 @@ class ReactionInfo:
             self.rs_unsorted += interface.reactions()
 
         self.has_plog_reactions = has_plog_reactions(self.rs_unsorted)
+        self.has_chebyshev_reactions = any(map(is_chebyshev, self.rs_unsorted))
+        self.has_lmrr_reactions = any(map(is_lmrr, self.rs_unsorted))
+        # The pressure (Pa) of the PLOG and Chebyshev rates, or None for the
+        # runtime pressure
+        self.plog_pressure = None
 
         self.has_reactions = len(self.rs_unsorted) > 0
+
+    @property
+    def has_pdep_reactions(self):
+        """Whether any reaction has a PLOG or Chebyshev rate (see is_pdep)."""
+        return self.has_plog_reactions or self.has_chebyshev_reactions
+
+    @property
+    def runtime_pdep(self):
+        """Whether the PLOG and Chebyshev rates are at the runtime pressure.
+
+        Then the generated code computes ln P (cu.write_log_pressure).
+        """
+        return self.has_pdep_reactions and self.plog_pressure is None
+
+    @property
+    def runtime_pressure_rates(self):
+        """Whether rates are evaluated at a pressure of the state.
+
+        The PLOG and Chebyshev rates at the runtime pressure, and the LMR-R
+        rates at their effective pressure: the rates depend on every
+        concentration.
+        """
+        return self.runtime_pdep or self.has_lmrr_reactions
 
 
 def sort_reactions(mechanism, interface):
@@ -75,7 +132,7 @@ def sort_reactions(mechanism, interface):
     # three-body
     for k, r in enumerate(reaction_info.rs_unsorted):
         if r not in reaction_info.rs:
-            if r.third_body is not None:
+            if r.third_body is not None and not is_lmrr(r):
                 reaction_info.idxmap[k] = i
                 reaction_info.rs.append(r)
                 i += 1

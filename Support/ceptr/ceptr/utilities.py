@@ -9,6 +9,8 @@ import numpy as np
 import symengine as sme
 
 import ceptr.constants as cc
+import ceptr.pressure_rates as cpr
+import ceptr.reaction_info as cri
 import ceptr.writer as cw
 
 # Largest |exponent| allowed for an exp(-g/RT) factor or a partial product of
@@ -659,6 +661,9 @@ def has_enhancement(reaction):
     """Return whether the rate of a reaction has a third-body enhancement."""
     if reaction.rate.type == "falloff":
         return True
+    if cri.is_lmrr(reaction):
+        # the colliders enter through the effective pressure (see lmrr_params)
+        return False
     # An explicit collider is in the phase space (see is_explicit_collider)
     return reaction.third_body is not None and not is_explicit_collider(reaction)
 
@@ -1095,30 +1100,268 @@ def plog_sum_terms(rates, plog_pressure, ctuc, aeuc):
     sums = plog_weighted_sums(rates, plog_pressure)
     if all(len(group) == 1 for _, group in sums):
         return None
-    terms = []
-    for weight, group in sums:
-        arrhenius = []
-        for rate in group:
-            pef = (rate.pre_exponential_factor * ctuc).to_base_units().m
-            ae = (rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
-            ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
-            arrhenius.append((pef, rate.temperature_exponent, ae_r))
-        if any(pef <= 0 for pef, _, _ in arrhenius):
-            # pow(sum, weight) and dsum / sum need a positive sum
-            temp = np.geomspace(PLOG_CHECK_TEMPERATURES[0], PLOG_CHECK_TEMPERATURES[1])
-            k_sum = sum(
-                pef * np.exp(beta * np.log(temp) - ae_r / temp)
-                for pef, beta, ae_r in arrhenius
+    return [(weight, plog_arrhenius(group, ctuc, aeuc)) for weight, group in sums]
+
+
+def plog_arrhenius(group, ctuc, aeuc):
+    """Return the expressions of one PLOG pressure as [(A, beta, Ea/R)].
+
+    A and Ea are in the units of ctuc and aeuc. Their sum must be positive,
+    for its logarithm and powers: checked from PLOG_CHECK_TEMPERATURES[0] to
+    [1] when an A is negative.
+    """
+    arrhenius = []
+    for rate in group:
+        pef = (rate.pre_exponential_factor * ctuc).to_base_units().m
+        ae = (rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
+        ae_r = (1.0 / cc.Rc / cc.ureg.kelvin * ae).m
+        arrhenius.append((pef, rate.temperature_exponent, ae_r))
+    if any(pef <= 0 for pef, _, _ in arrhenius):
+        temp = np.geomspace(PLOG_CHECK_TEMPERATURES[0], PLOG_CHECK_TEMPERATURES[1])
+        k_sum = sum(
+            pef * np.exp(beta * np.log(temp) - ae_r / temp)
+            for pef, beta, ae_r in arrhenius
+        )
+        if np.any(k_sum <= 0):
+            raise ValueError(
+                "PLOG rate with several expressions at one pressure: the sum"
+                f" {arrhenius} is not positive for all temperatures from"
+                f" {PLOG_CHECK_TEMPERATURES[0]:g} to"
+                f" {PLOG_CHECK_TEMPERATURES[1]:g} K"
             )
-            if np.any(k_sum <= 0):
-                raise ValueError(
-                    "PLOG rate with several expressions at one pressure: the sum"
-                    f" {arrhenius} is not positive for all temperatures from"
-                    f" {PLOG_CHECK_TEMPERATURES[0]:g} to"
-                    f" {PLOG_CHECK_TEMPERATURES[1]:g} K"
-                )
-        terms.append((weight, arrhenius))
-    return terms
+    return arrhenius
+
+
+def plog_tables(rates, ctuc, aeuc):
+    """Return a PLOG rate's tables: [(ln P, [(A, beta, Ea/R)])], P ascending.
+
+    For the evaluation at the runtime pressure (write_plog_rate), in the units
+    of plog_arrhenius, without the expressions of A = 0, which add nothing.
+    """
+    return [
+        (log(pressure), [t for t in plog_arrhenius(group, ctuc, aeuc) if t[0] != 0])
+        for pressure, group in plog_pressure_groups(rates)
+    ]
+
+
+# The ideal-gas pressure (Pa) below which PLOG rates take that of the floor:
+# concentrations of 0, or slightly negative in a solve, give no NaN
+PLOG_PRESSURE_FLOOR_CODE = "amrex::Real(1e-30)"
+
+
+def write_plog_rate_function(fstream):
+    """Write plog_rate, which evaluates a PLOG rate at the runtime pressure."""
+    cw.writer(
+        fstream,
+        cw.comment(
+            "A PLOG rate at ln P: ln k interpolated linearly in ln P between the"
+            " tabulated pressures (logp), and the value at the nearer end"
+            " outside them, as Cantera's PlogRate. lnk_at(i, dlnkdTi) gives ln k"
+            " and d ln k/dT at the tabulated pressure i. Also d ln k/dT at fixed"
+            " P and d ln k/d ln P, for the Jacobian."
+        ),
+    )
+    lines = [
+        "template <int NP, typename LnK>",
+        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real plog_interp("
+        "const amrex::Real logP, const amrex::Real (&logp)[NP], const LnK& lnk_at,"
+        " amrex::Real& dlnkdT, amrex::Real& dlnkdlnP)",
+        "{",
+        "if (logP <= logp[0] || logP >= logp[NP - 1]) {",
+        "dlnkdlnP = 0.0;",
+        "return exp(lnk_at(logP <= logp[0] ? 0 : NP - 1, dlnkdT));",
+        "}",
+        "int i = 0;",
+        "while (logP >= logp[i + 1]) {",
+        "++i;",
+        "}",
+        "amrex::Real dlnk0dT = 0.0;",
+        "amrex::Real dlnk1dT = 0.0;",
+        "const amrex::Real lnk0 = lnk_at(i, dlnk0dT);",
+        "const amrex::Real lnk1 = lnk_at(i + 1, dlnk1dT);",
+        "const amrex::Real dlogp = logp[i + 1] - logp[i];",
+        "const amrex::Real f = (logP - logp[i]) / dlogp;",
+        "dlnkdlnP = (lnk1 - lnk0) / dlogp;",
+        "dlnkdT = dlnk0dT + f * (dlnk1dT - dlnk0dT);",
+        "return exp(lnk0 + f * (lnk1 - lnk0));",
+        "}",
+        "",
+        cw.comment(
+            "One Arrhenius expression per pressure (A = exp(la), b, ea = Ea/R):"
+            " ln k without exp"
+        ),
+        "template <int NP>",
+        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real plog_rate("
+        "const amrex::Real logP, const amrex::Real logT, const amrex::Real invT,"
+        " const amrex::Real (&logp)[NP], const amrex::Real (&la)[NP],"
+        " const amrex::Real (&b)[NP], const amrex::Real (&ea)[NP],"
+        " amrex::Real& dlnkdT, amrex::Real& dlnkdlnP)",
+        "{",
+        "auto lnk_at = [&](const int i, amrex::Real& dlnkdTi) {",
+        "dlnkdTi = (b[i] + ea[i] * invT) * invT;",
+        "return la[i] + b[i] * logT - ea[i] * invT;",
+        "};",
+        "return plog_interp(logP, logp, lnk_at, dlnkdT, dlnkdlnP);",
+        "}",
+        "",
+        cw.comment(
+            "The sum of the expressions off[i] to off[i + 1] - 1 at pressure i"
+            " (A = sa * exp(la))"
+        ),
+        "template <int NP, int NT>",
+        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real plog_rate("
+        "const amrex::Real logP, const amrex::Real logT, const amrex::Real invT,"
+        " const amrex::Real (&logp)[NP], const int (&off)[NP + 1],"
+        " const amrex::Real (&la)[NT], const amrex::Real (&sa)[NT],"
+        " const amrex::Real (&b)[NT], const amrex::Real (&ea)[NT],"
+        " amrex::Real& dlnkdT, amrex::Real& dlnkdlnP)",
+        "{",
+        "auto lnk_at = [&](const int i, amrex::Real& dlnkdTi) {",
+        cw.comment("the sum scaled by its largest exponential, which cannot underflow"),
+        "amrex::Real lnmax = la[off[i]] + b[off[i]] * logT - ea[off[i]] * invT;",
+        "for (int t = off[i] + 1; t < off[i + 1]; ++t) {",
+        "lnmax = amrex::max(lnmax, la[t] + b[t] * logT - ea[t] * invT);",
+        "}",
+        "amrex::Real k = 0.0;",
+        "amrex::Real dkdT = 0.0;",
+        "for (int t = off[i]; t < off[i + 1]; ++t) {",
+        "const amrex::Real kt ="
+        " sa[t] * exp(la[t] + b[t] * logT - ea[t] * invT - lnmax);",
+        "k += kt;",
+        "dkdT += kt * (b[t] + ea[t] * invT) * invT;",
+        "}",
+        "dlnkdTi = dkdT / k;",
+        "return lnmax + log(k);",
+        "};",
+        "return plog_interp(logP, logp, lnk_at, dlnkdT, dlnkdlnP);",
+        "}",
+    ]
+    for line in lines:
+        cw.writer(fstream, line)
+    cw.writer(fstream)
+
+
+def reaction_rows(mechanism, species_info, predicate):
+    """Return the species whose wdot the reactions of predicate change, sorted."""
+    return sorted(
+        {
+            species_info.ordered_idx_map[symbol]
+            for reaction in mechanism.reactions()
+            if predicate(reaction)
+            for symbol in kc_net_coefficients(reaction)
+        }
+    )
+
+
+def write_log_pressure(fstream, inverse_mixture=False):
+    """Write logP, the ln of the ideal-gas pressure (Pa) for the PLOG rates.
+
+    The pressure of the concentrations (mixture, mol/m^3) and T, so the
+    callers pass nothing more; floored at PLOG_PRESSURE_FLOOR_CODE. With
+    inverse_mixture, also dlnPdC = d ln P/d C_k, the same for every species
+    (0 where floored), for the Jacobian.
+    """
+    cw.writer(
+        fstream,
+        cw.comment("ln of the ideal-gas pressure (Pa), for the PLOG rates"),
+    )
+    cw.writer(fstream, f"const amrex::Real P_plog = mixture * {cc.R_si:.15g} * T;")
+    cw.writer(
+        fstream,
+        "const amrex::Real logP ="
+        f" log(amrex::max(P_plog, {PLOG_PRESSURE_FLOOR_CODE}));",
+    )
+    if inverse_mixture:
+        cw.writer(
+            fstream,
+            "[[maybe_unused]] const amrex::Real dlnPdC ="
+            f" P_plog > {PLOG_PRESSURE_FLOOR_CODE} ? 1.0 / mixture : 0.0;",
+        )
+
+
+def runtime_pdep_rows(mechanism, species_info, reaction_info):
+    """Return the species whose wdot the runtime PLOG and Chebyshev rates change.
+
+    Sorted. Their rows of the Jacobian (at constant volume) have the
+    pressure's terms in every concentration column; none at a fixed
+    pressure.
+    """
+    if not reaction_info.runtime_pdep:
+        return []
+    return reaction_rows(mechanism, species_info, cri.is_pdep)
+
+
+@dataclasses.dataclass
+class PlogTables(cpr.PressureRate):
+    """A PLOG rate at a pressure of the state: its tables (see plog_tables)."""
+
+    tables: list
+
+    def device_functions(self):
+        """Return the device functions the rate calls: plog_rate."""
+        return ("plog",)
+
+    def write(self, fstream, log_pressure, target, derivatives):
+        """Write target = the rate at log_pressure (see write_plog_rate)."""
+        write_plog_rate(fstream, self.tables, derivatives, log_pressure, target)
+
+
+def write_plog_rate(
+    fstream, tables, derivatives=None, log_pressure="logP", target="k_f"
+):
+    """Write target = plog_rate(...), a PLOG rate at a pressure of the state.
+
+    tables are the rate's tables (see plog_tables), and log_pressure the
+    C++ of ln P (Pa). derivatives: the variables (declared by the caller) for
+    d ln k/dT and d ln k/d ln P, or None to drop them.
+    """
+    flat = [t for _, ts in tables for t in ts]
+    # Sums only where a pressure has several expressions
+    single = len(flat) == len(tables)
+    offsets = [0]
+    for _, ts in tables:
+        offsets.append(offsets[-1] + len(ts))
+
+    def join(values):
+        return ", ".join(real_literal(v) for v in values)
+
+    cw.writer(fstream, "{")
+    cw.writer(
+        fstream,
+        f"const amrex::Real logp[{len(tables)}] = {{{join(p for p, _ in tables)}}};",
+    )
+    if not single:
+        cw.writer(
+            fstream,
+            f"const int off[{len(offsets)}] = {{{', '.join(map(str, offsets))}}};",
+        )
+    # ln|A| and the sign of A: ln k of one expression needs no exp, and A in
+    # the units of the generated code may overflow single precision. A single
+    # expression is positive (see plog_arrhenius).
+    columns = (
+        ("la", [log(abs(t[0])) for t in flat]),
+        ("sa", None if single else [1.0 if t[0] > 0 else -1.0 for t in flat]),
+        ("b", [t[1] for t in flat]),
+        ("ea", [t[2] for t in flat]),
+    )
+    for name, values in columns:
+        if values is None:
+            continue
+        cw.writer(
+            fstream, f"const amrex::Real {name}[{len(flat)}] = {{{join(values)}}};"
+        )
+    if derivatives is None:
+        cw.writer(fstream, "amrex::Real dlnkdT_plog = 0.0;")
+        cw.writer(fstream, "amrex::Real dlnkdlnP_plog = 0.0;")
+        derivatives = ("dlnkdT_plog", "dlnkdlnP_plog")
+    dlnkdt, dlnkdlnp = derivatives
+    arrays = "la, b, ea" if single else "off, la, sa, b, ea"
+    cw.writer(
+        fstream,
+        f"{target} = plog_rate({log_pressure}, logT, invT, logp, {arrays},"
+        f" {dlnkdt}, {dlnkdlnp});",
+    )
+    cw.writer(fstream, "}")
 
 
 def plog_sum_code(rates, plog_pressure, ctuc, aeuc):
@@ -1203,6 +1446,10 @@ class RateParams:
     beta: float
     ae: object
     plog_sums: list | None = None
+    # A rate written as a call (a cpr.PressureRate), not an Arrhenius
+    # expression: PLOG at the runtime pressure (PlogTables), Chebyshev
+    # (chebyshev.Chebyshev), LMR-R (lmrr.Lmrr)
+    rate: object = None
     low_pef: object = None
     low_beta: float | None = None
     low_ae: object = None
@@ -1224,23 +1471,33 @@ class RateParams:
         return self.falloff_type == "Lindemann"
 
 
-def rate_params(mechanism, reaction, allow_plog=True):
+def rate_params(reaction, allow_plog=True, plog_pressure=None):
     """Return a reaction's rate parameters, as a RateParams.
 
     The pre-exponential factors are pint quantities in base units: pef in
     those of the reaction's phase space, with the third body's concentration
     for a third-body reaction, and a falloff's low_pef in its own (see
     low_pressure_pef). The activation energies (ae, low_ae) are in
-    activation_energy_units. A PLOG rate is evaluated at the mechanism's
-    pressure (plog_rate), which the emitters that don't support PLOG refuse
+    activation_energy_units. A PLOG rate is evaluated at plog_pressure (Pa,
+    see plog_rate) if given, else at the runtime pressure: then pef and ae are
+    None and rate, a PlogTables, writes it (see cpr.PressureRate). A
+    Chebyshev rate is a chebyshev.Chebyshev (pef and ae None), at
+    plog_pressure if given. An LMR-R rate is returned by lmrr.lmrr_params.
+    The emitters that don't support PLOG refuse PLOG, Chebyshev and LMR-R
     (allow_plog).
     """
     dim = phase_space_units(reaction.orders or reaction.reactants)
+    if cri.is_lmrr(reaction):
+        if not allow_plog:
+            raise NotImplementedError(
+                f"LMR-R reaction not supported: {reaction.equation}"
+            )
+        # here: lmrr imports this module
+        import ceptr.lmrr as clm
+
+        return clm.lmrr_params(reaction, dim)
     third_body = reaction.third_body is not None
-    plog = reaction.reaction_type in (
-        "pressure-dependent-Arrhenius",
-        "three-body-pressure-dependent-Arrhenius",
-    )
+    plog = cri.is_plog(reaction)
     if reaction.reaction_type == "three-body-pressure-dependent-Arrhenius" and (
         not third_body
     ):
@@ -1276,9 +1533,43 @@ def rate_params(mechanism, reaction, allow_plog=True):
             falloff_coeffs=reaction.rate.falloff_coeffs,
         )
     ctuc = prefactor_units(cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim)
+    if cri.is_chebyshev(reaction):
+        # here: chebyshev imports this module
+        import ceptr.chebyshev as cch
+
+        if not allow_plog:
+            raise NotImplementedError(
+                f"Chebyshev reaction not supported: {reaction.equation}"
+            )
+        chebyshev = cch.chebyshev_params(reaction.rate, ctuc)
+        return RateParams(
+            dim,
+            third_body,
+            falloff,
+            plog,
+            None,
+            pef=None,
+            beta=0.0,
+            ae=None,
+            rate=chebyshev
+            if plog_pressure is None
+            else chebyshev.at_pressure(plog_pressure),
+        )
     if plog:
+        if plog_pressure is None:
+            return RateParams(
+                dim,
+                third_body,
+                falloff,
+                plog,
+                None,
+                pef=None,
+                beta=0.0,
+                ae=None,
+                rate=PlogTables(plog_tables(reaction.rate.rates, ctuc, aeuc)),
+            )
         pef, beta, ae, plog_sums = plog_rate(
-            reaction.rate.rates, mechanism.P, ctuc, aeuc
+            reaction.rate.rates, plog_pressure, ctuc, aeuc
         )
         return RateParams(
             dim, third_body, falloff, plog, None, pef, beta, ae, plog_sums

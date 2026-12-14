@@ -2,9 +2,31 @@
 
 import symengine as sme
 
+import ceptr.chebyshev as cch
 import ceptr.constants as cc
+import ceptr.lmrr as clm
 import ceptr.utilities as cu
 import ceptr.writer as cw
+
+# The generated device functions of the rates written as calls (see
+# cpr.PressureRate.device_functions), in the order they are written
+DEVICE_FUNCTIONS = {
+    "plog": cu.write_plog_rate_function,
+    "troe": clm.write_troe_rate_function,
+    "chebyshev": cch.write_chebyshev_rate_function,
+}
+
+
+def used_device_functions(mechanism, reaction_info):
+    """Return the names of the device functions the mechanism's rates call."""
+    used = set()
+    for orig_idx in reaction_info.idxmap:
+        rp = cu.rate_params(
+            mechanism.reaction(orig_idx), plog_pressure=reaction_info.plog_pressure
+        )
+        if rp.rate is not None:
+            used.update(rp.rate.device_functions())
+    return used
 
 
 def declare_shared(fstream, mechanism, species_info, reactions):
@@ -59,6 +81,12 @@ def production_rate(
     n_reactions = mechanism.n_reactions
 
     assert len(reaction_info.index) == 7
+
+    used = used_device_functions(mechanism, reaction_info)
+    for name, write in DEVICE_FUNCTIONS.items():
+        if name in used:
+            cw.writer(fstream)
+            write(fstream)
 
     # qdot
     cw.writer(fstream)
@@ -167,6 +195,8 @@ def production_rate(
             species_info,
             map(mechanism.reaction, reaction_info.idxmap),
         )
+        if reaction_info.runtime_pdep:
+            cu.write_log_pressure(fstream)
 
         # Kc stuff
         cw.writer(fstream, cw.comment("compute the Gibbs free energy"))
@@ -206,7 +236,7 @@ def production_rate(
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
             kc_conv_inv = cu.fkc_conv_inv(reaction)
 
-            rp = cu.rate_params(mechanism, reaction)
+            rp = cu.rate_params(reaction, plog_pressure=reaction_info.plog_pressure)
             third_body = rp.third_body
             falloff = rp.falloff
             is_troe = rp.is_troe
@@ -220,8 +250,11 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
-            cw.writer(fstream, f"k_f = {k_f};")
+            if rp.rate is not None:
+                rp.rate.write_reaction_rate(fstream, species_info, orig_idx)
+            else:
+                k_f, _, _ = cu.forward_rate_code(pef, beta, ae, plog_sums)
+                cw.writer(fstream, f"k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
@@ -314,6 +347,8 @@ def production_rate(
         cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
         cw.writer(fstream, "mixture += sc[i];")
         cw.writer(fstream, "}")
+        if reaction_info.runtime_pdep:
+            cu.write_log_pressure(fstream)
         cw.writer(fstream)
 
         # Kc stuff
@@ -389,7 +424,7 @@ def production_rate(
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
             kc_conv_inv, kc_conv_inv_smp = cu.fkc_conv_inv(reaction, syms)
 
-            rp = cu.rate_params(mechanism, reaction)
+            rp = cu.rate_params(reaction, plog_pressure=reaction_info.plog_pressure)
             third_body = rp.third_body
             falloff = rp.falloff
             is_troe = rp.is_troe
@@ -407,8 +442,17 @@ def production_rate(
                 fstream,
                 cw.comment(f"reaction {orig_idx}:  {reaction.equation}"),
             )
-            k_f, _, k_f_smp = cu.forward_rate_code(pef, beta, ae, plog_sums, syms)
-            cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
+            if rp.rate is not None:
+                cw.writer(fstream, "amrex::Real k_f = 0.0;")
+                rp.rate.write_reaction_rate(fstream, species_info, orig_idx)
+                # Only QSS mechanisms use the symbolic rates, and the converter
+                # refuses QSS mechanisms with PLOG, Chebyshev or LMR-R: a
+                # placeholder
+                assert species_info.n_qssa_species == 0
+                k_f_smp = sme.Symbol(f"k_f_plog_{orig_idx}")
+            else:
+                k_f, _, k_f_smp = cu.forward_rate_code(pef, beta, ae, plog_sums, syms)
+                cw.writer(fstream, f"const amrex::Real k_f = {k_f};")
 
             alpha = None
             if not third_body and not falloff:
@@ -665,7 +709,7 @@ def production_rate_light(fstream, mechanism, species_info, reaction_info):
             kc_e = cu.kc_exp(mechanism, species_info, reaction, -1)
             kc_conv_inv = cu.fkc_conv_inv(reaction)
 
-            rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+            rp = cu.rate_params(reaction, allow_plog=False)
             third_body = rp.third_body
             falloff = rp.falloff
             pef, beta, ae = rp.pef, rp.beta, rp.ae
