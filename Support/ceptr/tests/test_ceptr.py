@@ -993,6 +993,8 @@ def test_lmrr_not_a_third_body(tmp_path):
     converter.Converter(gas, None, "homogeneous").writer()
     text = (tmp_path / "mechanism.H").read_text()
     assert "logPeff_lmr0" in text
+    # Peff as amrex::Real: in single precision, amrex::max takes no double
+    assert re.search(r"amrex::max\(amrex::Real\(S_lmr0 \* [0-9.]+ \* T\),", text)
     assert "lmrr_rows" in (tmp_path / "mechanism.cpp").read_text()
 
 
