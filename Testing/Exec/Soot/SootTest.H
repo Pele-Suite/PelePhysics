@@ -55,6 +55,9 @@ struct SootOptions
   int num_subcycles = 10;
   int max_subcycles = 1000;
   amrex::Real temp_cutoff = TEMP_CUTOFF;
+  std::string integrator = "subcycle";
+  amrex::Real cvode_rtol = 1.e-6;
+  amrex::Real cvode_atol = 1.e-10;
   amrex::Real closure_split = 0.;
 };
 
@@ -153,6 +156,7 @@ void testOptions(const SootModel& soot, Checker& check);
 void testTimeStep(const SootModel& soot, Checker& check);
 void testDerive(const SootModel& soot, Checker& check);
 void testReactor(const SootModel& soot, Checker& check);
+void testCoupling(const SootModel& soot, Checker& check);
 void testClosure(const SootModel& soot, Checker& check);
 
 } // namespace soottest

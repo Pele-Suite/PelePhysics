@@ -64,6 +64,9 @@ defineSoot(SootModel& soot, const SootOptions& opt)
     {"num_subcycles", std::to_string(opt.num_subcycles)},
     {"max_subcycles", std::to_string(opt.max_subcycles)},
     {"temp_cutoff", std::to_string(opt.temp_cutoff)},
+    {"integrator", opt.integrator},
+    {"cvode_rtol", realString(opt.cvode_rtol)},
+    {"cvode_atol", realString(opt.cvode_atol)},
     {"closure_split", realString(opt.closure_split)}};
   for (const auto& [key, value] : keys) {
     pp.add(key, value);

@@ -1,5 +1,6 @@
 # Soot unit tests (see main.cpp). The tests set soot.incept_pah,
 # soot.pah_name, soot.conserve_mass, soot.num_subcycles,
-# soot.max_subcycles, soot.temp_cutoff and soot.closure_split for each model
-# (SootOptions in SootTest.H).
+# soot.max_subcycles, soot.temp_cutoff, soot.closure_split, soot.integrator,
+# soot.cvode_rtol and soot.cvode_atol for each model (SootOptions in
+# SootTest.H).
 soot.v = 0
