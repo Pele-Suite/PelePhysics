@@ -118,7 +118,8 @@ There are three ways to use CEPTR to generate C++ mechanism files for a given ch
              also be given as ``eig0``, relative to that of ``M``. The rates of ``M`` and of the colliders are PLOG or Troe
              falloffs (as in C3MechV4, whose ``LOWMX``/``LOWSP`` rates Cantera reads as such), a Troe rate at the third-body
              concentration :math:`P_\mathrm{eff}/(R T)`; Chebyshev rates are not supported, and neither are QSS mechanisms
-             with LMR-R reactions nor ``--plog_pressure``. The analytical Jacobian has the rates' dependence on the
+             with LMR-R reactions. LMR-R rates are always at the runtime pressure: ``--plog_pressure`` is refused for a
+             mechanism that also has PLOG reactions, and ignored otherwise. The analytical Jacobian has the rates' dependence on the
              temperature and the concentrations through the efficiencies and the effective pressure.
 
 
