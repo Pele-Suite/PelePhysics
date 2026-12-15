@@ -1,8 +1,11 @@
 """Tests for the committed-mechanism check."""
 
+import io
 import subprocess
 
-from ceptr.check_mechanisms import compare, last_digit_units, main
+from ceptr.check_mechanisms import FIT_START, compare, last_digit_units, main
+from ceptr.transport import write_fits
+from ceptr.writer import FIT_TABLE
 
 
 def test_identical():
@@ -10,15 +13,15 @@ def test_identical():
     assert compare("m.H", "a = 1.0;\n", "a = 1.0;\n") == []
 
 
-def fit(*rows, name="fit"):
+def fit(*rows, name=FIT_TABLE):
     """Return a table as transport.py writes it: fitted (fit) or not (table).
 
     One value: on one line. Several rows: one per line, the last closing it.
     """
     if len(rows) == 1 and "," not in rows[0]:
-        return f"  constexpr amrex::Real {name}[1] = {{{rows[0]}}};\n"
+        return f"  static constexpr amrex::Real {name}[1] = {{{rows[0]}}};\n"
     body = "".join(f"    {row}\n" for row in rows)
-    return f"  constexpr amrex::Real {name}[8] = {{\n{body}"
+    return f"  static constexpr amrex::Real {name}[8] = {{\n{body}"
 
 
 def test_last_digit_tolerated():
@@ -237,3 +240,13 @@ def test_main_error(tmp_path, monkeypatch, capsys):
     (repo / "Mechanisms" / "m" / "mechanism.cpp").write_bytes(b"\xff\n")
     assert main([]) == 2
     assert "nothing was compared" in capsys.readouterr().out
+
+
+def test_write_fits_marks_the_tolerated_tables():
+    """write_fits writes the marker the tolerance keys on, and -0 as 0."""
+    out = io.StringIO()
+    write_fits(out, "egtransetCOFTD", "COFTD", [[-0.0, 1.5e-08]])
+    text = out.getvalue()
+    assert FIT_START in text
+    assert "-0.00000000E+00" not in text
+    assert "1.50000000E-08, 0.00000000E+00" in text

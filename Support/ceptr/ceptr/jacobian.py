@@ -638,13 +638,7 @@ def ajac_reaction_d(
     plog = rp.plog
     plog_sums = rp.plog_sums
     if falloff:
-        form = (
-            "SRI falloff"
-            if is_sri
-            else "Troe falloff"
-            if is_troe
-            else "Lindemann falloff"
-        )
+        form = ("SRI" if is_sri else "Troe" if is_troe else "Lindemann") + " falloff"
     elif plog:
         form = "third-body PLOG" if third_body else "PLOG"
     else:

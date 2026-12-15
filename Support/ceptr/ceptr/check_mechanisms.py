@@ -30,10 +30,12 @@ import sys
 import traceback
 from decimal import Decimal
 
+from ceptr.writer import FIT_TABLE
+
 # Only the polynomial fits of transport.py depend on numpy/LAPACK rounding; it
-# writes them in tables named fit (write_fits), from FIT_START to the "};" that
+# writes them in tables named FIT_TABLE (write_fits), from FIT_START to the "};" that
 # ends the initialiser. Its other %.8E values (EPS, SIG, ...) copy input values.
-FIT_START = "constexpr amrex::Real fit["
+FIT_START = f"constexpr amrex::Real {FIT_TABLE}["
 LITERAL = re.compile(r"([-+]?\d\.\d{8}E[-+]\d{2})")
 VOLATILE_YAML_KEYS = ("cantera-version:", "git-commit:", "date:")
 

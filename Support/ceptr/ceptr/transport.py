@@ -179,29 +179,24 @@ def generate_trans_routine_integer(fstream, nametab, expression):
     cw.writer(fstream, f"*{nametab[4]:s} = {expression:d};}}")
 
 
-def write_table(fstream, function, name, ctype, values, fitted=False):
+def write_table(fstream, function, name, ctype, values, table="table"):
     """Write a function filling name with values, from a constexpr table.
 
     One array initialiser instead of one assignment per value: the same
-    values, in far fewer lines. Reals print as %.8E. The table of fitted
-    coefficients (fitted) is named fit: check_mechanisms tolerates last-digit
-    differences in it, which come from numpy/LAPACK rounding.
+    values, in far fewer lines. Reals print as %.8E, with -0 as 0 (its sign is
+    rounding noise of the fits, and would move clang-format's column padding).
     """
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
     if not values:
         cw.writer(fstream, f"void {function}({ctype}* /*{name}*/) {{}}")
         return
-    fmt = "d" if ctype == "int" else ".8E"
-    table = "fit" if fitted else "table"
+    if ctype == "int":
+        literals = [f"{v:d}" for v in values]
+    else:
+        literals = [f"{v + 0.0:.8E}" for v in values]
     cw.writer(fstream, f"void {function}({ctype}* {name}) {{")
-    cw.writer(
-        fstream,
-        f"constexpr {ctype} {table}[{len(values)}] = "
-        f"{{{', '.join(format(v, fmt) for v in values)}}};",
-    )
-    cw.writer(fstream, f"for (int i = 0; i < {len(values)}; ++i) {{")
-    cw.writer(fstream, f"{name}[i] = {table}[i];")
-    cw.writer(fstream, "}")
+    cw.table(fstream, ctype, table, literals)
+    cw.copy_loop(fstream, len(values), [f"{name}[i] = {table}[i];"])
     cw.writer(fstream, "}")
 
 
@@ -216,7 +211,7 @@ def write_fits(fstream, function, name, fits):
         name,
         "amrex::Real",
         [c for fit in fits for c in fit[::-1]],
-        fitted=True,
+        table=cw.FIT_TABLE,
     )
 
 
@@ -1662,11 +1657,7 @@ def critical_parameters(fstream, mechanism, species_info):
             " otherwise from the Lennard-Jones parameters, with no acentric factor"
         ),
     )
-    cw.writer(
-        fstream,
-        f"constexpr int from_nist[{n_species}] = "
-        f"{{{', '.join('1' if p else '0' for p in nist)}}};",
-    )
+    cw.table(fstream, "int", "from_nist", ["1" if p else "0" for p in nist])
     # Pc stays double: the expressions below have always taken it as a double
     # literal, so in single precision they evaluate in double, as before
     for name, key, ctype in (
@@ -1674,10 +1665,8 @@ def critical_parameters(fstream, mechanism, species_info):
         ("Pc", "Pci", "double"),
         ("omega", "acentric_factor", "amrex::Real"),
     ):
-        values = ", ".join(f"{p[key]:f}" if p else "0.0" for p in nist)
-        cw.writer(
-            fstream, f"constexpr {ctype} nist_{name}[{n_species}] = {{{values}}};"
-        )
+        literals = [f"{p[key]:f}" if p else "0.0" for p in nist]
+        cw.table(fstream, ctype, f"nist_{name}", literals)
     cw.writer(
         fstream, "constexpr amrex::Real Rcst = 83.144598;" + cw.comment("bar, CGS")
     )
@@ -1742,31 +1731,18 @@ def critical_parameters(fstream, mechanism, species_info):
     )
 
     cw.writer(fstream, "{")
-    # The quantities of each species, in tables
-    tables = {"sqrtOneOverTc": [], "sqrtAsti": [], "Bi": [], "Fomega": []}
-    nist = []
-    for species in species_info.nonqssa_species:
-        if species.name in tabulated_critical_params:
-            nist.append(species.name)
-            tci = tabulated_critical_params[species.name]["Tci"]
-            ai = (
-                1e6
-                * 0.42748
-                * rcst**2
-                * tci**2
-                / (species.weight**2 * tabulated_critical_params[species.name]["Pci"])
-            )
-            bi = (
-                0.08664
-                * rcst
-                * tci
-                / (species.weight * tabulated_critical_params[species.name]["Pci"])
-            )
-            omega = tabulated_critical_params[species.name]["acentric_factor"]
+    # The quantities of each species, one row per species
+    rows = []
+    for spec, p in zip(species, nist, strict=True):
+        if p:
+            tci = p["Tci"]
+            ai = 1e6 * 0.42748 * rcst**2 * tci**2 / (spec.weight**2 * p["Pci"])
+            bi = 0.08664 * rcst * tci / (spec.weight * p["Pci"])
+            omega = p["acentric_factor"]
         else:
-            eps = float(species_transport[species][1])
-            sig = float(species_transport[species][2])
-            wt = species.weight
+            eps = float(species_transport[spec][1])
+            sig = float(species_transport[spec][2])
+            wt = spec.weight
             tci = 1.316 * eps
             ai = 5.55 * avogadro**2 * eps * boltzmann * 1e-24 * sig**3 / wt**2
             bi = 0.855 * avogadro * 1e-24 * sig**3 / wt
@@ -1774,28 +1750,23 @@ def critical_parameters(fstream, mechanism, species_info):
         sqrt_oneovertc = np.sqrt(1.0 / tci)
         sqrt_asti = np.sqrt(ai)
         fomega = f0 + omega * (f1 + f2 * omega)
-
-        for name, value in zip(
-            tables, (sqrt_oneovertc, sqrt_asti, bi, fomega), strict=True
-        ):
-            tables[name].append(value)
+        rows.append((sqrt_oneovertc, sqrt_asti, bi, fomega))
 
     cw.writer(
         fstream,
         cw.comment(
             "critical parameters from NIST for "
-            + (", ".join(nist) if nist else "no species")
+            + (
+                ", ".join(s.name for s, p in zip(species, nist, strict=True) if p)
+                or "no species"
+            )
             + "; the others computed from Lennard-Jones"
         ),
     )
-    for name, values in tables.items():
-        cw.writer(
-            fstream,
-            f"constexpr amrex::Real table_{name}[{n_species}] = "
-            f"{{{', '.join(f'{v:.13e}' for v in values)}}};",
-        )
-    cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
-    for name in tables:
-        cw.writer(fstream, f"{name}[i] = table_{name}[i];")
-    cw.writer(fstream, "}")
+    names = ("sqrtOneOverTc", "sqrtAsti", "Bi", "Fomega")
+    for name, values in zip(names, zip(*rows, strict=True), strict=True):
+        cw.table(fstream, "amrex::Real", f"table_{name}", [f"{v:.13e}" for v in values])
+    cw.copy_loop(
+        fstream, n_species, [f"{name}[i] = table_{name}[i];" for name in names]
+    )
     cw.writer(fstream, "}")

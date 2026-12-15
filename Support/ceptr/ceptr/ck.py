@@ -34,17 +34,16 @@ def ckncf(fstream, mechanism, species_info):
     )
     cw.writer(fstream, "{")
     # one row per species, the elements in the mechanism's order
-    elements = [mechanism.element_name(e) for e in range(n_elements)]
+    elements = mechanism.element_names
+    names = species_info.nonqssa_species_list
     cw.writer(fstream, cw.comment(f"columns: {', '.join(elements)}"))
-    cw.writer(fstream, f"constexpr int table[{n_elements * n_species}] = {{")
-    for sp in species_info.nonqssa_species_list:
-        composition = mechanism.species(sp).composition
-        row = [int(composition.get(elem, 0)) for elem in elements]
-        cw.writer(fstream, f"{', '.join(map(str, row))}," + cw.comment(sp))
-    cw.writer(fstream, "};")
-    cw.writer(fstream, f"for (int i = 0; i < {n_elements * n_species}; ++i) {{")
-    cw.writer(fstream, "ncf[i] = table[i];")
-    cw.writer(fstream, "}")
+    literals = [
+        str(int(mechanism.species(sp).composition.get(elem, 0)))
+        for sp in names
+        for elem in elements
+    ]
+    cw.table(fstream, "int", "table", literals, row_comments=names)
+    cw.copy_loop(fstream, n_elements * n_species, ["ncf[i] = table[i];"])
     cw.writer(fstream, "}")
 
 
