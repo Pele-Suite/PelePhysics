@@ -4,6 +4,8 @@
 #include "Table.H"
 #include "BlackBoxFunction.H"
 #include "DiagSummary.H"
+#include "DiagPDF.H"
+#include "DiagConditional.H"
 #include "mechanism.H"
 
 #include <cmath>
@@ -11,6 +13,7 @@
 #include <limits>
 #include <fstream>
 #include <sstream>
+#include <iomanip>
 
 namespace m2c = pele::physics::utilities::mks2cgs;
 namespace c2m = pele::physics::utilities::cgs2mks;
@@ -173,6 +176,185 @@ testDiagSummary()
     names[1 + NUM_SPECIES] == "X(" + species[0] + ")_(" + species[0] + ")");
   AMREX_ALWAYS_ASSERT(names.back() == "Y(CH2*)");
 }
+
+// DiagPDF and DiagConditional over several variables, on the DiagSummary
+// hierarchy with x, y and h = x + y at the cell centres. Bins of width 1/4
+// (or 1/2) hold whole cells of both levels, so the bin volumes are exact.
+void
+testDiagBinning()
+{
+  const amrex::RealBox rb(
+    {AMREX_D_DECL(0.0, 0.0, 0.0)}, {AMREX_D_DECL(1.0, 1.0, 1.0)});
+  const amrex::Array<int, AMREX_SPACEDIM> notPeriodic{AMREX_D_DECL(0, 0, 0)};
+  const amrex::Box dom0(amrex::IntVect(0), amrex::IntVect(15));
+  const amrex::Vector<amrex::Geometry> geoms{
+    amrex::Geometry(dom0, rb, amrex::CoordSys::cartesian, notPeriodic),
+    amrex::Geometry(
+      amrex::refine(dom0, 2), rb, amrex::CoordSys::cartesian, notPeriodic)};
+  amrex::Vector<amrex::BoxArray> grids{
+    amrex::BoxArray(dom0),
+    amrex::BoxArray(amrex::Box(amrex::IntVect(8), amrex::IntVect(23)))};
+  amrex::Vector<amrex::DistributionMapping> dmaps;
+  amrex::Vector<amrex::MultiFab> state(2);
+  for (int lev = 0; lev < 2; ++lev) {
+    grids[lev].maxSize(8);
+    dmaps.emplace_back(grids[lev]);
+    state[lev].define(grids[lev], dmaps[lev], 3, 0);
+    const auto plo = geoms[lev].ProbLoArray();
+    const auto dx = geoms[lev].CellSizeArray();
+    auto const& arrs = state[lev].arrays();
+    amrex::ParallelFor(
+      state[lev],
+      [=] AMREX_GPU_DEVICE(int box_no, int i, int j, int k) noexcept {
+        const amrex::Real x = plo[0] + (i + 0.5) * dx[0];
+        const amrex::Real y = plo[1] + (j + 0.5) * dx[1];
+        arrs[box_no](i, j, k, 0) = x;
+        arrs[box_no](i, j, k, 1) = y;
+        arrs[box_no](i, j, k, 2) = x + y;
+      });
+  }
+  amrex::Gpu::streamSynchronize();
+  const auto statePtrs = amrex::GetVecOfConstPtrs(state);
+  const amrex::Vector<std::string> vars{"x", "y", "h"};
+
+  // Joint PDF of (x, y): uniform, 1 in every bin
+  {
+    amrex::ParmParse pp("pdf_xy");
+    pp.add("int", 1);
+    pp.addarr("field_names", amrex::Vector<std::string>{"x", "y"});
+    pp.add("nBins", 4);
+    pp.addarr("range", amrex::Vector<amrex::Real>{0.0, 1.0, 0.0, 1.0});
+    DiagPDF pdf;
+    pdf.init("pdf_xy", "pdf_xy");
+    pdf.prepare(2, geoms, grids, dmaps, vars);
+    const auto w = pdf.binWeights(statePtrs, vars);
+    AMREX_ALWAYS_ASSERT(w.size() == 16);
+    for (const auto v : w) {
+      AMREX_ALWAYS_ASSERT(close(v, 1.0 / 16.0));
+    }
+    // The file: a header, 4 blocks of 4 rows, PDF = 1
+    pdf.processDiag(7, 0.0, statePtrs, vars);
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+      std::ifstream in("pdf_xy000007.dat");
+      std::string line;
+      std::getline(in, line);
+      std::istringstream hs(line);
+      std::string a, b, c;
+      hs >> a >> b >> c;
+      AMREX_ALWAYS_ASSERT(a == "x" && b == "y" && c == "x_y_PDF");
+      int rows = 0;
+      int blanks = 0;
+      while (std::getline(in, line)) {
+        if (line.empty()) {
+          ++blanks;
+          continue;
+        }
+        std::istringstream ls(line);
+        amrex::Real cx, cy, p;
+        ls >> cx >> cy >> p;
+        AMREX_ALWAYS_ASSERT(close(p, 1.0, 1e-7));
+        // The first variable fastest
+        AMREX_ALWAYS_ASSERT(close(cx, 0.125 + 0.25 * (rows % 4)));
+        AMREX_ALWAYS_ASSERT(close(cy, 0.125 + 0.25 * (rows / 4)));
+        ++rows;
+      }
+      AMREX_ALWAYS_ASSERT(rows == 16 && blanks == 4);
+      std::remove("pdf_xy000007.dat");
+    }
+  }
+
+  // Joint PDF of (x, x): on the diagonal only, 4 there (nBins per variable)
+  {
+    amrex::ParmParse pp("pdf_xx");
+    pp.add("int", 1);
+    pp.addarr("field_names", amrex::Vector<std::string>{"x", "x"});
+    pp.addarr("nBins", amrex::Vector<int>{4, 4});
+    pp.addarr("range", amrex::Vector<amrex::Real>{0.0, 1.0, 0.0, 1.0});
+    DiagPDF pdf;
+    pdf.init("pdf_xx", "pdf_xx");
+    pdf.prepare(2, geoms, grids, dmaps, vars);
+    const auto w = pdf.binWeights(statePtrs, vars);
+    for (int n = 0; n < 16; ++n) {
+      const bool diagonal = n % 4 == n / 4;
+      AMREX_ALWAYS_ASSERT(close(w[n] + 1.0, diagonal ? 1.25 : 1.0));
+    }
+  }
+
+  // The flattening
+  {
+    amrex::ParmParse pp("bins_32");
+    pp.addarr("nBins", amrex::Vector<int>{3, 2});
+    DiagBinsND bins;
+    bins.init(pp, 2);
+    AMREX_ALWAYS_ASSERT(bins.size() == 6);
+    AMREX_ALWAYS_ASSERT(bins.dimIndex(4, 0) == 1 && bins.dimIndex(4, 1) == 1);
+    AMREX_ALWAYS_ASSERT(bins.endOfBlock(2) && !bins.endOfBlock(3));
+  }
+
+  // One variable, with the options of before: the same file as before
+  {
+    amrex::ParmParse pp("pdf_x");
+    pp.add("int", 1);
+    pp.add("field_name", std::string("x"));
+    pp.add("nBins", 4);
+    pp.addarr("range", amrex::Vector<amrex::Real>{0.0, 1.0});
+    DiagPDF pdf;
+    pdf.init("pdf_x", "pdf_x");
+    pdf.prepare(2, geoms, grids, dmaps, vars);
+    pdf.processDiag(1, 0.0, statePtrs, vars);
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+      std::ifstream in("pdf_x000001.dat");
+      std::string header;
+      std::string row;
+      std::getline(in, header);
+      std::getline(in, row);
+      std::ostringstream h;
+      h << std::setw(16) << "x" << " " << std::setw(16) << "x_PDF";
+      AMREX_ALWAYS_ASSERT(header == h.str());
+      std::ostringstream r;
+      r << std::setprecision(8) << std::scientific << std::setw(16) << 0.125
+        << " " << std::setw(16) << 1.0;
+      AMREX_ALWAYS_ASSERT(row == r.str());
+      std::remove("pdf_x000001.dat");
+    }
+  }
+
+  // h conditioned on (x, y), 2 x 2 bins: in the first, <h> = 1/2 over a
+  // volume of 1/4, <x> = 1/4; its integral 1/8
+  {
+    amrex::ParmParse pp("cond_xy");
+    pp.add("int", 1);
+    pp.add("conditional_type", std::string("Average"));
+    pp.addarr("condition_field_names", amrex::Vector<std::string>{"x", "y"});
+    pp.add("nBins", 2);
+    pp.addarr("range", amrex::Vector<amrex::Real>{0.0, 1.0, 0.0, 1.0});
+    pp.addarr("field_names", amrex::Vector<std::string>{"h"});
+    DiagConditional cond;
+    cond.init("cond_xy", "cond_xy");
+    cond.prepare(2, geoms, grids, dmaps, vars);
+    const auto d = cond.compute(statePtrs, vars);
+    AMREX_ALWAYS_ASSERT(d.nBins == 4 && d.nCond == 2);
+    AMREX_ALWAYS_ASSERT(close(d.cond()[0], 0.5));
+    AMREX_ALWAYS_ASSERT(close(d.cond()[3], 1.5));
+    AMREX_ALWAYS_ASSERT(close(d.condVol()[1], 0.25));
+    AMREX_ALWAYS_ASSERT(close(d.condAbs()[0], 0.25));     // <x>, bin 0
+    AMREX_ALWAYS_ASSERT(close(d.condAbs()[4 + 2], 0.75)); // <y>, bin (0, 1)
+
+    amrex::ParmParse ppi("cond_int");
+    ppi.add("int", 1);
+    ppi.add("conditional_type", std::string("Integral"));
+    ppi.addarr("condition_field_names", amrex::Vector<std::string>{"x", "y"});
+    ppi.add("nBins", 2);
+    ppi.addarr("range", amrex::Vector<amrex::Real>{0.0, 1.0, 0.0, 1.0});
+    ppi.addarr("field_names", amrex::Vector<std::string>{"h"});
+    DiagConditional integral;
+    integral.init("cond_int", "cond_int");
+    integral.prepare(2, geoms, grids, dmaps, vars);
+    const auto t = integral.compute(statePtrs, vars);
+    AMREX_ALWAYS_ASSERT(close(t.cond()[0], 0.125));
+    AMREX_ALWAYS_ASSERT(close(t.condAbs()[0], 0.0625));
+  }
+}
 } // namespace
 
 int
@@ -246,6 +428,9 @@ main(int argc, char* argv[])
 
   testDiagSummary();
   amrex::Print() << "DiagSummary Tests Passed\n";
+
+  testDiagBinning();
+  amrex::Print() << "DiagPDF/DiagConditional Tests Passed\n";
 
   amrex::Finalize();
   return 0;

@@ -106,18 +106,15 @@ protected:
   amrex::Vector<amrex::IntVect> m_refRatio;
 };
 
-// Bins of a PDF or of conditional statistics: nBins bins of equal width over
-// [low, high], given by the `range` option or, by default, by the min/max of
-// the binned variable over the processed cells (fromData).
+// Bins of one variable of a PDF or of conditional statistics: nBins bins of
+// equal width over [low, high], given by the `range` option or, by default,
+// by the min/max of the binned variable over the processed cells (fromData).
 struct DiagBins
 {
   int nBins{-1};
   amrex::Real low{0.0};
   amrex::Real high{0.0};
   bool fromData{true};
-
-  // Read the nBins and range options
-  void init(const amrex::ParmParse& a_pp);
 
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real width() const noexcept
   {
@@ -141,6 +138,68 @@ struct DiagBins
     }
     return -1;
   }
+};
+
+// The bins of a DiagBinsND on the device: the bin of a cell from the values
+// of its binned variables
+struct DiagBinsView
+{
+  const DiagBins* bins{nullptr};
+  int ndim{0};
+
+  // Bin of the values a_value(d), d < ndim (the first variable's bin
+  // fastest), -1 when one of them is outside its range
+  template <typename F>
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE int
+  index(const F& a_value) const noexcept
+  {
+    int bin = 0;
+    int stride = 1;
+    for (int d = 0; d < ndim; ++d) {
+      const int b = bins[d].index(a_value(d));
+      if (b < 0) {
+        return -1;
+      }
+      bin += b * stride;
+      stride *= bins[d].nBins;
+    }
+    return bin;
+  }
+};
+
+// Bins over any number of variables: the product of one DiagBins per
+// variable, flattened with the first variable's bin fastest. Options:
+//   nBins = n | n_1 ... n_ndim   bins of every variable, or of each
+//   range = lo_1 hi_1 ... lo_ndim hi_ndim
+//                                [OPT, DEF=min/max over the processed cells]
+struct DiagBinsND
+{
+  amrex::Vector<DiagBins> dims;
+
+  // Read nBins and range for a_ndim variables
+  void init(const amrex::ParmParse& a_pp, int a_ndim);
+
+  int ndim() const { return static_cast<int>(dims.size()); }
+
+  // Number of bins: the product of every variable's
+  int size() const;
+
+  // Volume of a bin in the space of the variables: the product of the widths
+  amrex::Real binVolume() const;
+
+  // Bin a_bin's bin of variable a_d
+  int dimIndex(int a_bin, int a_d) const;
+
+  // Whether bin a_bin is the last of a block of variable 0's bins, followed
+  // by a blank line in the files (for gnuplot's splot)
+  bool endOfBlock(int a_bin) const;
+
+  // Copy the bins (their ranges set) to the device; the view is valid until
+  // the next upload
+  DiagBinsView upload();
+
+private:
+  amrex::Gpu::DeviceVector<DiagBins> m_dims_d;
 };
 
 #endif

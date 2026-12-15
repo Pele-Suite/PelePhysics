@@ -489,9 +489,11 @@ Currently, the list of diagnostic contains:
 
 * ``DiagFramePlane`` : extract a plane aligned in the 'x','y' or 'z' direction across the AMR hierarchy, writing
   a 2D plotfile compatible with Amrvis, Paraview or yt. Only available for 3D simulations.
-* ``DiagPDF`` : extract the PDF of a given variable and write it to an ASCII file.
+* ``DiagPDF`` : extract the PDF of a variable, or the joint PDF of any number of variables, and write it to an
+  ASCII file.
 * ``DiagConditional`` : extract statistics (average and standard deviation, integral or sum) of a
-  set of variables conditioned on the value of given variable and write it to an ASCII file.
+  set of variables conditioned on the value of a given variable, or jointly on any number of variables,
+  and write it to an ASCII file.
 * ``DiagSummary`` : append one row per call to a CSV file (``<file>.csv``) with the volume integrals, the
   min/max and the error norms (L1 and L2, volume weighted and divided by the total fluid volume, and Linf)
   of given variables. Used by the regression and verification tests: conservation from the integrals of
@@ -558,6 +560,28 @@ The following provide examples for each diagnostic in PeleLMeX (in PeleC, all di
     peleLM.pdfTest.volume_weighted = 1                              # [OPT, DEF=1] Computation of the PDF is volume weighted ?
     peleLM.pdfTest.range = 0.0 2.0                                  # [OPT, DEF=min/max over the kept cells] Specify the range of the PDF
     peleLM.pdfTest.field_name = x_velocity                          # Variable of interest
+
+For joint statistics, ``DiagPDF`` takes ``field_names`` and ``DiagConditional`` takes ``condition_field_names``, each
+a list of any number of variables. ``nBins`` then takes one value for every variable, or one per variable, and ``range``
+two values per variable (without it, each variable's bins span its min/max). The ``.dat`` file has one row per bin,
+holding the bin centre of each variable (``BinCenter_<var>`` for ``DiagConditional``) and then the statistics. The first
+variable's bin varies fastest, and a blank line ends each block of its bins, so that gnuplot's ``splot`` or numpy's
+``loadtxt`` read it directly:
+
+::
+
+    peleLM.jpdf.type = DiagPDF
+    peleLM.jpdf.int  = 5
+    peleLM.jpdf.field_names = mixture_fraction temp                 # Joint PDF of these variables
+    peleLM.jpdf.nBins = 50 40                                       # Bins per variable (or one value for all)
+    peleLM.jpdf.range = 0.0 1.0 300.0 2400.0                        # [OPT, DEF=data min/max] lo hi per variable
+
+    peleLM.condZC.type = DiagConditional
+    peleLM.condZC.int  = 5
+    peleLM.condZC.conditional_type = Average
+    peleLM.condZC.condition_field_names = mixture_fraction progress_variable # Conditioning variables
+    peleLM.condZC.nBins = 40 20
+    peleLM.condZC.field_names = HeatRelease I_R(CH4)
 
     peleLM.summary.type = DiagSummary                               # Diagnostic type
     peleLM.summary.file = summary                                   # Output file prefix (summary.csv)

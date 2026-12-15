@@ -293,9 +293,81 @@ DiagBase::getFieldIndex(
 }
 
 void
-DiagBins::init(const amrex::ParmParse& a_pp)
+DiagBinsND::init(const amrex::ParmParse& a_pp, int a_ndim)
 {
-  a_pp.get("nBins", nBins);
-  AMREX_ASSERT(nBins > 0);
-  fromData = !DiagFilter::queryRange(a_pp, "range", low, high);
+  AMREX_ALWAYS_ASSERT(a_ndim > 0);
+  dims.assign(a_ndim, DiagBins{});
+  amrex::Vector<int> nBins;
+  a_pp.getarr("nBins", nBins);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+    static_cast<int>(nBins.size()) == 1 ||
+      static_cast<int>(nBins.size()) == a_ndim,
+    "Diagnostics: nBins takes one value, or one per binned variable");
+  amrex::Vector<amrex::Real> range;
+  if (a_pp.countval("range") != 0) {
+    a_pp.getarr("range", range);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      static_cast<int>(range.size()) == 2 * a_ndim,
+      "Diagnostics: range takes two values per binned variable");
+  }
+  // The flattened bin index is an int
+  amrex::Long total = 1;
+  for (int d = 0; d < a_ndim; ++d) {
+    dims[d].nBins = nBins[nBins.size() == 1 ? 0 : d];
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      dims[d].nBins > 0, "Diagnostics: nBins must be positive");
+    total *= dims[d].nBins;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      total <= std::numeric_limits<int>::max(),
+      "Diagnostics: too many bins (the product of nBins)");
+    if (!range.empty()) {
+      dims[d].low = amrex::min(range[2 * d], range[2 * d + 1]);
+      dims[d].high = amrex::max(range[2 * d], range[2 * d + 1]);
+      dims[d].fromData = false;
+    }
+  }
+}
+
+int
+DiagBinsND::size() const
+{
+  int n = 1;
+  for (const auto& b : dims) {
+    n *= b.nBins;
+  }
+  return n;
+}
+
+amrex::Real
+DiagBinsND::binVolume() const
+{
+  amrex::Real v = 1.0;
+  for (const auto& b : dims) {
+    v *= b.width();
+  }
+  return v;
+}
+
+int
+DiagBinsND::dimIndex(int a_bin, int a_d) const
+{
+  for (int d = 0; d < a_d; ++d) {
+    a_bin /= dims[d].nBins;
+  }
+  return a_bin % dims[a_d].nBins;
+}
+
+bool
+DiagBinsND::endOfBlock(int a_bin) const
+{
+  return ndim() > 1 && dimIndex(a_bin, 0) == dims[0].nBins - 1;
+}
+
+DiagBinsView
+DiagBinsND::upload()
+{
+  m_dims_d.resize(dims.size());
+  amrex::Gpu::copy(
+    amrex::Gpu::hostToDevice, dims.begin(), dims.end(), m_dims_d.begin());
+  return {m_dims_d.data(), ndim()};
 }
