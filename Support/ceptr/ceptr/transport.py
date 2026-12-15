@@ -49,12 +49,7 @@ def transport(fstream, mechanism, species_info):
             idx_light_specs.append(spec.idx)
     misc_trans_info(fstream, kk=n_species, n_lite=n_lite)
     wt(fstream, species_info)
-    eps(fstream, mechanism, species_info, species_transport)
-    sig(fstream, mechanism, species_info, species_transport)
-    dip(fstream, mechanism, species_info, species_transport)
-    pol(fstream, mechanism, species_info, species_transport)
-    zrot(fstream, mechanism, species_info, species_transport)
-    nlin(fstream, mechanism, species_info, species_transport)
+    species_tables(fstream, species_info, species_transport)
 
     viscosity(fstream, mechanism, species_info, species_transport, ntfit=NTFIT)
     diffcoefs(fstream, species_info, species_transport, ntfit=NTFIT)
@@ -184,19 +179,45 @@ def generate_trans_routine_integer(fstream, nametab, expression):
     cw.writer(fstream, f"*{nametab[4]:s} = {expression:d};}}")
 
 
-def generate_trans_routine_simple(
-    fstream, mechanism, species_info, nametab, idx, species_transport
-):
-    """Write generic transport routine."""
-    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    cw.writer(fstream, f"void {nametab[0]:s}(amrex::Real* {nametab[4]:s} ) {{")
+def write_table(fstream, function, name, ctype, values, fitted=False):
+    """Write a function filling name with values, from a constexpr table.
 
-    for spec in species_info.nonqssa_species:
-        cw.writer(
-            fstream,
-            f"{nametab[4]}[{spec.idx}] = {float(species_transport[spec][idx]):.8E};",
-        )
+    One array initialiser instead of one assignment per value: the same
+    values, in far fewer lines. Reals print as %.8E. The table of fitted
+    coefficients (fitted) is named fit: check_mechanisms tolerates last-digit
+    differences in it, which come from numpy/LAPACK rounding.
+    """
+    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
+    if not values:
+        cw.writer(fstream, f"void {function}({ctype}* /*{name}*/) {{}}")
+        return
+    fmt = "d" if ctype == "int" else ".8E"
+    table = "fit" if fitted else "table"
+    cw.writer(fstream, f"void {function}({ctype}* {name}) {{")
+    cw.writer(
+        fstream,
+        f"constexpr {ctype} {table}[{len(values)}] = "
+        f"{{{', '.join(format(v, fmt) for v in values)}}};",
+    )
+    cw.writer(fstream, f"for (int i = 0; i < {len(values)}; ++i) {{")
+    cw.writer(fstream, f"{name}[i] = {table}[i];")
     cw.writer(fstream, "}")
+    cw.writer(fstream, "}")
+
+
+def write_fits(fstream, function, name, fits):
+    """Write the cubic fits (numpy.polyfit, highest degree first) as a table.
+
+    Each fit is written lowest degree first, as the transport code reads it.
+    """
+    write_table(
+        fstream,
+        function,
+        name,
+        "amrex::Real",
+        [c for fit in fits for c in fit[::-1]],
+        fitted=True,
+    )
 
 
 def wt(fstream, species_info):
@@ -211,130 +232,38 @@ def wt(fstream, species_info):
     cw.writer(fstream, "}")
 
 
-def eps(fstream, mechanism, species_info, species_transport):
-    """Write the lennard-jones potential well depth function."""
-    cw.writer(fstream)
-    cw.writer(
-        fstream,
-        cw.comment("the lennard-jones potential well depth eps/kb in K"),
-    )
-    generate_trans_routine_simple(
-        fstream,
-        mechanism,
-        species_info,
-        [
-            "egtransetEPS",
-            "EGTRANSETEPS",
-            "egtranseteps",
-            "egtranseteps_",
-            "EPS",
-        ],
-        1,
-        species_transport,
-    )
+# The tables of species_transport values: (array, column, comment)
+SPECIES_TABLES = (
+    ("EPS", 1, "the lennard-jones potential well depth eps/kb in K"),
+    ("SIG", 2, "the lennard-jones collision diameter in Angstroms"),
+    ("DIP", 3, "the dipole moment in Debye"),
+    ("POL", 4, "the polarizability in cubic Angstroms"),
+    ("ZROT", 5, "the rotational relaxation collision number at 298 K"),
+)
 
 
-def sig(fstream, mechanism, species_info, species_transport):
-    """Write the the lennard-jones collision diameter function."""
-    cw.writer(fstream)
-    cw.writer(
-        fstream,
-        cw.comment("the lennard-jones collision diameter in Angstroms"),
-    )
-    generate_trans_routine_simple(
-        fstream,
-        mechanism,
-        species_info,
-        [
-            "egtransetSIG",
-            "EGTRANSETSIG",
-            "egtransetsig",
-            "egtransetsig_",
-            "SIG",
-        ],
-        2,
-        species_transport,
-    )
-
-
-def dip(fstream, mechanism, species_info, species_transport):
-    """Write the dipole moment function."""
-    cw.writer(fstream)
-    cw.writer(fstream, cw.comment("the dipole moment in Debye"))
-    generate_trans_routine_simple(
-        fstream,
-        mechanism,
-        species_info,
-        [
-            "egtransetDIP",
-            "EGTRANSETDIP",
-            "egtransetdip",
-            "egtransetdip_",
-            "DIP",
-        ],
-        3,
-        species_transport,
-    )
-
-
-def pol(fstream, mechanism, species_info, species_transport):
-    """Write the polarizability function."""
-    cw.writer(fstream)
-    cw.writer(fstream, cw.comment("the polarizability in cubic Angstroms"))
-    generate_trans_routine_simple(
-        fstream,
-        mechanism,
-        species_info,
-        [
-            "egtransetPOL",
-            "EGTRANSETPOL",
-            "egtransetpol",
-            "egtransetpol_",
-            "POL",
-        ],
-        4,
-        species_transport,
-    )
-
-
-def zrot(fstream, mechanism, species_info, species_transport):
-    """Write the rotational relaxation collision number."""
-    cw.writer(fstream)
-    cw.writer(
-        fstream,
-        cw.comment("the rotational relaxation collision number at 298 K"),
-    )
-    generate_trans_routine_simple(
-        fstream,
-        mechanism,
-        species_info,
-        [
-            "egtransetZROT",
-            "EGTRANSETZROT",
-            "egtransetzrot",
-            "egtransetzrot_",
-            "ZROT",
-        ],
-        5,
-        species_transport,
-    )
-
-
-def nlin(fstream, mechanism, species_info, species_transport):
-    """Write the (monoatomic, linear, nonlinear) information."""
+def species_tables(fstream, species_info, species_transport):
+    """Write the per-species transport parameters, egtransetEPS to NLIN."""
+    species = species_info.nonqssa_species
+    for name, column, comment in SPECIES_TABLES:
+        cw.writer(fstream)
+        cw.writer(fstream, cw.comment(comment))
+        write_table(
+            fstream,
+            f"egtranset{name}",
+            name,
+            "amrex::Real",
+            [float(species_transport[spec][column]) for spec in species],
+        )
     cw.writer(fstream)
     cw.writer(fstream, cw.comment("0: monoatomic, 1: linear, 2: nonlinear"))
-
-    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    cw.writer(fstream, "void egtransetNLIN(int* NLIN) {")
-
-    for species in species_info.nonqssa_species:
-        cw.writer(
-            fstream,
-            f"{'NLIN'}[{species.idx}] = {int(species_transport[species][0])};",
-        )
-
-    cw.writer(fstream, "}")
+    write_table(
+        fstream,
+        "egtransetNLIN",
+        "NLIN",
+        "int",
+        [int(species_transport[spec][0]) for spec in species],
+    )
 
 
 def species_viscosity_conductivity(mechanism, spec, species_transport, t):
@@ -461,41 +390,19 @@ def viscosity(fstream, mechanism, species_info, species_transport, ntfit):
     """Write the viscosity function."""
     cofeta, coflam = species_fits(mechanism, species_info, species_transport, ntfit)
 
-    # header for visco
-    cw.writer(fstream)
-    cw.writer(fstream)
-    cw.writer(fstream, cw.comment("Poly fits for the viscosities, dim NO*KK"))
-
-    # visco coefs
-    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    cw.writer(fstream, "void egtransetCOFETA(amrex::Real* COFETA) {")
-
-    for spec in species_info.nonqssa_species:
-        for i in range(4):
-            cw.writer(
-                fstream,
-                f"{'COFETA'}[{spec.idx * 4 + i}] = {cofeta[spec.idx][3 - i]:.8E};",
-            )
-
-    cw.writer(fstream, "}")
-
-    # header for cond
-    cw.writer(fstream)
-    cw.writer(fstream)
-    cw.writer(fstream, cw.comment("Poly fits for the conductivities, dim NO*KK"))
-
-    # visco coefs
-    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    cw.writer(fstream, "void egtransetCOFLAM(amrex::Real* COFLAM) {")
-
-    for spec in species_info.nonqssa_species:
-        for i in range(4):
-            cw.writer(
-                fstream,
-                f"{'COFLAM'}[{spec.idx * 4 + i}] = {coflam[spec.idx][3 - i]:.8E};",
-            )
-
-    cw.writer(fstream, "}")
+    for name, fits, what in (
+        ("COFETA", cofeta, "viscosities"),
+        ("COFLAM", coflam, "conductivities"),
+    ):
+        cw.writer(fstream)
+        cw.writer(fstream)
+        cw.writer(fstream, cw.comment(f"Poly fits for the {what}, dim NO*KK"))
+        write_fits(
+            fstream,
+            f"egtranset{name}",
+            name,
+            [fits[spec.idx] for spec in species_info.nonqssa_species],
+        )
 
 
 def pair_well_depth(spec1, spec2, species_transport):
@@ -602,21 +509,9 @@ def diffcoefs(fstream, species_info, species_transport, ntfit):
         cw.comment("Poly fits for the diffusion coefficients, dim NO*KK*KK"),
     )
 
-    # coefs
-    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    cw.writer(fstream, "void egtransetCOFD(amrex::Real* COFD) {")
-
-    # map the upper matrix to the one dimensional array
-    for i, row in enumerate(cofd):
-        for j, fit in enumerate(row):
-            for k in range(4):
-                cw.writer(
-                    fstream,
-                    f"{'COFD'}[{int(4 * (i * (i + 1) / 2 + j) + k)}]"
-                    f" = {fit[3 - k]:.8E};",
-                )
-
-    cw.writer(fstream, "}")
+    # the lower triangle of the matrix, row by row: entry (i, j <= i) at
+    # 4 * (i * (i + 1) / 2 + j)
+    write_fits(fstream, "egtransetCOFD", "COFD", [fit for row in cofd for fit in row])
 
 
 def light_specs(fstream, speclist):
@@ -626,17 +521,7 @@ def light_specs(fstream, speclist):
     cw.writer(fstream)
     cw.writer(fstream, cw.comment("List of specs with small weight, dim NLITE"))
 
-    # coefs
-    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    if len(speclist) > 0:
-        cw.writer(fstream, "void egtransetKTDIF(int* KTDIF) {")
-    else:
-        cw.writer(fstream, "void egtransetKTDIF(int* /*KTDIF*/) {")
-
-    for i in range(len(speclist)):
-        cw.writer(fstream, f"{'KTDIF'}[{i}] = {speclist[i]};")
-
-    cw.writer(fstream, "}")
+    write_table(fstream, "egtransetKTDIF", "KTDIF", "int", speclist)
 
 
 def thermaldiffratios(
@@ -723,23 +608,9 @@ def thermaldiffratios(
         cw.comment("Poly fits for thermal diff ratios, dim NO*NLITE*KK"),
     )
 
-    # visco coefs
-    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
-    if len(coftd) > 0:
-        cw.writer(fstream, "void egtransetCOFTD(amrex::Real* COFTD) {")
-    else:
-        cw.writer(fstream, "void egtransetCOFTD(amrex::Real* /*COFTD*/) {")
-
-    for i in range(len(coftd)):
-        for j in range(n_species):
-            for k in range(4):
-                cw.writer(
-                    fstream,
-                    f"{'COFTD'}[{i * 4 * n_species + j * 4 + k}] ="
-                    f" {coftd[i][j][3 - k]:.8E};",
-                )
-
-    cw.writer(fstream, "}")
+    write_fits(
+        fstream, "egtransetCOFTD", "COFTD", [fit for row in coftd for fit in row]
+    )
 
 
 def astar(tslog):
@@ -1782,93 +1653,66 @@ def critical_parameters(fstream, mechanism, species_info):
         " amrex::Real *  bi, amrex::Real *  acentric_i)",
     )
     cw.writer(fstream, "{")
-    cw.writer(fstream)
-
-    cw.writer(fstream, f"amrex::Real   EPS[{n_species}];")
-    cw.writer(fstream, f"amrex::Real   SIG[{n_species}];")
-    cw.writer(fstream, f"amrex::Real    wt[{n_species}];")
-    # used by the species with tabulated critical parameters
-    if any(
-        species.name in tabulated_critical_params
-        for species in species_info.nonqssa_species
+    species = species_info.nonqssa_species
+    nist = [tabulated_critical_params.get(spec.name) for spec in species]
+    cw.writer(
+        fstream,
+        cw.comment(
+            "Tc (K), Pc (bar) and acentric factor from NIST where from_nist is 1;"
+            " otherwise from the Lennard-Jones parameters, with no acentric factor"
+        ),
+    )
+    cw.writer(
+        fstream,
+        f"constexpr int from_nist[{n_species}] = "
+        f"{{{', '.join('1' if p else '0' for p in nist)}}};",
+    )
+    # Pc stays double: the expressions below have always taken it as a double
+    # literal, so in single precision they evaluate in double, as before
+    for name, key, ctype in (
+        ("Tc", "Tci", "amrex::Real"),
+        ("Pc", "Pci", "double"),
+        ("omega", "acentric_factor", "amrex::Real"),
     ):
+        values = ", ".join(f"{p[key]:f}" if p else "0.0" for p in nist)
         cw.writer(
-            fstream, "amrex::Real Rcst = 83.144598;" + cw.comment("in bar [CGS] !")
+            fstream, f"constexpr {ctype} nist_{name}[{n_species}] = {{{values}}};"
         )
-    if not all(
-        (species.name in tabulated_critical_params)
-        for species in species_info.nonqssa_species
-    ):
-        cw.writer(fstream, "amrex::Real avogadro = 6.02214199e23;")
-        cw.writer(
-            fstream,
-            "amrex::Real boltzmann = 1.3806503e-16;" + cw.comment("we work in CGS"),
-        )
-
-    cw.writer(fstream)
-
+    cw.writer(
+        fstream, "constexpr amrex::Real Rcst = 83.144598;" + cw.comment("bar, CGS")
+    )
+    cw.writer(fstream, "constexpr amrex::Real avogadro = 6.02214199e23;")
+    cw.writer(fstream, "constexpr amrex::Real boltzmann = 1.3806503e-16;")
+    cw.writer(
+        fstream, f"amrex::Real EPS[{n_species}], SIG[{n_species}], wt[{n_species}];"
+    )
     cw.writer(fstream, "egtransetEPS(EPS);")
     cw.writer(fstream, "egtransetSIG(SIG);")
     cw.writer(fstream, "get_mw(wt);")
-
-    for species in species_info.nonqssa_species:
-        if species.name in tabulated_critical_params:
-            cw.writer(fstream)
-            cw.writer(
-                fstream,
-                cw.comment(f"species {species.idx}: {species.name}"),
-            )
-            cw.writer(fstream, cw.comment("Imported from NIST"))
-            cw.writer(
-                fstream,
-                f"Tci[{species.idx}] ="
-                f" {tabulated_critical_params[species.name]['Tci']:f} ; ",
-            )
-            cw.writer(
-                fstream,
-                f"ai[{species.idx}] = 1e6 * 0.42748 * Rcst * Rcst *"
-                f" Tci[{species.idx}] * Tci[{species.idx}] /"
-                f" (wt[{species.idx}] * wt[{species.idx}] *"
-                f" {tabulated_critical_params[species.name]['Pci']:f}); ",
-            )
-            cw.writer(
-                fstream,
-                f"bi[{species.idx}] = 0.08664 * Rcst * Tci[{species.idx}]"
-                f" / (wt[{species.idx}] *"
-                f" {tabulated_critical_params[species.name]['Pci']:f}); ",
-            )
-            cw.writer(
-                fstream,
-                f"acentric_i[{species.idx}] ="
-                f" {tabulated_critical_params[species.name]['acentric_factor']:f} ;",
-            )
-        else:
-            cw.writer(fstream)
-            cw.writer(
-                fstream,
-                cw.comment(f"species {species.idx}: {species.name}"),
-            )
-            cw.writer(
-                fstream,
-                f"Tci[{species.idx}] = 1.316 * EPS[{species.idx}] ; ",
-            )
-            cw.writer(
-                fstream,
-                f"ai[{species.idx}] = (5.55 * avogadro * avogadro *"
-                f" EPS[{species.idx}]*boltzmann * 1e-24 *"
-                f" SIG[{species.idx}] * SIG[{species.idx}] *"
-                f" SIG[{species.idx}] ) / (wt[{species.idx}] *"
-                f" wt[{species.idx}]); ",
-            )
-            cw.writer(
-                fstream,
-                f"bi[{species.idx}] = 0.855 * avogadro * 1e-24 *"
-                f" SIG[{species.idx}] * SIG[{species.idx}] *"
-                f" SIG[{species.idx}] / (wt[{species.idx}]); ",
-            )
-            cw.writer(fstream, f"acentric_i[{species.idx}] = 0.0 ;")
-
-    cw.writer(fstream)
+    cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
+    cw.writer(fstream, "if (from_nist[i] != 0) {")
+    cw.writer(fstream, "Tci[i] = nist_Tc[i];")
+    cw.writer(
+        fstream,
+        "ai[i] = 1e6 * 0.42748 * Rcst * Rcst * Tci[i] * Tci[i] /"
+        " (wt[i] * wt[i] * nist_Pc[i]);",
+    )
+    cw.writer(fstream, "bi[i] = 0.08664 * Rcst * Tci[i] / (wt[i] * nist_Pc[i]);")
+    cw.writer(fstream, "acentric_i[i] = nist_omega[i];")
+    cw.writer(fstream, "} else {")
+    cw.writer(fstream, "Tci[i] = 1.316 * EPS[i];")
+    cw.writer(
+        fstream,
+        "ai[i] = (5.55 * avogadro * avogadro * EPS[i] * boltzmann * 1e-24 *"
+        " SIG[i] * SIG[i] * SIG[i]) / (wt[i] * wt[i]);",
+    )
+    cw.writer(
+        fstream,
+        "bi[i] = 0.855 * avogadro * 1e-24 * SIG[i] * SIG[i] * SIG[i] / (wt[i]);",
+    )
+    cw.writer(fstream, "acentric_i[i] = 0.0;")
+    cw.writer(fstream, "}")
+    cw.writer(fstream, "}")
     cw.writer(fstream, "}")
 
     # Critical parameters pre-evaluations necessary for SRK
@@ -1898,15 +1742,12 @@ def critical_parameters(fstream, mechanism, species_info):
     )
 
     cw.writer(fstream, "{")
-    # Loop over species to compute quantities
+    # The quantities of each species, in tables
+    tables = {"sqrtOneOverTc": [], "sqrtAsti": [], "Bi": [], "Fomega": []}
+    nist = []
     for species in species_info.nonqssa_species:
-        cw.writer(fstream)
-        cw.writer(
-            fstream,
-            cw.comment(f"species {species.idx}: {species.name}"),
-        )
         if species.name in tabulated_critical_params:
-            cw.writer(fstream, cw.comment("Imported from NIST"))
+            nist.append(species.name)
             tci = tabulated_critical_params[species.name]["Tci"]
             ai = (
                 1e6
@@ -1923,7 +1764,6 @@ def critical_parameters(fstream, mechanism, species_info):
             )
             omega = tabulated_critical_params[species.name]["acentric_factor"]
         else:
-            cw.writer(fstream, cw.comment("Computed from Lennard-Jones"))
             eps = float(species_transport[species][1])
             sig = float(species_transport[species][2])
             wt = species.weight
@@ -1935,10 +1775,27 @@ def critical_parameters(fstream, mechanism, species_info):
         sqrt_asti = np.sqrt(ai)
         fomega = f0 + omega * (f1 + f2 * omega)
 
-        cw.writer(fstream, f"sqrtOneOverTc[{species.idx}] = {sqrt_oneovertc:.13e};")
-        cw.writer(fstream, f"sqrtAsti[{species.idx}] = {sqrt_asti:.13e};")
-        cw.writer(fstream, f"Bi[{species.idx}] = {bi:.13e};")
-        cw.writer(fstream, f"Fomega[{species.idx}] = {fomega:.13e};")
+        for name, value in zip(
+            tables, (sqrt_oneovertc, sqrt_asti, bi, fomega), strict=True
+        ):
+            tables[name].append(value)
 
-    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        cw.comment(
+            "critical parameters from NIST for "
+            + (", ".join(nist) if nist else "no species")
+            + "; the others computed from Lennard-Jones"
+        ),
+    )
+    for name, values in tables.items():
+        cw.writer(
+            fstream,
+            f"constexpr amrex::Real table_{name}[{n_species}] = "
+            f"{{{', '.join(f'{v:.13e}' for v in values)}}};",
+        )
+    cw.writer(fstream, f"for (int i = 0; i < {n_species}; ++i) {{")
+    for name in tables:
+        cw.writer(fstream, f"{name}[i] = table_{name}[i];")
+    cw.writer(fstream, "}")
     cw.writer(fstream, "}")

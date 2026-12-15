@@ -33,25 +33,18 @@ def ckncf(fstream, mechanism, species_info):
         "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void CKNCF" + cc.sym + "(int * ncf)",
     )
     cw.writer(fstream, "{")
-    cw.writer(fstream, f"int kd = {n_elements}; ")
-    cw.writer(fstream, cw.comment("Zero ncf"))
-    cw.writer(fstream, f"for (int id = 0; id < kd * {n_species}; ++ id) {{")
-    cw.writer(fstream, " ncf[id] = 0; ")
-    cw.writer(fstream, "}")
-
-    cw.writer(fstream)
+    # one row per species, the elements in the mechanism's order
+    elements = [mechanism.element_name(e) for e in range(n_elements)]
+    cw.writer(fstream, cw.comment(f"columns: {', '.join(elements)}"))
+    cw.writer(fstream, f"constexpr int table[{n_elements * n_species}] = {{")
     for sp in species_info.nonqssa_species_list:
-        spec_idx = species_info.ordered_idx_map[sp]
-        species = species_info.nonqssa_species[spec_idx]
-        cw.writer(fstream, cw.comment(f"{species.name}"))
-        for elem, coef in mechanism.species(sp).composition.items():
-            cw.writer(
-                fstream,
-                f"ncf[ {species_info.ordered_idx_map[sp]} * kd +"
-                f" {mechanism.element_index(elem)} ] = {int(coef)}; "
-                + cw.comment(f"{elem}"),
-            )
-        cw.writer(fstream)
+        composition = mechanism.species(sp).composition
+        row = [int(composition.get(elem, 0)) for elem in elements]
+        cw.writer(fstream, f"{', '.join(map(str, row))}," + cw.comment(sp))
+    cw.writer(fstream, "};")
+    cw.writer(fstream, f"for (int i = 0; i < {n_elements * n_species}; ++i) {{")
+    cw.writer(fstream, "ncf[i] = table[i];")
+    cw.writer(fstream, "}")
     cw.writer(fstream, "}")
 
 

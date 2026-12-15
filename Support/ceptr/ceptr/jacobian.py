@@ -263,10 +263,6 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
     for orig_idx, _ in reaction_info.idxmap.items():
         reaction = mechanism.reaction(orig_idx)
 
-        cw.writer(
-            fstream,
-            cw.comment(f"reaction {orig_idx}: {reaction.equation}"),
-        )
         ajac_reaction_d(
             fstream,
             mechanism,
@@ -642,16 +638,18 @@ def ajac_reaction_d(
     plog = rp.plog
     plog_sums = rp.plog_sums
     if falloff:
-        comment = "a third-body and pressure-fall-off reaction"
-    elif plog and third_body:
-        comment = "a third-body, non-pressure-fall-off, and PLOG reaction"
+        form = (
+            "SRI falloff"
+            if is_sri
+            else "Troe falloff"
+            if is_troe
+            else "Lindemann falloff"
+        )
     elif plog:
-        comment = "a non-third-body and non-pressure-fall-off reaction (PLOG)"
-    elif third_body:
-        comment = "a third-body and non-pressure-fall-off reaction"
+        form = "third-body PLOG" if third_body else "PLOG"
     else:
-        comment = "a non-third-body and non-pressure-fall-off reaction"
-    cw.writer(fstream, cw.comment(comment))
+        form = "third-body" if third_body else "elementary"
+    cw.writer(fstream, cw.comment(f"reaction {orig_idx} ({form}): {reaction.equation}"))
     if is_troe:
         troe = rp.falloff_coeffs
         ntroe = len(troe)
@@ -755,7 +753,6 @@ def ajac_reaction_d(
                 )
 
     if has_alpha:
-        cw.writer(fstream, cw.comment("3-body correction factor"))
         enhancement_d = cu.enhancement_d(
             # mechanism, species_info, reaction, syms
             mechanism,
@@ -772,7 +769,6 @@ def ajac_reaction_d(
     qss_ps = cu.qss_sorted_phase_space(
         mechanism, species_info, reaction, reaction.reactants
     )
-    cw.writer(fstream, cw.comment("forward"))
     cw.writer(
         fstream,
         f"phi_f = {qss_ps};",
@@ -793,7 +789,6 @@ def ajac_reaction_d(
         cw.writer(fstream, f"dlnkfdT = {dlnkfdt};")
 
     if falloff:
-        cw.writer(fstream, cw.comment("pressure-fall-off"))
         k_0, dlnk0dt, _ = cu.forward_rate_code(
             low_pef, low_beta, low_ae, beta_parens=False
         )
@@ -819,10 +814,8 @@ def ajac_reaction_d(
         cw.writer(fstream, "dlnfPrdT = dlnPrdT / (1.0+Pr);")
         #
         if is_sri:
-            cw.writer(fstream, cw.comment("SRI form"))
             raise NotImplementedError("FIXME: sri not supported in _ajac_reaction yet")
         elif is_troe:
-            cw.writer(fstream, cw.comment("Troe form"))
             troe = reaction.rate.falloff_coeffs
             ntroe = len(troe)
             # Exponentials that are exactly 0 or 1 at every temperature, and
@@ -887,14 +880,12 @@ def ajac_reaction_d(
                 " 1.27*dlnFdn) + dlnFdlnPr * dlnPrdT;",
             )
         else:
-            cw.writer(fstream, cw.comment("Lindemann form"))
             cw.writer(fstream, "F = 1.0;")
             cw.writer(fstream, "dlnFdlnPr = 0.0;")
             cw.writer(fstream, "dlnFdT = 0.0;")
 
     # reverse
     if not reaction.reversible:
-        cw.writer(fstream, cw.comment("rate of progress"))
         if (not has_alpha) and (not falloff):
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
@@ -940,7 +931,6 @@ def ajac_reaction_d(
             else:
                 cw.writer(fstream, f"dqdT = {corr_s}dlnkfdT*k_f*phi_f;")
     else:
-        cw.writer(fstream, cw.comment("reverse"))
         qss_ps = cu.qss_sorted_phase_space(
             mechanism, species_info, reaction, reaction.products
         )
@@ -1000,7 +990,6 @@ def ajac_reaction_d(
 
         cw.writer(fstream, "dkrdT = (dlnkfdT - dlnKcdT)*k_r;")
 
-        cw.writer(fstream, cw.comment("rate of progress"))
         if (not has_alpha) and (not falloff):
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
@@ -1054,7 +1043,6 @@ def ajac_reaction_d(
                     f"dqdT = {corr_s}(dlnkfdT*k_f*phi_f - dkrdT*phi_r);",
                 )
 
-    cw.writer(fstream, cw.comment("update wdot"))
     for k in sorted(all_dict.keys()):
         s, nu = all_dict[k]
         if nu == 1:
@@ -1073,12 +1061,10 @@ def ajac_reaction_d(
             )
 
     if falloff:
-        cw.writer(fstream, cw.comment("for convenience"))
         cw.writer(fstream, "k_f *= Corr;")
         if reaction.reversible:
             cw.writer(fstream, "k_r *= Corr;")
     elif has_alpha:
-        cw.writer(fstream, cw.comment("for convenience"))
         cw.writer(fstream, "k_f *= alpha;")
         if reaction.reversible:
             cw.writer(fstream, "k_r *= alpha;")
