@@ -4,11 +4,11 @@ Run after regenerating mechanisms in a git checkout. Every file under the
 checked paths that differs from HEAD is reported, except for these tolerated
 differences in files that git reports as modified:
 
-- the fitted transport coefficients, lines ``COFETA[i] = ...;``,
-  ``COFLAM[i] = ...;``, ``COFD[i] = ...;`` and ``COFTD[i] = ...;`` printed as
-  ``%.8E``, may differ by a few units in their last digit, because their
-  rounding (numpy/LAPACK) can depend on the CPU the generator runs on; an
-  exact zero must stay zero;
+- the fitted transport coefficients, printed as ``%.8E`` in the
+  ``constexpr amrex::Real fit[...] = {...};`` tables of ``egtransetCOFETA``,
+  ``egtransetCOFLAM``, ``egtransetCOFD`` and ``egtransetCOFTD``, may differ
+  by a few units in their last digit, because their rounding (numpy/LAPACK)
+  can depend on the CPU the generator runs on; an exact zero must stay zero;
 - the ``cantera-version``, ``git-commit`` and ``date`` header lines that
   Cantera writes into ``qssa.yaml`` are ignored.
 
@@ -30,11 +30,13 @@ import sys
 import traceback
 from decimal import Decimal
 
-# Only the polynomial fits of transport.py depend on numpy/LAPACK rounding; the
-# other %.8E lines it writes (WT, EPS, SIG, DIP, POL, ZROT) copy input values
-FITTED_LINE = re.compile(
-    r"\s*(?:COFETA|COFLAM|COFD|COFTD)\[\d+\] = ([-+]?\d\.\d{8}E[-+]\d{2});\s*"
-)
+from ceptr.writer import FIT_TABLE
+
+# Only the polynomial fits of transport.py depend on numpy/LAPACK rounding; it
+# writes them in tables named FIT_TABLE (write_fits), from FIT_START to the "};" that
+# ends the initialiser. Its other %.8E values (EPS, SIG, ...) copy input values.
+FIT_START = f"constexpr amrex::Real {FIT_TABLE}["
+LITERAL = re.compile(r"([-+]?\d\.\d{8}E[-+]\d{2})")
 VOLATILE_YAML_KEYS = ("cantera-version:", "git-commit:", "date:")
 
 # Exit statuses: argparse already exits with 2 on bad arguments
@@ -67,25 +69,40 @@ def fitted_values_match(a, b, max_units):
     return last_digit_units(a, b) <= max_units
 
 
+def fitted_lines(lines):
+    """Return, for each line, whether it is in a table of fitted coefficients."""
+    flags, inside = [], False
+    for line in lines:
+        inside = inside or FIT_START in line
+        flags.append(inside)
+        if inside and "};" in line:
+            inside = False
+    return flags
+
+
 def line_ending(line):
     """Return the line terminator of a line (empty for a last line without one)."""
     return line[len(line.rstrip("\r\n")) :]
 
 
-def lines_match(a, b, max_units):
-    """Compare two lines, terminators included, with the fitted-coefficient tolerance."""
+def lines_match(a, b, max_units, fitted):
+    """Compare two lines, terminators included, with the fitted-coefficient tolerance.
+
+    fitted: the line is in a table of fitted coefficients (fitted_lines).
+    """
     if a == b:
         return True
-    if line_ending(a) != line_ending(b):
+    if not fitted or line_ending(a) != line_ending(b):
         return False
-    fit_a, fit_b = FITTED_LINE.fullmatch(a), FITTED_LINE.fullmatch(b)
-    if not (fit_a and fit_b):
-        return False
-    # Same array and index (the text around the value), values within tolerance
-    skeleton_a = a[: fit_a.start(1)] + a[fit_a.end(1) :]
-    skeleton_b = b[: fit_b.start(1)] + b[fit_b.end(1) :]
-    return skeleton_a == skeleton_b and fitted_values_match(
-        fit_a.group(1), fit_b.group(1), max_units
+    # split: the text around the values at even positions, the values at odd
+    parts_a, parts_b = LITERAL.split(a), LITERAL.split(b)
+    return (
+        len(parts_a) == len(parts_b)
+        and parts_a[::2] == parts_b[::2]
+        and all(
+            fitted_values_match(x, y, max_units)
+            for x, y in zip(parts_a[1::2], parts_b[1::2], strict=True)
+        )
     )
 
 
@@ -94,7 +111,7 @@ def show(line):
     return line.rstrip("\n") if line_ending(line) == "\n" else repr(line)
 
 
-def first_real_difference(old, new, max_units):
+def first_real_difference(old, new, max_units, fitted):
     """Return the index of the first line pair that differs beyond tolerance.
 
     The lines before it match one for one (within tolerance), so a line-count
@@ -103,7 +120,7 @@ def first_real_difference(old, new, max_units):
     headers would take minutes.
     """
     for i, ((_, a), (_, b)) in enumerate(zip(old, new, strict=False)):
-        if not lines_match(a, b, max_units):
+        if not lines_match(a, b, max_units, fitted[i]):
             return i
     return min(len(old), len(new))
 
@@ -118,8 +135,9 @@ def compare(path, committed, regenerated, max_units=2):
     if path.endswith(".yaml"):
         old = [x for x in old if not x[1].startswith(VOLATILE_YAML_KEYS)]
         new = [x for x in new if not x[1].startswith(VOLATILE_YAML_KEYS)]
+    fitted = fitted_lines([line for _, line in old])
     if len(old) != len(new):
-        i = first_real_difference(old, new, max_units)
+        i = first_real_difference(old, new, max_units, fitted)
         committed_lines = "".join(f"  - {show(x[1])}\n" for x in old[i : i + 3])
         regenerated_lines = "".join(f"  + {show(x[1])}\n" for x in new[i : i + 3])
         where = old[i][0] if i < len(old) else (old[-1][0] + 1 if old else 1)
@@ -129,8 +147,8 @@ def compare(path, committed, regenerated, max_units=2):
             f"{committed_lines}{regenerated_lines}".rstrip("\n")
         ]
     problems = []
-    for (lineno, a), (_, b) in zip(old, new, strict=True):
-        if not lines_match(a, b, max_units):
+    for (lineno, a), (_, b), in_fit in zip(old, new, fitted, strict=True):
+        if not lines_match(a, b, max_units, in_fit):
             problems.append(f"{path}:{lineno}:\n  - {show(a)}\n  + {show(b)}")
     return problems
 

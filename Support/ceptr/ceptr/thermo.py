@@ -318,8 +318,8 @@ def generate_thermo_routine(
                     if qss_flag
                     else species_info.ordered_idx_map[species.name]
                 )
-                cw.writer(fstream, cw.comment(f"species {index}: {species.name}"))
-                for oname, result in outputs:
+                # the species named once, after its first statement
+                for n_output, (oname, result) in enumerate(outputs):
                     if model["type"] == "nasa7":
                         expression_generator = expression_map_nasa7(oname)
                     elif model["type"] == "nasa9":
@@ -354,7 +354,8 @@ def generate_thermo_routine(
                         sp = species_info.nonqssa_species[spec_idx]
                         imw = 1.0 / sp.weight
                         cw.writer(fstream, f")* {imw:.16f}")
-                    cw.writer(fstream, ";")
+                    name_comment = cw.comment(species.name) if n_output == 0 else ""
+                    cw.writer(fstream, ";" + name_comment)
 
             if len(interval) >= 1:
                 cw.writer(

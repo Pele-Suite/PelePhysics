@@ -95,17 +95,14 @@ CKAWT(amrex::Real* awt)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 CKNCF(int* ncf)
 {
-  int kd = 1;
-  // Zero ncf
-  for (int id = 0; id < kd * 2; ++id) {
-    ncf[id] = 0;
+  // columns: N
+  static constexpr int table[2] = {
+    2, // N2
+    2, // N2a
+  };
+  for (int i = 0; i < 2; ++i) {
+    ncf[i] = table[i];
   }
-
-  // N2
-  ncf[0 * kd + 0] = 2; // N
-
-  // N2a
-  ncf[1 * kd + 0] = 2; // N
 }
 
 //  inverse molecular weights
@@ -132,14 +129,6 @@ const amrex::Real h_global_mw[2] = {
   2.8013999999999999e+01, // N2a
 };
 
-//  inverse molecular weights
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-get_imw(amrex::Real* imw_new)
-{
-  imw_new[0] = 3.5696437495537948e-02; // N2
-  imw_new[1] = 3.5696437495537948e-02; // N2a
-}
-
 //  inverse molecular weight
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
 imw(const int n)
@@ -150,12 +139,14 @@ imw(const int n)
   return h_global_imw[n];
 #endif
 }
-//  molecular weights
+
+//  all the inverse molecular weights, from imw()
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-get_mw(amrex::Real* mw_new)
+get_imw(amrex::Real* imw_new)
 {
-  mw_new[0] = 2.8013999999999999e+01; // N2
-  mw_new[1] = 2.8013999999999999e+01; // N2a
+  for (int i = 0; i < 2; ++i) {
+    imw_new[i] = imw(i);
+  }
 }
 
 //  molecular weight
@@ -167,6 +158,15 @@ mw(const int n)
 #else
   return h_global_mw[n];
 #endif
+}
+
+//  all the molecular weights, from mw()
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+get_mw(amrex::Real* mw_new)
+{
+  for (int i = 0; i < 2; ++i) {
+    mw_new[i] = mw(i);
+  }
 }
 
 //  Returns R, Rc, Patm
@@ -186,31 +186,27 @@ cp_R_minus(amrex::Real* species, const amrex::Real T)
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
-    species[0] =
-      +(+3.298677000000000e+00 - Shift) +
-      T * (1.408240000000000e-03 +
-           T * (-3.963222000000000e-06 +
-                T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))));
-    // species 1: N2a
-    species[1] =
-      +(+3.298677000000000e+00 - Shift) +
-      T * (1.408240000000000e-03 +
-           T * (-3.963222000000000e-06 +
-                T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))));
+    species[0] = +(+3.298677000000000e+00 - Shift) +
+                 T * (1.408240000000000e-03 +
+                      T * (-3.963222000000000e-06 +
+                           T * (5.641515000000000e-09 +
+                                T * (-2.444855000000000e-12)))); // N2
+    species[1] = +(+3.298677000000000e+00 - Shift) +
+                 T * (1.408240000000000e-03 +
+                      T * (-3.963222000000000e-06 +
+                           T * (5.641515000000000e-09 +
+                                T * (-2.444855000000000e-12)))); // N2a
   } else {
-    // species 0: N2
-    species[0] =
-      +(+2.926640000000000e+00 - Shift) +
-      T * (1.487977000000000e-03 +
-           T * (-5.684761000000000e-07 +
-                T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))));
-    // species 1: N2a
-    species[1] =
-      +(+2.926640000000000e+00 - Shift) +
-      T * (1.487977000000000e-03 +
-           T * (-5.684761000000000e-07 +
-                T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))));
+    species[0] = +(+2.926640000000000e+00 - Shift) +
+                 T * (1.487977000000000e-03 +
+                      T * (-5.684761000000000e-07 +
+                           T * (1.009704000000000e-10 +
+                                T * (-6.753351000000000e-15)))); // N2
+    species[1] = +(+2.926640000000000e+00 - Shift) +
+                 T * (1.487977000000000e-03 +
+                      T * (-5.684761000000000e-07 +
+                           T * (1.009704000000000e-10 +
+                                T * (-6.753351000000000e-15)))); // N2a
   }
 }
 
@@ -238,35 +234,35 @@ gibbs_minus(amrex::Real* species, const amrex::Real T)
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
     species[0] =
       -1.020900000000000e+03 * invT + (-6.516950000000001e-01 - Shift) -
       3.298677000000000e+00 * logT +
-      T * (-7.041200000000000e-04 +
-           T * (6.605369999999999e-07 +
-                T * (-4.701262500000001e-10 + T * (1.222427500000000e-13))));
-    // species 1: N2a
-    species[1] =
-      -1.020900000000000e+03 * invT + (-6.516950000000001e-01 - Shift) -
-      3.298677000000000e+00 * logT +
-      T * (-7.041200000000000e-04 +
-           T * (6.605369999999999e-07 +
-                T * (-4.701262500000001e-10 + T * (1.222427500000000e-13))));
+      T *
+        (-7.041200000000000e-04 +
+         T * (6.605369999999999e-07 + T * (-4.701262500000001e-10 +
+                                           T * (1.222427500000000e-13)))); // N2
+    species[1] = -1.020900000000000e+03 * invT +
+                 (-6.516950000000001e-01 - Shift) -
+                 3.298677000000000e+00 * logT +
+                 T * (-7.041200000000000e-04 +
+                      T * (6.605369999999999e-07 +
+                           T * (-4.701262500000001e-10 +
+                                T * (1.222427500000000e-13)))); // N2a
   } else {
-    // species 0: N2
     species[0] =
       -9.227977000000000e+02 * invT + (-3.053888000000000e+00 - Shift) -
       2.926640000000000e+00 * logT +
-      T * (-7.439885000000000e-04 +
-           T * (9.474601666666666e-08 +
-                T * (-8.414199999999999e-12 + T * (3.376675500000000e-16))));
-    // species 1: N2a
-    species[1] =
-      -9.227977000000000e+02 * invT + (-3.053888000000000e+00 - Shift) -
-      2.926640000000000e+00 * logT +
-      T * (-7.439885000000000e-04 +
-           T * (9.474601666666666e-08 +
-                T * (-8.414199999999999e-12 + T * (3.376675500000000e-16))));
+      T *
+        (-7.439885000000000e-04 +
+         T * (9.474601666666666e-08 + T * (-8.414199999999999e-12 +
+                                           T * (3.376675500000000e-16)))); // N2
+    species[1] = -9.227977000000000e+02 * invT +
+                 (-3.053888000000000e+00 - Shift) -
+                 2.926640000000000e+00 * logT +
+                 T * (-7.439885000000000e-04 +
+                      T * (9.474601666666666e-08 +
+                           T * (-8.414199999999999e-12 +
+                                T * (3.376675500000000e-16)))); // N2a
   }
 }
 
@@ -293,31 +289,31 @@ speciesEnthalpy_minus(amrex::Real* species, const amrex::Real T)
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
-    species[0] =
-      +(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
-      T * (7.041200000000000e-04 +
-           T * (-1.321074000000000e-06 +
-                T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))));
-    // species 1: N2a
-    species[1] =
-      +(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
-      T * (7.041200000000000e-04 +
-           T * (-1.321074000000000e-06 +
-                T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))));
+    species[0] = +(+3.298677000000000e+00 - Shift) -
+                 1.020900000000000e+03 * invT +
+                 T * (7.041200000000000e-04 +
+                      T * (-1.321074000000000e-06 +
+                           T * (1.410378750000000e-09 +
+                                T * (-4.889710000000001e-13)))); // N2
+    species[1] = +(+3.298677000000000e+00 - Shift) -
+                 1.020900000000000e+03 * invT +
+                 T * (7.041200000000000e-04 +
+                      T * (-1.321074000000000e-06 +
+                           T * (1.410378750000000e-09 +
+                                T * (-4.889710000000001e-13)))); // N2a
   } else {
-    // species 0: N2
-    species[0] =
-      +(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
-      T * (7.439885000000000e-04 +
-           T * (-1.894920333333333e-07 +
-                T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))));
-    // species 1: N2a
-    species[1] =
-      +(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
-      T * (7.439885000000000e-04 +
-           T * (-1.894920333333333e-07 +
-                T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))));
+    species[0] = +(+2.926640000000000e+00 - Shift) -
+                 9.227977000000000e+02 * invT +
+                 T * (7.439885000000000e-04 +
+                      T * (-1.894920333333333e-07 +
+                           T * (2.524260000000000e-11 +
+                                T * (-1.350670200000000e-15)))); // N2
+    species[1] = +(+2.926640000000000e+00 - Shift) -
+                 9.227977000000000e+02 * invT +
+                 T * (7.439885000000000e-04 +
+                      T * (-1.894920333333333e-07 +
+                           T * (2.524260000000000e-11 +
+                                T * (-1.350670200000000e-15)))); // N2a
   }
 }
 
@@ -343,31 +339,27 @@ speciesEntropy(amrex::Real* species, const amrex::Real T)
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
-    species[0] =
-      +3.298677000000000e+00 * logT + 3.950372000000000e+00 +
-      T * (1.408240000000000e-03 +
-           T * (-1.981611000000000e-06 +
-                T * (1.880505000000000e-09 + T * (-6.112137500000000e-13))));
-    // species 1: N2a
-    species[1] =
-      +3.298677000000000e+00 * logT + 3.950372000000000e+00 +
-      T * (1.408240000000000e-03 +
-           T * (-1.981611000000000e-06 +
-                T * (1.880505000000000e-09 + T * (-6.112137500000000e-13))));
+    species[0] = +3.298677000000000e+00 * logT + 3.950372000000000e+00 +
+                 T * (1.408240000000000e-03 +
+                      T * (-1.981611000000000e-06 +
+                           T * (1.880505000000000e-09 +
+                                T * (-6.112137500000000e-13)))); // N2
+    species[1] = +3.298677000000000e+00 * logT + 3.950372000000000e+00 +
+                 T * (1.408240000000000e-03 +
+                      T * (-1.981611000000000e-06 +
+                           T * (1.880505000000000e-09 +
+                                T * (-6.112137500000000e-13)))); // N2a
   } else {
-    // species 0: N2
-    species[0] =
-      +2.926640000000000e+00 * logT + 5.980528000000000e+00 +
-      T * (1.487977000000000e-03 +
-           T * (-2.842380500000000e-07 +
-                T * (3.365680000000000e-11 + T * (-1.688337750000000e-15))));
-    // species 1: N2a
-    species[1] =
-      +2.926640000000000e+00 * logT + 5.980528000000000e+00 +
-      T * (1.487977000000000e-03 +
-           T * (-2.842380500000000e-07 +
-                T * (3.365680000000000e-11 + T * (-1.688337750000000e-15))));
+    species[0] = +2.926640000000000e+00 * logT + 5.980528000000000e+00 +
+                 T * (1.487977000000000e-03 +
+                      T * (-2.842380500000000e-07 +
+                           T * (3.365680000000000e-11 +
+                                T * (-1.688337750000000e-15)))); // N2
+    species[1] = +2.926640000000000e+00 * logT + 5.980528000000000e+00 +
+                 T * (1.487977000000000e-03 +
+                      T * (-2.842380500000000e-07 +
+                           T * (3.365680000000000e-11 +
+                                T * (-1.688337750000000e-15)))); // N2a
   }
 }
 
@@ -378,27 +370,23 @@ dcvpRdT(amrex::Real* species, const amrex::Real T)
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
     species[0] =
       +1.408240000000000e-03 +
       T * (-7.926444000000000e-06 +
-           T * (1.692454500000000e-08 + T * (-9.779420000000000e-12)));
-    // species 1: N2a
+           T * (1.692454500000000e-08 + T * (-9.779420000000000e-12))); // N2
     species[1] =
       +1.408240000000000e-03 +
       T * (-7.926444000000000e-06 +
-           T * (1.692454500000000e-08 + T * (-9.779420000000000e-12)));
+           T * (1.692454500000000e-08 + T * (-9.779420000000000e-12))); // N2a
   } else {
-    // species 0: N2
     species[0] =
       +1.487977000000000e-03 +
       T * (-1.136952200000000e-06 +
-           T * (3.029112000000000e-10 + T * (-2.701340400000000e-14)));
-    // species 1: N2a
+           T * (3.029112000000000e-10 + T * (-2.701340400000000e-14))); // N2
     species[1] =
       +1.487977000000000e-03 +
       T * (-1.136952200000000e-06 +
-           T * (3.029112000000000e-10 + T * (-2.701340400000000e-14)));
+           T * (3.029112000000000e-10 + T * (-2.701340400000000e-14))); // N2a
   }
 }
 
@@ -427,39 +415,35 @@ CKCPBS_minus(const amrex::Real T, const amrex::Real y[], amrex::Real& cpbs)
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
     result +=
       y[0] *
       (+(+3.298677000000000e+00 - Shift) +
        T * (1.408240000000000e-03 +
             T * (-3.963222000000000e-06 +
                  T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))))) *
-      0.0356964374955379;
-    // species 1: N2a
+      0.0356964374955379; // N2
     result +=
       y[1] *
       (+(+3.298677000000000e+00 - Shift) +
        T * (1.408240000000000e-03 +
             T * (-3.963222000000000e-06 +
                  T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2a
   } else {
-    // species 0: N2
     result +=
       y[0] *
       (+(+2.926640000000000e+00 - Shift) +
        T * (1.487977000000000e-03 +
             T * (-5.684761000000000e-07 +
                  T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))))) *
-      0.0356964374955379;
-    // species 1: N2a
+      0.0356964374955379; // N2
     result +=
       y[1] *
       (+(+2.926640000000000e+00 - Shift) +
        T * (1.487977000000000e-03 +
             T * (-5.684761000000000e-07 +
                  T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2a
   }
 
   cpbs = result * 8.31446261815324e+07;
@@ -522,39 +506,35 @@ CKHBMS_minus(const amrex::Real T, const amrex::Real y[], amrex::Real& hbms)
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
     result +=
       y[0] *
       (+(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
        T * (7.041200000000000e-04 +
             T * (-1.321074000000000e-06 +
                  T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))))) *
-      0.0356964374955379;
-    // species 1: N2a
+      0.0356964374955379; // N2
     result +=
       y[1] *
       (+(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
        T * (7.041200000000000e-04 +
             T * (-1.321074000000000e-06 +
                  T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2a
   } else {
-    // species 0: N2
     result +=
       y[0] *
       (+(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
        T * (7.439885000000000e-04 +
             T * (-1.894920333333333e-07 +
                  T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))))) *
-      0.0356964374955379;
-    // species 1: N2a
+      0.0356964374955379; // N2
     result +=
       y[1] *
       (+(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
        T * (7.439885000000000e-04 +
             T * (-1.894920333333333e-07 +
                  T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2a
   }
 
   hbms = result * (8.31446261815324e+07 * T);
@@ -606,14 +586,13 @@ CKHBMS_CPBS_minus(
 
   // species with midpoint at T=1000 kelvin
   if (T < 1000) {
-    // species 0: N2
     result_mean +=
       y[0] *
       (+(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
        T * (7.041200000000000e-04 +
             T * (-1.321074000000000e-06 +
                  T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2
     result_cap +=
       y[0] *
       (+(+3.298677000000000e+00 - Shift) +
@@ -621,14 +600,13 @@ CKHBMS_CPBS_minus(
             T * (-3.963222000000000e-06 +
                  T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))))) *
       0.0356964374955379;
-    // species 1: N2a
     result_mean +=
       y[1] *
       (+(+3.298677000000000e+00 - Shift) - 1.020900000000000e+03 * invT +
        T * (7.041200000000000e-04 +
             T * (-1.321074000000000e-06 +
                  T * (1.410378750000000e-09 + T * (-4.889710000000001e-13))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2a
     result_cap +=
       y[1] *
       (+(+3.298677000000000e+00 - Shift) +
@@ -637,14 +615,13 @@ CKHBMS_CPBS_minus(
                  T * (5.641515000000000e-09 + T * (-2.444855000000000e-12))))) *
       0.0356964374955379;
   } else {
-    // species 0: N2
     result_mean +=
       y[0] *
       (+(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
        T * (7.439885000000000e-04 +
             T * (-1.894920333333333e-07 +
                  T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2
     result_cap +=
       y[0] *
       (+(+2.926640000000000e+00 - Shift) +
@@ -652,14 +629,13 @@ CKHBMS_CPBS_minus(
             T * (-5.684761000000000e-07 +
                  T * (1.009704000000000e-10 + T * (-6.753351000000000e-15))))) *
       0.0356964374955379;
-    // species 1: N2a
     result_mean +=
       y[1] *
       (+(+2.926640000000000e+00 - Shift) - 9.227977000000000e+02 * invT +
        T * (7.439885000000000e-04 +
             T * (-1.894920333333333e-07 +
                  T * (2.524260000000000e-11 + T * (-1.350670200000000e-15))))) *
-      0.0356964374955379;
+      0.0356964374955379; // N2a
     result_cap +=
       y[1] *
       (+(+2.926640000000000e+00 - Shift) +
@@ -1644,94 +1620,97 @@ egtransetWT(amrex::Real* WT)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetEPS(amrex::Real* EPS)
 {
-  EPS[0] = 9.75300000E+01;
-  EPS[1] = 9.75300000E+01;
+  static constexpr amrex::Real table[2] = {9.75300000E+01, 9.75300000E+01};
+  for (int i = 0; i < 2; ++i) {
+    EPS[i] = table[i];
+  }
 }
 
 // the lennard-jones collision diameter in Angstroms
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetSIG(amrex::Real* SIG)
 {
-  SIG[0] = 3.62100000E+00;
-  SIG[1] = 3.62100000E+00;
+  static constexpr amrex::Real table[2] = {3.62100000E+00, 3.62100000E+00};
+  for (int i = 0; i < 2; ++i) {
+    SIG[i] = table[i];
+  }
 }
 
 // the dipole moment in Debye
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetDIP(amrex::Real* DIP)
 {
-  DIP[0] = 0.00000000E+00;
-  DIP[1] = 0.00000000E+00;
+  static constexpr amrex::Real table[2] = {0.00000000E+00, 0.00000000E+00};
+  for (int i = 0; i < 2; ++i) {
+    DIP[i] = table[i];
+  }
 }
 
 // the polarizability in cubic Angstroms
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetPOL(amrex::Real* POL)
 {
-  POL[0] = 1.76000000E+00;
-  POL[1] = 1.76000000E+00;
+  static constexpr amrex::Real table[2] = {1.76000000E+00, 1.76000000E+00};
+  for (int i = 0; i < 2; ++i) {
+    POL[i] = table[i];
+  }
 }
 
 // the rotational relaxation collision number at 298 K
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetZROT(amrex::Real* ZROT)
 {
-  ZROT[0] = 4.00000000E+00;
-  ZROT[1] = 4.00000000E+00;
+  static constexpr amrex::Real table[2] = {4.00000000E+00, 4.00000000E+00};
+  for (int i = 0; i < 2; ++i) {
+    ZROT[i] = table[i];
+  }
 }
 
 // 0: monoatomic, 1: linear, 2: nonlinear
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetNLIN(int* NLIN)
 {
-  NLIN[0] = 1;
-  NLIN[1] = 1;
+  static constexpr int table[2] = {1, 1};
+  for (int i = 0; i < 2; ++i) {
+    NLIN[i] = table[i];
+  }
 }
 
 // Poly fits for the viscosities, dim NO*KK
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFETA(amrex::Real* COFETA)
 {
-  COFETA[0] = -1.58854040E+01;
-  COFETA[1] = 2.07792637E+00;
-  COFETA[2] = -1.87287455E-01;
-  COFETA[3] = 8.13814806E-03;
-  COFETA[4] = -1.58854040E+01;
-  COFETA[5] = 2.07792637E+00;
-  COFETA[6] = -1.87287455E-01;
-  COFETA[7] = 8.13814806E-03;
+  static constexpr amrex::Real fit[8] = {
+    -1.58854040E+01, 2.07792637E+00, -1.87287455E-01, 8.13814806E-03,
+    -1.58854040E+01, 2.07792637E+00, -1.87287455E-01, 8.13814806E-03};
+  for (int i = 0; i < 8; ++i) {
+    COFETA[i] = fit[i];
+  }
 }
 
 // Poly fits for the conductivities, dim NO*KK
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFLAM(amrex::Real* COFLAM)
 {
-  COFLAM[0] = 8.92479431E+00;
-  COFLAM[1] = -1.72857334E+00;
-  COFLAM[2] = 3.77896763E-01;
-  COFLAM[3] = -1.87662826E-02;
-  COFLAM[4] = 8.92479431E+00;
-  COFLAM[5] = -1.72857334E+00;
-  COFLAM[6] = 3.77896763E-01;
-  COFLAM[7] = -1.87662826E-02;
+  static constexpr amrex::Real fit[8] = {
+    8.92479431E+00, -1.72857334E+00, 3.77896763E-01, -1.87662826E-02,
+    8.92479431E+00, -1.72857334E+00, 3.77896763E-01, -1.87662826E-02};
+  for (int i = 0; i < 8; ++i) {
+    COFLAM[i] = fit[i];
+  }
 }
 
 // Poly fits for the diffusion coefficients, dim NO*KK*KK
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFD(amrex::Real* COFD)
 {
-  COFD[0] = -1.44639860E+01;
-  COFD[1] = 3.02088847E+00;
-  COFD[2] = -1.76408640E-01;
-  COFD[3] = 7.57821112E-03;
-  COFD[4] = -1.44639860E+01;
-  COFD[5] = 3.02088847E+00;
-  COFD[6] = -1.76408640E-01;
-  COFD[7] = 7.57821112E-03;
-  COFD[8] = -1.44639860E+01;
-  COFD[9] = 3.02088847E+00;
-  COFD[10] = -1.76408640E-01;
-  COFD[11] = 7.57821112E-03;
+  static constexpr amrex::Real fit[12] = {
+    -1.44639860E+01, 3.02088847E+00, -1.76408640E-01, 7.57821112E-03,
+    -1.44639860E+01, 3.02088847E+00, -1.76408640E-01, 7.57821112E-03,
+    -1.44639860E+01, 3.02088847E+00, -1.76408640E-01, 7.57821112E-03};
+  for (int i = 0; i < 12; ++i) {
+    COFD[i] = fit[i];
+  }
 }
 
 // List of specs with small weight, dim NLITE
@@ -1751,33 +1730,35 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 GET_CRITPARAMS(
   amrex::Real* Tci, amrex::Real* ai, amrex::Real* bi, amrex::Real* acentric_i)
 {
-
-  amrex::Real EPS[2];
-  amrex::Real SIG[2];
-  amrex::Real wt[2];
-  amrex::Real Rcst = 83.144598; // in bar [CGS] !
-  amrex::Real avogadro = 6.02214199e23;
-  amrex::Real boltzmann = 1.3806503e-16; // we work in CGS
-
+  // Tc (K), Pc (bar) and acentric factor from NIST where from_nist is 1;
+  // otherwise from the Lennard-Jones parameters, with no acentric factor
+  static constexpr int from_nist[2] = {1, 0};
+  static constexpr amrex::Real nist_Tc[2] = {126.192000, 0.0};
+  static constexpr double nist_Pc[2] = {33.958000, 0.0};
+  static constexpr amrex::Real nist_omega[2] = {0.037200, 0.0};
+  constexpr amrex::Real Rcst = 83.144598; // bar, CGS
+  constexpr amrex::Real avogadro = 6.02214199e23;
+  constexpr amrex::Real boltzmann = 1.3806503e-16;
+  amrex::Real EPS[2], SIG[2], wt[2];
   egtransetEPS(EPS);
   egtransetSIG(SIG);
   get_mw(wt);
-
-  // species 0: N2
-  // Imported from NIST
-  Tci[0] = 126.192000;
-  ai[0] =
-    1e6 * 0.42748 * Rcst * Rcst * Tci[0] * Tci[0] / (wt[0] * wt[0] * 33.958000);
-  bi[0] = 0.08664 * Rcst * Tci[0] / (wt[0] * 33.958000);
-  acentric_i[0] = 0.037200;
-
-  // species 1: N2a
-  Tci[1] = 1.316 * EPS[1];
-  ai[1] = (5.55 * avogadro * avogadro * EPS[1] * boltzmann * 1e-24 * SIG[1] *
-           SIG[1] * SIG[1]) /
-          (wt[1] * wt[1]);
-  bi[1] = 0.855 * avogadro * 1e-24 * SIG[1] * SIG[1] * SIG[1] / (wt[1]);
-  acentric_i[1] = 0.0;
+  for (int i = 0; i < 2; ++i) {
+    if (from_nist[i] != 0) {
+      Tci[i] = nist_Tc[i];
+      ai[i] = 1e6 * 0.42748 * Rcst * Rcst * Tci[i] * Tci[i] /
+              (wt[i] * wt[i] * nist_Pc[i]);
+      bi[i] = 0.08664 * Rcst * Tci[i] / (wt[i] * nist_Pc[i]);
+      acentric_i[i] = nist_omega[i];
+    } else {
+      Tci[i] = 1.316 * EPS[i];
+      ai[i] = (5.55 * avogadro * avogadro * EPS[i] * boltzmann * 1e-24 *
+               SIG[i] * SIG[i] * SIG[i]) /
+              (wt[i] * wt[i]);
+      bi[i] = 0.855 * avogadro * 1e-24 * SIG[i] * SIG[i] * SIG[i] / (wt[i]);
+      acentric_i[i] = 0.0;
+    }
+  }
 }
 
 // compute the critical parameter quantities for each species for SRK
@@ -1788,20 +1769,22 @@ GET_CRITPARAMS_SRK(
   amrex::Real* Bi,
   amrex::Real* Fomega)
 {
-
-  // species 0: N2
-  // Imported from NIST
-  sqrtOneOverTc[0] = 8.9019282240563e-02;
-  sqrtAsti[0] = 4.2022083887070e+04;
-  Bi[0] = 9.5558005529504e-01;
-  Fomega[0] = 5.4259343186608e-01;
-
-  // species 1: N2a
-  // Computed from Lennard-Jones
-  sqrtOneOverTc[1] = 8.8267930269877e-02;
-  sqrtAsti[1] = 4.0492641031864e+04;
-  Bi[1] = 8.7262480899350e-01;
-  Fomega[1] = 4.8508000000000e-01;
+  // critical parameters from NIST for N2; the others computed from
+  // Lennard-Jones
+  static constexpr amrex::Real table_sqrtOneOverTc[2] = {
+    8.9019282240563e-02, 8.8267930269877e-02};
+  static constexpr amrex::Real table_sqrtAsti[2] = {
+    4.2022083887070e+04, 4.0492641031864e+04};
+  static constexpr amrex::Real table_Bi[2] = {
+    9.5558005529504e-01, 8.7262480899350e-01};
+  static constexpr amrex::Real table_Fomega[2] = {
+    5.4259343186608e-01, 4.8508000000000e-01};
+  for (int i = 0; i < 2; ++i) {
+    sqrtOneOverTc[i] = table_sqrtOneOverTc[i];
+    sqrtAsti[i] = table_sqrtAsti[i];
+    Bi[i] = table_Bi[i];
+    Fomega[i] = table_Fomega[i];
+  }
 }
 
 // gauss-jordan solver external routine
