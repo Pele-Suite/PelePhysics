@@ -7,6 +7,10 @@
 // implemented Define the number of species involved in soot model
 #define NUM_SOOT_GS 8
 #define NUM_SOOT_REACT 7
+// Size of the moment closure's working array (computeFracMomVect): the
+// interpolation factors, the nucleus weight, modeCoef and the weight of the
+// small aggregates the 6-moment second mode may be split into
+#define NUM_SOOT_FV (NUM_SOOT_MOMENTS + 3)
 
 struct SootComps
 {

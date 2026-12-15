@@ -180,7 +180,7 @@ testMoments(const SootModel& soot, Checker& check)
 
     // Interpolation reproduces the integer moments, and fracMomLarge the
     // second mode (the moments less the nuclei)
-    amrex::Real fv[N + 2];
+    amrex::Real fv[NUM_SOOT_FV];
     sd_d->computeFracMomVect(m_mol.data(), fv);
     r[modeBimodal] = fv[N + 1];
     for (int i = 0; i < N; ++i) {

@@ -11,11 +11,15 @@
 //   test_timestep.cpp  estSootDt
 //   test_derive.cpp    the derived plot variables
 //   test_reactor.cpp   closed reactor: conservation and realizability
+//   test_closure.cpp   the 6-moment closure's split of a broad second mode
+//   test_coupling.cpp  forcing, end state, instantaneous rate, CVODE
 // Prints a line per check (PASS, FAIL, or XFAIL/XPASS for checks tagged with
 // the fix they need) and returns non-zero on any FAIL or XPASS.
 
 #include <AMReX.H>
+#include <AMReX_OpenMP.H>
 #include <AMReX_Print.H>
+#include <AMReX_Sundials.H>
 
 #include <utility>
 
@@ -25,6 +29,11 @@ int
 main(int argc, char* argv[])
 {
   amrex::Initialize(argc, argv);
+  // AMReX built with SUNDIALS (GNU make) sets up its SUNDIALS context, which
+  // soot.integrator = cvode uses; without (CMake), it is set up here
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Initialize(amrex::OpenMP::get_max_threads());
+#endif
   int status = 0;
   {
     using namespace soottest;
@@ -35,7 +44,8 @@ main(int argc, char* argv[])
       {{"Moments", testMoments},    {"Reactions", testReactions},
        {"Source term", testSource}, {"Options", testOptions},
        {"Time step", testTimeStep}, {"Derive", testDerive},
-       {"Reactor", testReactor}};
+       {"Reactor", testReactor},    {"Closure", testClosure},
+       {"Coupling", testCoupling}};
     for (const auto& [name, test] : tests) {
       amrex::Print() << "\n-- " << name << " --\n";
       test(soot, check);
@@ -43,6 +53,9 @@ main(int argc, char* argv[])
     soot.cleanup();
     status = check.summary("Soot");
   }
+#ifndef AMREX_USE_SUNDIALS
+  amrex::sundials::Finalize();
+#endif
   amrex::Finalize();
   return status;
 }

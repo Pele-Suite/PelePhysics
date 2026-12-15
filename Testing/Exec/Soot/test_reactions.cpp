@@ -121,7 +121,7 @@ testReactions(const SootModel& soot, Checker& check)
     const amrex::Real betaNucl = convT * betaNF;
     const amrex::Real dimerVol = 0.5 * sd_d->nuclVol;
     Moments m = m_mol;
-    amrex::Real fv[N + 2];
+    amrex::Real fv[NUM_SOOT_FV];
     sd_d->computeFracMomVect(m.data(), fv);
     const amrex::Real xiPAH = xi[SootGasSpecIndx::indxPAH];
 
@@ -217,7 +217,7 @@ testReactions(const SootModel& soot, Checker& check)
       sd_d->clipMoments(mf.data());
       amrex::Real sf[N + 1] = {0.};
       amrex::Real omf[NG] = {0.};
-      amrex::Real fvf[N + 2];
+      amrex::Real fvf[NUM_SOOT_FV];
       auto xif = xi;
       sd_d->computeSrcTerms(
         T, mu, rho, molarMass, convT, betaNucl, colConst, xif.data(), omf,
@@ -233,7 +233,7 @@ testReactions(const SootModel& soot, Checker& check)
     // All the pieces together
     amrex::Real st[N + 1] = {0.};
     amrex::Real omt[NG] = {0.};
-    amrex::Real fvt[N + 2];
+    amrex::Real fvt[NUM_SOOT_FV];
     sd_d->computeSrcTerms(
       T, mu, rho, molarMass, convT, betaNucl, colConst, xin.data(), omt,
       m.data(), st, fvt, sr_d);

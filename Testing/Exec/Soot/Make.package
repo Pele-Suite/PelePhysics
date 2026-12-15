@@ -8,3 +8,5 @@ CEXE_sources += test_options.cpp
 CEXE_sources += test_timestep.cpp
 CEXE_sources += test_derive.cpp
 CEXE_sources += test_reactor.cpp
+CEXE_sources += test_coupling.cpp
+CEXE_sources += test_closure.cpp
