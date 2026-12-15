@@ -57,7 +57,7 @@ def sort_reactions(mechanism, interface):
     # sri
     for k, r in enumerate(reaction_info.rs_unsorted):
         if r not in reaction_info.rs:
-            if r.reaction_type == "falloff-Sri":
+            if r.reaction_type == "falloff-SRI":
                 reaction_info.idxmap[k] = i
                 reaction_info.rs.append(r)
                 i += 1

@@ -772,7 +772,7 @@ def declare_shared_fcents(fstream, reactions):
     not declared. Returns a dict from the coefficients to the name.
     """
     counts = Counter(
-        tuple(r.rate.falloff_coeffs) for r in reactions if uses_log_reduced_pressure(r)
+        tuple(r.rate.falloff_coeffs) for r in reactions if is_troe_falloff(r)
     )
     names = {}
     lines = []
@@ -838,6 +838,119 @@ def write_troe(fstream, troe, fcent_names=None):
     cw.writer(fstream, "const amrex::Real F_troe = exp(lnFcent / (1.0 + troe * troe));")
 
 
+def sri_coefficients(coeffs):
+    """Return SRI's (a, b, c, d, e), with d = 1 and e = 0 when not given.
+
+    F_sri = d T^e (a exp(-b/T) + exp(-T/c))^X, X = 1 / (1 + log10(Pr)^2), as
+    in Cantera, where c = 0 drops exp(-T/c). The base must stay positive, so
+    a must not be negative, nor zero with c zero or folded (see
+    sri_c_folded).
+    """
+    a, b, c, d, e = (float(x) for x in [*coeffs, 1.0, 0.0][:5])
+    if a < 0 or c < 0 or d <= 0 or (a == 0 and sri_c_folded(c) == 0):
+        raise ValueError(
+            f"SRI coefficients {list(coeffs)}: a and c must not be negative,"
+            " a must not be zero when exp(-T/c) is (c of 0 or below"
+            f" {FOLD_TEMPERATURES[0] / 746.0:.3g}), and d must be positive"
+        )
+    return a, b, c, d, e
+
+
+# Floor of SRI's base a exp(-b/T) + exp(-T/c) before its logarithm, as
+# Cantera's: both terms can underflow, in single precision from b/T or T/c
+# of about 87. Above the smallest normal float.
+SRI_BASE_FLOOR_CODE = "amrex::Real(1e-30)"
+
+
+def sri_c_folded(c):
+    """Return SRI's c, or 0 when exp(-T/c) is 0 over FOLD_TEMPERATURES.
+
+    c = 0 drops exp(-T/c), as in Cantera; a small c, such as FFCM-1's 1e-3,
+    makes it exactly 0 at every temperature, and is folded the same way.
+    """
+    t_min, t_max = FOLD_TEMPERATURES
+    if c != 0 and exp_neg_constant(t_min / c, t_max / c) == 0.0:
+        return 0.0
+    return c
+
+
+def sri_code(coeffs, ln_pr):
+    """Return C++ for the SRI broadening factor F, from ln_pr = ln(Pr).
+
+    coeffs are (a, b, c, d, e) (see sri_coefficients): F = d T^e B^X, with
+    B = a exp(-b/T) + exp(-T/c) and X = 1 / (1 + log10(Pr)^2). Returns
+    (declarations, ln(F), dln(F)/dln(Pr), dln(F)/dT at constant Pr): the
+    declarations are const locals the expressions use (X and lnB = ln(B)).
+    In natural logarithms, dX/dln(Pr) = -2 ln(Pr) X^2 / ln(10)^2.
+    """
+    a, b, d, e = coeffs[0], coeffs[1], coeffs[3], coeffs[4]
+    c = sri_c_folded(coeffs[2])
+    decls = [
+        f"const amrex::Real X = 1.0 / (1.0 + {1.0 / cc.LN10**2!r} * {ln_pr} * {ln_pr});"
+    ]
+    if c == 0:
+        ln_b = repr(log(a)) if b == 0 else f"{log(a)!r} - ({b!r}) * invT"
+        dln_b = None if b == 0 else f"({b!r}) * invT2"
+    elif a == 0:
+        ln_b, dln_b = f"-T / {real_literal(c)}", repr(-1.0 / c)
+    else:
+        sri_ab = real_literal(a)
+        if b != 0:
+            sri_ab += f" * exp(-({b!r}) * invT)"
+        # Floored, as Cantera's: both terms can underflow
+        decls += [
+            f"const amrex::Real sri_ab = {sri_ab};",
+            f"const amrex::Real sri_c = exp(-T / {real_literal(c)});",
+            f"const amrex::Real sri_base = amrex::max(sri_ab + sri_c,"
+            f" {SRI_BASE_FLOOR_CODE});",
+        ]
+        ln_b = "log(sri_base)"
+        dab = "" if b == 0 else f"sri_ab * ({b!r}) * invT2 "
+        dln_b = f"({dab}- sri_c / {real_literal(c)}) / sri_base"
+    decls.append(f"const amrex::Real lnB = {ln_b};")
+    ln_f = "X * lnB"
+    dln_f_dt = []
+    if e != 0:
+        ln_f += f" + ({e!r}) * logT"
+        dln_f_dt.append(f"({e!r}) * invT")
+    if d != 1:
+        ln_f += f" + ({log(d)!r})"
+    if dln_b is not None:
+        dln_f_dt.append(f"X * ({dln_b})")
+    dln_f_dln_pr = f"{-2.0 / cc.LN10**2!r} * {ln_pr} * X * X * lnB"
+    return decls, ln_f, dln_f_dln_pr, " + ".join(dln_f_dt) or "0.0"
+
+
+def sri_smp(coeffs, redp_smp, syms):
+    """Return the symbolic F_sri, the SRI broadening factor, of redp_smp."""
+    a, b, c, d, e = coeffs
+    c = sri_c_folded(c)
+    base_smp = a * sme.exp(-b * syms.invT_smp)
+    if c != 0:
+        base_smp += sme.exp(-syms.T_smp / c)
+    log_pred_smp = sme.log(redp_smp, 10)
+    x_smp = 1.0 / (1.0 + log_pred_smp * log_pred_smp)
+    return d * sme.exp(x_smp * sme.log(base_smp) + e * syms.logT_smp)
+
+
+def falloff_corr_smp(rp, redp_smp, syms):
+    """Return the symbolic falloff blending of a reaction, Pr/(1 + Pr) F."""
+    f_smp = redp_smp / (1.0 + redp_smp)
+    if rp.is_troe:
+        return f_smp * troe_smp(rp.falloff_coeffs, redp_smp, syms)
+    if rp.is_sri:
+        return f_smp * sri_smp(rp.falloff_coeffs, redp_smp, syms)
+    return f_smp
+
+
+def write_sri(fstream, coeffs):
+    """Declare F_sri, the SRI broadening factor, from lnPred (see sri_code)."""
+    decls, ln_f, _, _ = sri_code(coeffs, "lnPred")
+    for decl in decls:
+        cw.writer(fstream, decl)
+    cw.writer(fstream, f"const amrex::Real F_sri = exp({ln_f});")
+
+
 def write_falloff(
     fstream, declare, alpha, reaction, rp, k_f, log_names=(), fcent_names=None
 ):
@@ -845,15 +958,15 @@ def write_falloff(
 
     Every rate writer's falloff: declare says whether to declare Corr here
     (comp_qfqr declares it once for all reactions). The reduced pressure and
-    the blending are const locals of a block of their own. A Troe falloff
-    takes ln(Pr) from logarithms (see ln_reduced_pressure), and needs Corr
-    only as the collider's logarithm when that is declared (see
+    the blending are const locals of a block of their own. Troe and SRI
+    falloffs take ln(Pr) from logarithms (see ln_reduced_pressure), and
+    need Corr only as the collider's logarithm when that is declared (see
     has_log_collider); a Lindemann falloff takes Pr from k_f, the name of
     k_inf (see reduced_pressure_code). rp holds the reaction's rate
     parameters (see rate_params), and fcent_names the shared ln(Fcent) (see
-    declare_shared_fcents). CEPTR stops on SRI falloffs before writing.
+    declare_shared_fcents).
     """
-    if rp.is_troe and has_log_collider(alpha, reaction, log_names):
+    if rp.uses_log_pr and has_log_collider(alpha, reaction, log_names):
         if declare:
             cw.writer(fstream, "amrex::Real Corr;")
     else:
@@ -861,7 +974,7 @@ def write_falloff(
             fstream, "amrex::Real Corr" if declare else "Corr ", "Corr", alpha, reaction
         )
     cw.writer(fstream, "{")
-    if rp.is_troe:
+    if rp.uses_log_pr:
         ln_pr = ln_reduced_pressure(
             reaction,
             ln_collider(alpha, reaction, log_names),
@@ -875,8 +988,12 @@ def write_falloff(
         cw.writer(fstream, f"const amrex::Real lnPred = {ln_pr};")
         cw.writer(fstream, "const amrex::Real redP = exp(lnPred);")
         cw.writer(fstream, "const amrex::Real F = redP / (1.0 + redP);")
-        write_troe(fstream, rp.falloff_coeffs, fcent_names)
-        cw.writer(fstream, "Corr = F * F_troe;")
+        if rp.is_troe:
+            write_troe(fstream, rp.falloff_coeffs, fcent_names)
+            cw.writer(fstream, "Corr = F * F_troe;")
+        else:
+            write_sri(fstream, rp.falloff_coeffs)
+            cw.writer(fstream, "Corr = F * F_sri;")
     elif rp.is_lindemann:
         redp = reduced_pressure_code("Corr", k_f, rp)
         cw.writer(fstream, f"const amrex::Real redP = {redp};")
@@ -888,13 +1005,24 @@ def write_falloff(
     cw.writer(fstream, "}")
 
 
+# The falloffs whose blending takes log(Pr), written from ln(Pr)
+LOG_PR_FALLOFFS = ("Troe", "SRI")
+
+
 def uses_log_reduced_pressure(reaction):
     """Return whether the falloff of a reaction is written from ln(Pr).
 
-    Troe blending needs ln(Pr), so its Pr is computed as exp(ln(Pr)), with
-    ln(Pr) from the log of the collider concentration and the Arrhenius
-    parameters (see ln_reduced_pressure).
+    Troe and SRI blending need log(Pr), so their Pr is computed as
+    exp(ln(Pr)), with ln(Pr) from the log of the collider concentration and
+    the Arrhenius parameters (see ln_reduced_pressure): no division by k_inf,
+    which underflows in single precision, and the collider floored in the
+    log (see ln_collider).
     """
+    return reaction.rate.type == "falloff" and reaction.rate.sub_type in LOG_PR_FALLOFFS
+
+
+def is_troe_falloff(reaction):
+    """Return whether a reaction is a Troe falloff."""
     return reaction.rate.type == "falloff" and reaction.rate.sub_type == "Troe"
 
 
@@ -1002,7 +1130,7 @@ def reduced_pressure_code(corr, k_f, rp):
     """Return the C++ reduced pressure Pr = Corr * k_0 / k_inf of a falloff.
 
     corr and k_f name the collider concentration and k_inf, and rp holds the
-    reaction's rate parameters (see rate_params). The Troe form takes ln(Pr)
+    reaction's rate parameters (see rate_params). Troe and SRI take ln(Pr)
     instead (see ln_reduced_pressure).
     """
     k_0, _, _ = forward_rate_code(rp.low_pef, rp.low_beta, rp.low_ae, beta_parens=False)
@@ -1197,7 +1325,7 @@ class RateParams:
     third_body: bool
     falloff: bool
     plog: bool
-    # "Troe", "Sri" or "Lindemann" for a falloff, else None
+    # "Troe", "SRI" or "Lindemann" for a falloff, else None
     falloff_type: str | None
     pef: object
     beta: float
@@ -1216,7 +1344,12 @@ class RateParams:
     @property
     def is_sri(self):
         """Return if the reaction is an SRI falloff."""
-        return self.falloff_type == "Sri"
+        return self.falloff_type == "SRI"
+
+    @property
+    def uses_log_pr(self):
+        """Return if the falloff is written from ln(Pr) (see LOG_PR_FALLOFFS)."""
+        return self.falloff_type in LOG_PR_FALLOFFS
 
     @property
     def is_lindemann(self):
@@ -1254,7 +1387,7 @@ def rate_params(mechanism, reaction, allow_plog=True):
         return (rate.activation_energy * cc.ureg.joule / cc.ureg.kmol).to(aeuc)
 
     if falloff:
-        if reaction.rate.sub_type not in ("Troe", "Sri", "Lindemann"):
+        if reaction.rate.sub_type not in ("Troe", "SRI", "Lindemann"):
             raise ValueError(
                 f"Unrecognized reaction rate type {reaction.rate.type},"
                 f" {reaction.rate.sub_type} for reaction: {reaction.equation}"
@@ -1273,7 +1406,11 @@ def rate_params(mechanism, reaction, allow_plog=True):
             low_pef=low_pressure_pef(reaction, dim),
             low_beta=low.temperature_exponent,
             low_ae=energy(low),
-            falloff_coeffs=reaction.rate.falloff_coeffs,
+            falloff_coeffs=(
+                sri_coefficients(reaction.rate.falloff_coeffs)
+                if reaction.rate.sub_type == "SRI"
+                else reaction.rate.falloff_coeffs
+            ),
         )
     ctuc = prefactor_units(cc.ureg("kmol/m**3"), -dim if third_body else 1 - dim)
     if plog:

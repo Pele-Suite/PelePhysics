@@ -367,7 +367,7 @@ def test_troe_fcent_folding():
 def test_shared_fcents():
     """ln(Fcent) is declared once for Troe coefficients several reactions use."""
     gas = ct.Solution("gri30.yaml")
-    troe = [r for r in gas.reactions() if cu.uses_log_reduced_pressure(r)]
+    troe = [r for r in gas.reactions() if cu.is_troe_falloff(r)]
     duplicate = troe[0]
     stream = io.StringIO()
     names = cu.declare_shared_fcents(stream, [duplicate, duplicate, troe[1]])
@@ -846,18 +846,76 @@ def test_plog_pressure_missing(tmp_path):
         converter.Converter(mechanism, None, "homogeneous")
 
 
-def test_sri_not_supported(tmp_path):
-    """An SRI falloff stops the conversion, with the reaction named."""
-    single_collider_mechanism(tmp_path)
-    fname = tmp_path / "mechanism.yaml"
-    with open(fname) as f:
-        data = yaml.safe_load(f)
-    del data["reactions"][0]["Troe"]
-    data["reactions"][0]["SRI"] = {"A": 0.45, "B": 797.0, "C": 979.0}
-    with open(fname, "w") as f:
-        yaml.safe_dump(data, f)
+def sri_mechanism(tmp_path, sri, high_a=4.66e12):
+    """Return LiDryer's species with H + O2 (+M) <=> HO2 (+M) as an SRI falloff."""
+    reaction = {
+        "equation": "H + O2 (+M) <=> HO2 (+M)",
+        "type": "falloff",
+        "low-P-rate-constant": {"A": 4.0662e19, "b": -1.4, "Ea": -180.537},
+        "high-P-rate-constant": {"A": high_a, "b": 0.44, "Ea": 0.0},
+        "SRI": sri,
+        "efficiencies": {"N2": 0.0, "H2": 2.0, "H2O": 17.6},
+    }
+    return lidryer_with_reactions(tmp_path, [reaction])
+
+
+@pytest.mark.parametrize(
+    "sri",
+    [
+        {"A": 0.45, "B": 797.0, "C": 979.0},
+        {"A": 0.45, "B": 797.0, "C": 979.0, "D": 1.2, "E": 0.1},
+        {"A": 0.45, "B": -797.0, "C": 0.0},
+        # exp(-T/c) is 0 at every temperature: folded as c = 0
+        {"A": 0.138, "B": -670.0, "C": 1.0e-3},
+    ],
+)
+def test_sri(tmp_path, sri):
+    """An SRI falloff converts, its rate and Jacobian written as F_sri."""
+    converter.Converter(sri_mechanism(tmp_path, sri), None, "homogeneous").writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert "F_sri" in text
+    assert "SRI falloff" in text
+    assert "np." not in text
+    assert ("exp(-T /" in text) == (sri["C"] > 1.0e-3)
+
+
+def test_sri_reduced_pressure_sign(tmp_path):
+    """An SRI falloff with a zero k_inf is refused, as Troe: Pr would be NaN.
+
+    Cantera takes a zero pre-exponential factor, and a negative one only
+    when declared, which also gives k_0 and k_inf of different signs.
+    """
+    mechanism = sri_mechanism(tmp_path, {"A": 0.45, "B": 797.0, "C": 979.0}, 0.0)
+    with pytest.raises(ValueError, match="same sign"):
+        converter.Converter(mechanism, None, "homogeneous").writer()
+
+
+def test_chemically_activated_not_supported(tmp_path):
+    """A chemically-activated reaction stops the conversion, with it named."""
+    reaction = {
+        "equation": "H + O2 (+M) <=> HO2 (+M)",
+        "type": "chemically-activated",
+        "low-P-rate-constant": {"A": 4.0662e19, "b": -1.4, "Ea": -180.537},
+        "high-P-rate-constant": {"A": 4.66e12, "b": 0.44, "Ea": 0.0},
+        "SRI": {"A": 0.45, "B": 797.0, "C": 979.0},
+    }
+    mechanism = lidryer_with_reactions(tmp_path, [reaction])
     with pytest.raises(NotImplementedError, match=re.escape("H + O2 (+M) <=> HO2")):
-        converter.Converter(ct.Solution(fname), None, "homogeneous")
+        converter.Converter(mechanism, None, "homogeneous")
+
+
+def test_sri_coefficients():
+    """SRI's d and e default to 1 and 0; a base that can vanish is refused."""
+    assert cu.sri_coefficients([0.45, 797.0, 979.0]) == (0.45, 797.0, 979.0, 1.0, 0.0)
+    for bad in (
+        [-0.1, 1.0, 1.0],
+        [0.0, 1.0, 0.0],
+        # exp(-T/c) folds to 0: the base would be 0
+        [0.0, 0.0, 1.0e-3],
+        [1.0, 1.0, 1.0, 0.0, 0.0],
+    ):
+        with pytest.raises(ValueError):
+            cu.sri_coefficients(bad)
 
 
 def test_process_qss_lst(tmp_path, monkeypatch):

@@ -1482,13 +1482,10 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         rp = cu.rate_params(mechanism, reaction, allow_plog=False)
         third_body = rp.third_body
         falloff = rp.falloff
-        is_troe = rp.is_troe
         beta = rp.beta
         low_pef, low_beta, low_ae = rp.low_pef, rp.low_beta, rp.low_ae
         beta = syms.convert_number_to_int(beta)
         if falloff:
-            if is_troe:
-                troe = rp.falloff_coeffs
             low_beta = syms.convert_number_to_int(low_beta)
 
         cw.writer(fstream, "{")
@@ -1578,11 +1575,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
             redp_smp = alpha_smp / syms.kf_qss_smp[idx] * low_pef.m
             coeff = (1.0 / cc.Rc / cc.ureg.kelvin).m * low_ae.m
             redp_smp *= sme.exp(low_beta * syms.logT_smp - coeff * syms.invT_smp)
-            if is_troe:
-                f_smp = redp_smp / (1.0 + redp_smp)
-                corr_smp = f_smp * cu.troe_smp(troe, redp_smp, syms)
-            else:
-                corr_smp = redp_smp / (1.0 + redp_smp)
+            corr_smp = cu.falloff_corr_smp(rp, redp_smp, syms)
             if remove_forward:
                 cw.writer(fstream, cw.comment("Remove forward reaction"))
                 cw.writer(
