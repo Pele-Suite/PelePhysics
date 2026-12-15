@@ -104,7 +104,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 CKNCF(int* ncf)
 {
   // columns: O, H, C, N
-  constexpr int table[16] = {
+  static constexpr int table[16] = {
     0, 26, 12, 0, // NC12H26
     0, 4,  1,  0, // CH4
     2, 0,  0,  0, // O2
@@ -1936,7 +1936,7 @@ egtransetWT(amrex::Real* WT)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetEPS(amrex::Real* EPS)
 {
-  constexpr amrex::Real table[4] = {
+  static constexpr amrex::Real table[4] = {
     7.89980000E+02, 1.41400000E+02, 1.07400000E+02, 9.75300000E+01};
   for (int i = 0; i < 4; ++i) {
     EPS[i] = table[i];
@@ -1947,7 +1947,7 @@ egtransetEPS(amrex::Real* EPS)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetSIG(amrex::Real* SIG)
 {
-  constexpr amrex::Real table[4] = {
+  static constexpr amrex::Real table[4] = {
     7.04700000E+00, 3.74600000E+00, 3.45800000E+00, 3.62100000E+00};
   for (int i = 0; i < 4; ++i) {
     SIG[i] = table[i];
@@ -1958,7 +1958,7 @@ egtransetSIG(amrex::Real* SIG)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetDIP(amrex::Real* DIP)
 {
-  constexpr amrex::Real table[4] = {
+  static constexpr amrex::Real table[4] = {
     0.00000000E+00, 0.00000000E+00, 0.00000000E+00, 0.00000000E+00};
   for (int i = 0; i < 4; ++i) {
     DIP[i] = table[i];
@@ -1969,7 +1969,7 @@ egtransetDIP(amrex::Real* DIP)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetPOL(amrex::Real* POL)
 {
-  constexpr amrex::Real table[4] = {
+  static constexpr amrex::Real table[4] = {
     0.00000000E+00, 2.60000000E+00, 1.60000000E+00, 1.76000000E+00};
   for (int i = 0; i < 4; ++i) {
     POL[i] = table[i];
@@ -1980,7 +1980,7 @@ egtransetPOL(amrex::Real* POL)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetZROT(amrex::Real* ZROT)
 {
-  constexpr amrex::Real table[4] = {
+  static constexpr amrex::Real table[4] = {
     1.00000000E+00, 1.30000000E+01, 3.80000000E+00, 4.00000000E+00};
   for (int i = 0; i < 4; ++i) {
     ZROT[i] = table[i];
@@ -1991,7 +1991,7 @@ egtransetZROT(amrex::Real* ZROT)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetNLIN(int* NLIN)
 {
-  constexpr int table[4] = {2, 2, 1, 1};
+  static constexpr int table[4] = {2, 2, 1, 1};
   for (int i = 0; i < 4; ++i) {
     NLIN[i] = table[i];
   }
@@ -2001,7 +2001,7 @@ egtransetNLIN(int* NLIN)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFETA(amrex::Real* COFETA)
 {
-  constexpr amrex::Real fit[16] = {
+  static constexpr amrex::Real fit[16] = {
     -7.40659449E+00, -3.00416846E+00, 6.44559388E-01,  -3.44904781E-02,
     -2.00787693E+01, 3.59166834E+00,  -3.89117421E-01, 1.71236768E-02,
     -1.71484544E+01, 2.66837001E+00,  -2.69879084E-01, 1.19874371E-02,
@@ -2015,7 +2015,7 @@ egtransetCOFETA(amrex::Real* COFETA)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFLAM(amrex::Real* COFLAM)
 {
-  constexpr amrex::Real fit[16] = {
+  static constexpr amrex::Real fit[16] = {
     -8.73616503E+00, 3.09847925E+00,  1.27439107E-02,  -1.31297671E-02,
     1.28823920E+01,  -4.68358305E+00, 9.78698425E-01,  -5.30333702E-02,
     -7.71495843E-01, 2.40932659E+00,  -2.05632349E-01, 8.61076452E-03,
@@ -2029,7 +2029,7 @@ egtransetCOFLAM(amrex::Real* COFLAM)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 egtransetCOFD(amrex::Real* COFD)
 {
-  constexpr amrex::Real fit[40] = {
+  static constexpr amrex::Real fit[40] = {
     -1.28722326E+01, 1.75134748E-01, 3.31645366E-01,  -1.96464346E-02,
     -2.22847842E+01, 5.35115662E+00, -4.42011585E-01, 1.76581042E-02,
     -1.72735143E+01, 4.18497513E+00, -3.29539027E-01, 1.43182112E-02,
@@ -2064,10 +2064,12 @@ GET_CRITPARAMS(
 {
   // Tc (K), Pc (bar) and acentric factor from NIST where from_nist is 1;
   // otherwise from the Lennard-Jones parameters, with no acentric factor
-  constexpr int from_nist[4] = {0, 1, 1, 1};
-  constexpr amrex::Real nist_Tc[4] = {0.0, 190.560000, 154.581000, 126.192000};
-  constexpr double nist_Pc[4] = {0.0, 45.990000, 50.430466, 33.958000};
-  constexpr amrex::Real nist_omega[4] = {0.0, 0.011000, 0.022200, 0.037200};
+  static constexpr int from_nist[4] = {0, 1, 1, 1};
+  static constexpr amrex::Real nist_Tc[4] = {
+    0.0, 190.560000, 154.581000, 126.192000};
+  static constexpr double nist_Pc[4] = {0.0, 45.990000, 50.430466, 33.958000};
+  static constexpr amrex::Real nist_omega[4] = {
+    0.0, 0.011000, 0.022200, 0.037200};
   constexpr amrex::Real Rcst = 83.144598; // bar, CGS
   constexpr amrex::Real avogadro = 6.02214199e23;
   constexpr amrex::Real boltzmann = 1.3806503e-16;
@@ -2103,16 +2105,16 @@ GET_CRITPARAMS_SRK(
 {
   // critical parameters from NIST for CH4, O2, N2; the others computed from
   // Lennard-Jones
-  constexpr amrex::Real table_sqrtOneOverTc[4] = {
+  static constexpr amrex::Real table_sqrtOneOverTc[4] = {
     3.1014444518975e-02, 7.2440948474968e-02, 8.0430717653241e-02,
     8.9019282240563e-02};
-  constexpr amrex::Real table_sqrtAsti[4] = {
+  static constexpr amrex::Real table_sqrtAsti[4] = {
     5.1456132490395e+04, 9.5215224135411e+04, 3.6981006484573e+04,
     4.2022083887070e+04};
-  constexpr amrex::Real table_Bi[4] = {
+  static constexpr amrex::Real table_Bi[4] = {
     1.0578236621500e+00, 1.8605238111914e+00, 6.9006941683238e-01,
     9.5558005529504e-01};
-  constexpr amrex::Real table_Fomega[4] = {
+  static constexpr amrex::Real table_Fomega[4] = {
     4.8508000000000e-01, 5.0213035482700e-01, 5.1945301904908e-01,
     5.4259343186608e-01};
   for (int i = 0; i < 4; ++i) {
