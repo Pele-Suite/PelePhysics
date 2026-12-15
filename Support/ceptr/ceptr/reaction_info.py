@@ -6,9 +6,14 @@ import ceptr.constants as cc
 import ceptr.writer as cw
 
 
+def is_plog(reaction):
+    """Return whether the reaction has a PLOG rate, with or without M."""
+    return reaction.rate.type == "pressure-dependent-Arrhenius"
+
+
 def has_plog_reactions(reactions):
-    """Return whether any of the reactions has a PLOG rate, with or without M."""
-    return any(r.rate.type == "pressure-dependent-Arrhenius" for r in reactions)
+    """Return whether any of the reactions has a PLOG rate."""
+    return any(map(is_plog, reactions))
 
 
 class ReactionInfo:
@@ -36,8 +41,15 @@ class ReactionInfo:
             self.rs_unsorted += interface.reactions()
 
         self.has_plog_reactions = has_plog_reactions(self.rs_unsorted)
+        # The pressure (Pa) of the PLOG rates, or None for the runtime pressure
+        self.plog_pressure = None
 
         self.has_reactions = len(self.rs_unsorted) > 0
+
+    @property
+    def runtime_plog(self):
+        """Whether the PLOG rates are evaluated at the runtime pressure."""
+        return self.has_plog_reactions and self.plog_pressure is None
 
 
 def sort_reactions(mechanism, interface):

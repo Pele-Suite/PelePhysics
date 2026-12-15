@@ -9,9 +9,7 @@ from multiprocessing import Pool, cpu_count
 
 import cantera as ct
 
-import ceptr.constants as cc
 import ceptr.converter as converter
-import ceptr.reaction_info as cri
 
 
 def pressure(value):
@@ -29,12 +27,16 @@ def parse_lst_lines(lst, n_fields=1, default_pressure=None):
     n_fields whitespace-separated fields (an int, or a tuple of the allowed
     counts) before an optional --plog=<pressure>; an entry without it gets
     default_pressure. With one field, the whole entry is the file name, which
-    may contain spaces, but no word of it may start with '--'.
+    may contain spaces, but no word of it may start with '--'. A mechanism
+    listed again at the same pressure (an entry without --plog=, given
+    default_pressure, and one with it) is converted once: both would write
+    the same folder.
     """
     allowed = (n_fields,) if isinstance(n_fields, int) else tuple(n_fields)
     expected = " or ".join(str(n) for n in allowed)
     entries = []
     plog_pressures = []
+    seen = set()
     with open(lst) as f:
         for lineno, line in enumerate(f, start=1):
             line = line.strip()
@@ -58,6 +60,14 @@ def parse_lst_lines(lst, n_fields=1, default_pressure=None):
                         f"{lst}:{lineno}: invalid --plog= pressure '{plog.strip()}':"
                         " give a finite, positive pressure in Pa"
                     ) from None
+            mechanism = entry.strip() if allowed == (1,) else words[0]
+            if (mechanism, entry_pressure) in seen:
+                print(
+                    f"{lst}:{lineno}: {mechanism} is already listed at this"
+                    " pressure: converted once"
+                )
+                continue
+            seen.add((mechanism, entry_pressure))
             entries.append(entry.strip())
             plog_pressures.append(entry_pressure)
     return entries, plog_pressures
@@ -81,22 +91,6 @@ def parse_qss_lst_file(lst, default_pressure=None):
     return mechnames, qss_format_inputs, plog_pressures
 
 
-def ask_plog_pressure():
-    """Ask for the pressure at which to evaluate the PLOG reactions."""
-    try:
-        return pressure(
-            input(
-                "Please specify the pressure, at which you want to evaluate the"
-                f" rates in Pascal (1 atm = {cc.Patm_pa} Pa, 1 bar = 1e5 Pa):\n"
-            )
-        )
-    except EOFError:
-        raise ValueError(
-            "The mechanism has PLOG reactions: give the pressure with"
-            " -p/--plog_pressure."
-        ) from None
-
-
 def convert(
     fname,
     jacobian,
@@ -106,12 +100,11 @@ def convert(
     gas_name,
     interface_name,
     plog_pressure,
-    ask_plog=False,
 ):
     """Convert a mechanism file.
 
-    With ask_plog, the PLOG pressure is asked for when it is needed and not
-    given.
+    PLOG reactions are evaluated at plog_pressure (Pa) if given, at the
+    runtime pressure otherwise.
     """
     print(f"""Converting file {fname}""")
 
@@ -126,13 +119,6 @@ def convert(
     mechanism = (
         ct.Solution(fname) if mechanism_is_homogeneous else interface.adjacent[gas_name]
     )
-
-    if (
-        plog_pressure is None
-        and ask_plog
-        and cri.has_plog_reactions(mechanism.reactions())
-    ):
-        plog_pressure = ask_plog_pressure()
 
     conv = converter.Converter(
         mechanism,
@@ -295,7 +281,10 @@ def main():
     parser.add_argument(
         "-p",
         "--plog_pressure",
-        help="Pressure in Pascal to evaluate PLOG reactions",
+        help=(
+            "Pressure in Pascal at which to evaluate the PLOG reactions"
+            " (default: at the runtime pressure)"
+        ),
         type=pressure,
         default=None,
     )
@@ -317,7 +306,6 @@ def main():
             args.gas_name,
             args.interface_name,
             args.plog_pressure,
-            ask_plog=True,
         )
     elif args.lst:
         convert_lst(
