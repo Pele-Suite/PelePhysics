@@ -71,274 +71,156 @@ CKSYMS_STR(amrex::Vector<std::string>& kname)
   kname[1] = "N2a";
 }
 
-// the chemistry Jacobian (with precond its approximation) at 1500 K and uniform
-// concentrations, whose nonzeros are the sparsity pattern
 namespace {
-AMREX_NO_INLINE amrex::GpuArray<amrex::Real, 9>
-sparsity_jacobian(const int consP, const bool precond)
+// a compressed sparse row (CSR) pattern (base 0) of one cell's Jacobian
+struct JacobianPattern
 {
-  amrex::GpuArray<amrex::Real, 9> Jac = {0.0};
-  amrex::GpuArray<amrex::Real, 2> conc = {0.0};
-  for (int n = 0; n < 2; n++) {
-    conc[n] = 1.0 / 2.000000;
-  }
+  amrex::Vector<int> row_ptr, col_idx;
+};
+
+// the pattern of aJacobian, or with precond aJacobian_precond
+JacobianPattern
+jacobian_pattern(const bool precond, const int /*consP*/)
+{
+  JacobianPattern p;
   if (precond) {
-    aJacobian_precond(Jac.data(), conc.data(), 1500.0, consP);
+    p.row_ptr.resize(4);
+    p.col_idx.resize(NUM_PRECOND_JAC_ENTRIES);
+    aJacobian_precond_csr_pattern(p.row_ptr.data(), p.col_idx.data());
   } else {
-    aJacobian(Jac.data(), conc.data(), 1500.0, consP);
+    p.row_ptr.resize(4);
+    p.col_idx.resize(NUM_JAC_ENTRIES);
+    aJacobian_csr_pattern(p.row_ptr.data(), p.col_idx.data());
   }
-  return Jac;
+  return p;
+}
+
+// the CSR pattern of NCELLS cells, block diagonal, from base
+void
+write_csr(
+  const JacobianPattern& p,
+  int* colVals,
+  int* rowPtrs,
+  const int NCELLS,
+  const int base)
+{
+  const int nnz = static_cast<int>(p.col_idx.size());
+  rowPtrs[0] = base;
+  for (int nc = 0; nc < NCELLS; nc++) {
+    for (int m = 0; m < 3; m++) {
+      rowPtrs[nc * 3 + m + 1] = base + nc * nnz + p.row_ptr[m + 1];
+    }
+    for (int i = 0; i < nnz; i++) {
+      colVals[nc * nnz + i] = base + nc * 3 + p.col_idx[i];
+    }
+  }
+}
+
+// the CSC pattern (base 0) of NCELLS cells, block diagonal, and the dense
+// position (column-major) of each entry of one cell
+void
+write_csc(
+  const JacobianPattern& p,
+  int* rowVals,
+  int* colPtrs,
+  int* dense,
+  const int NCELLS)
+{
+  const int nnz = static_cast<int>(p.col_idx.size());
+  amrex::Vector<int> col_ptr(4, 0);
+  for (int i = 0; i < nnz; i++) {
+    col_ptr[p.col_idx[i] + 1]++;
+  }
+  for (int k = 0; k < 3; k++) {
+    col_ptr[k + 1] += col_ptr[k];
+  }
+  // the rows of each column, in order
+  amrex::Vector<int> row_idx(nnz);
+  amrex::Vector<int> next(col_ptr);
+  for (int m = 0; m < 3; m++) {
+    for (int i = p.row_ptr[m]; i < p.row_ptr[m + 1]; i++) {
+      row_idx[next[p.col_idx[i]]++] = m;
+    }
+  }
+  colPtrs[0] = 0;
+  for (int nc = 0; nc < NCELLS; nc++) {
+    for (int k = 0; k < 3; k++) {
+      colPtrs[nc * 3 + k + 1] = nc * nnz + col_ptr[k + 1];
+      for (int i = col_ptr[k]; i < col_ptr[k + 1]; i++) {
+        rowVals[nc * nnz + i] = nc * 3 + row_idx[i];
+      }
+    }
+  }
+  if (dense != nullptr) {
+    for (int k = 0; k < 3; k++) {
+      for (int i = col_ptr[k]; i < col_ptr[k + 1]; i++) {
+        dense[i] = 3 * k + row_idx[i];
+      }
+    }
+  }
 }
 } // namespace
 
-// compute the sparsity pattern of the chemistry Jacobian
+// the number of entries of the chemistry Jacobian (the same as the system
+// Jacobian's: the patterns include the diagonal)
 void
 SPARSITY_INFO(int* nJdata, const int* consP, int NCELLS)
 {
-  const auto Jac = sparsity_jacobian(*consP, false);
-
-  int nJdata_tmp = 0;
-  for (int k = 0; k < 3; k++) {
-    for (int l = 0; l < 3; l++) {
-      if (Jac[3 * k + l] != 0.0) {
-        nJdata_tmp = nJdata_tmp + 1;
-      }
-    }
-  }
-
-  *nJdata = NCELLS * nJdata_tmp;
+  *nJdata =
+    NCELLS * static_cast<int>(jacobian_pattern(false, *consP).col_idx.size());
 }
 
-// compute the sparsity pattern of the system Jacobian
+// the number of entries of the system Jacobian
 void
 SPARSITY_INFO_SYST(int* nJdata, const int* consP, int NCELLS)
 {
-  const auto Jac = sparsity_jacobian(*consP, false);
-
-  int nJdata_tmp = 0;
-  for (int k = 0; k < 3; k++) {
-    for (int l = 0; l < 3; l++) {
-      if (k == l) {
-        nJdata_tmp = nJdata_tmp + 1;
-      } else {
-        if (Jac[3 * k + l] != 0.0) {
-          nJdata_tmp = nJdata_tmp + 1;
-        }
-      }
-    }
-  }
-
-  *nJdata = NCELLS * nJdata_tmp;
+  SPARSITY_INFO(nJdata, consP, NCELLS);
 }
 
-// compute the sparsity pattern of the simplified (for preconditioning) system
-// Jacobian
+// the number of entries of the simplified (for preconditioning) system Jacobian
 void
 SPARSITY_INFO_SYST_SIMPLIFIED(int* nJdata, const int* consP)
 {
-  const auto Jac = sparsity_jacobian(*consP, true);
-
-  int nJdata_tmp = 0;
-  for (int k = 0; k < 3; k++) {
-    for (int l = 0; l < 3; l++) {
-      if (k == l) {
-        nJdata_tmp = nJdata_tmp + 1;
-      } else {
-        if (Jac[3 * k + l] != 0.0) {
-          nJdata_tmp = nJdata_tmp + 1;
-        }
-      }
-    }
-  }
-
-  nJdata[0] = nJdata_tmp;
+  nJdata[0] = static_cast<int>(jacobian_pattern(true, *consP).col_idx.size());
 }
 
-// compute the sparsity pattern of the chemistry Jacobian in CSC format -- base
-// 0
+// the sparsity pattern of the chemistry Jacobian in CSC format -- base 0
 void
 SPARSITY_PREPROC_CSC(int* rowVals, int* colPtrs, const int* consP, int NCELLS)
 {
-  const auto Jac = sparsity_jacobian(*consP, false);
-
-  colPtrs[0] = 0;
-  int nJdata_tmp = 0;
-  for (int nc = 0; nc < NCELLS; nc++) {
-    int offset_row = nc * 3;
-    int offset_col = nc * 3;
-    for (int k = 0; k < 3; k++) {
-      for (int l = 0; l < 3; l++) {
-        if (Jac[3 * k + l] != 0.0) {
-          rowVals[nJdata_tmp] = l + offset_row;
-          nJdata_tmp = nJdata_tmp + 1;
-        }
-      }
-      colPtrs[offset_col + (k + 1)] = nJdata_tmp;
-    }
-  }
+  write_csc(jacobian_pattern(false, *consP), rowVals, colPtrs, nullptr, NCELLS);
 }
 
-// compute the sparsity pattern of the chemistry Jacobian in CSR format -- base
-// 0
+// the sparsity pattern of the chemistry Jacobian in CSR format, base 0 or 1
 void
 SPARSITY_PREPROC_CSR(
   int* colVals, int* rowPtrs, const int* consP, int NCELLS, int base)
 {
-  const auto Jac = sparsity_jacobian(*consP, false);
-
-  if (base == 1) {
-    rowPtrs[0] = 1;
-    int nJdata_tmp = 1;
-    for (int nc = 0; nc < NCELLS; nc++) {
-      int offset = nc * 3;
-      for (int l = 0; l < 3; l++) {
-        for (int k = 0; k < 3; k++) {
-          if (Jac[3 * k + l] != 0.0) {
-            colVals[nJdata_tmp - 1] = k + 1 + offset;
-            nJdata_tmp = nJdata_tmp + 1;
-          }
-        }
-        rowPtrs[offset + (l + 1)] = nJdata_tmp;
-      }
-    }
-  } else {
-    rowPtrs[0] = 0;
-    int nJdata_tmp = 0;
-    for (int nc = 0; nc < NCELLS; nc++) {
-      int offset = nc * 3;
-      for (int l = 0; l < 3; l++) {
-        for (int k = 0; k < 3; k++) {
-          if (Jac[3 * k + l] != 0.0) {
-            colVals[nJdata_tmp] = k + offset;
-            nJdata_tmp = nJdata_tmp + 1;
-          }
-        }
-        rowPtrs[offset + (l + 1)] = nJdata_tmp;
-      }
-    }
-  }
+  write_csr(jacobian_pattern(false, *consP), colVals, rowPtrs, NCELLS, base);
 }
 
-// compute the sparsity pattern of the system Jacobian
-// CSR format BASE is user choice
+// the sparsity pattern of the system Jacobian in CSR format, base 0 or 1
 void
 SPARSITY_PREPROC_SYST_CSR(
   int* colVals, int* rowPtr, const int* consP, int NCELLS, int base)
 {
-  const auto Jac = sparsity_jacobian(*consP, false);
-
-  if (base == 1) {
-    rowPtr[0] = 1;
-    int nJdata_tmp = 1;
-    for (int nc = 0; nc < NCELLS; nc++) {
-      int offset = nc * 3;
-      for (int l = 0; l < 3; l++) {
-        for (int k = 0; k < 3; k++) {
-          if (k == l) {
-            colVals[nJdata_tmp - 1] = l + 1 + offset;
-            nJdata_tmp = nJdata_tmp + 1;
-          } else {
-            if (Jac[3 * k + l] != 0.0) {
-              colVals[nJdata_tmp - 1] = k + 1 + offset;
-              nJdata_tmp = nJdata_tmp + 1;
-            }
-          }
-        }
-        rowPtr[offset + (l + 1)] = nJdata_tmp;
-      }
-    }
-  } else {
-    rowPtr[0] = 0;
-    int nJdata_tmp = 0;
-    for (int nc = 0; nc < NCELLS; nc++) {
-      int offset = nc * 3;
-      for (int l = 0; l < 3; l++) {
-        for (int k = 0; k < 3; k++) {
-          if (k == l) {
-            colVals[nJdata_tmp] = l + offset;
-            nJdata_tmp = nJdata_tmp + 1;
-          } else {
-            if (Jac[3 * k + l] != 0.0) {
-              colVals[nJdata_tmp] = k + offset;
-              nJdata_tmp = nJdata_tmp + 1;
-            }
-          }
-        }
-        rowPtr[offset + (l + 1)] = nJdata_tmp;
-      }
-    }
-  }
+  SPARSITY_PREPROC_CSR(colVals, rowPtr, consP, NCELLS, base);
 }
 
-// compute the sparsity pattern of the simplified (for precond) system Jacobian
-// on CPU BASE 0
+// the sparsity pattern of the simplified (for precond) system Jacobian in CSC
+// format -- base 0, with the dense position of each entry in indx
 void
 SPARSITY_PREPROC_SYST_SIMPLIFIED_CSC(
   int* rowVals, int* colPtrs, int* indx, const int* consP)
 {
-  const auto Jac = sparsity_jacobian(*consP, true);
-
-  colPtrs[0] = 0;
-  int nJdata_tmp = 0;
-  for (int k = 0; k < 3; k++) {
-    for (int l = 0; l < 3; l++) {
-      if (k == l) {
-        rowVals[nJdata_tmp] = l;
-        indx[nJdata_tmp] = 3 * k + l;
-        nJdata_tmp = nJdata_tmp + 1;
-      } else {
-        if (Jac[3 * k + l] != 0.0) {
-          rowVals[nJdata_tmp] = l;
-          indx[nJdata_tmp] = 3 * k + l;
-          nJdata_tmp = nJdata_tmp + 1;
-        }
-      }
-    }
-    colPtrs[k + 1] = nJdata_tmp;
-  }
+  write_csc(jacobian_pattern(true, *consP), rowVals, colPtrs, indx, 1);
 }
 
-// compute the sparsity pattern of the simplified (for precond) system Jacobian
-// CSR format BASE is under choice
+// the sparsity pattern of the simplified (for precond) system Jacobian in CSR
+// format, base 0 or 1
 void
 SPARSITY_PREPROC_SYST_SIMPLIFIED_CSR(
   int* colVals, int* rowPtr, const int* consP, int base)
 {
-  const auto Jac = sparsity_jacobian(*consP, true);
-
-  if (base == 1) {
-    rowPtr[0] = 1;
-    int nJdata_tmp = 1;
-    for (int l = 0; l < 3; l++) {
-      for (int k = 0; k < 3; k++) {
-        if (k == l) {
-          colVals[nJdata_tmp - 1] = l + 1;
-          nJdata_tmp = nJdata_tmp + 1;
-        } else {
-          if (Jac[3 * k + l] != 0.0) {
-            colVals[nJdata_tmp - 1] = k + 1;
-            nJdata_tmp = nJdata_tmp + 1;
-          }
-        }
-      }
-      rowPtr[l + 1] = nJdata_tmp;
-    }
-  } else {
-    rowPtr[0] = 0;
-    int nJdata_tmp = 0;
-    for (int l = 0; l < 3; l++) {
-      for (int k = 0; k < 3; k++) {
-        if (k == l) {
-          colVals[nJdata_tmp] = l;
-          nJdata_tmp = nJdata_tmp + 1;
-        } else {
-          if (Jac[3 * k + l] != 0.0) {
-            colVals[nJdata_tmp] = k;
-            nJdata_tmp = nJdata_tmp + 1;
-          }
-        }
-      }
-      rowPtr[l + 1] = nJdata_tmp;
-    }
-  }
+  write_csr(jacobian_pattern(true, *consP), colVals, rowPtr, 1, base);
 }

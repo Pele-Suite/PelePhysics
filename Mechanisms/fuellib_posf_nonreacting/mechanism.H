@@ -18751,6 +18751,60 @@ aJacobian_precond(
 #endif
 }
 
+// aJacobian_precond, only the entries in aJacobian_precond_csr_pattern, in
+// compressed sparse row (CSR) order
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+aJacobian_precond_csr(
+  amrex::Real* Jv,
+  const amrex::Real* /*sc*/,
+  const amrex::Real /*T*/,
+  const int /*HP*/)
+{
+  for (int i = 0; i < 280; i++) {
+    Jv[i] = 0.0;
+  }
+}
+
+// the compressed sparse row (CSR) pattern of aJacobian_precond_csr, base 0:
+// the values of row i are entries row_ptr[i] to row_ptr[i+1]-1 of
+// aJacobian_precond_csr, and col_idx holds the column of each. Rows dwdot[k]/dt
+// then dTdot, columns d/d[k] then d/dT; row_ptr has NUM_SPECIES+2 entries.
+constexpr int NUM_PRECOND_JAC_ENTRIES = 280;
+inline void
+aJacobian_precond_csr_pattern(int* row_ptr, int* col_idx)
+{
+  constexpr int rp[95] = {
+    0,   2,   4,   6,   8,   10,  12,  14,  16,  18,  20,  22,  24,  26,
+    28,  30,  32,  34,  36,  38,  40,  42,  44,  46,  48,  50,  52,  54,
+    56,  58,  60,  62,  64,  66,  68,  70,  72,  74,  76,  78,  80,  82,
+    84,  86,  88,  90,  92,  94,  96,  98,  100, 102, 104, 106, 108, 110,
+    112, 114, 116, 118, 120, 122, 124, 126, 128, 130, 132, 134, 136, 138,
+    140, 142, 144, 146, 148, 150, 152, 154, 156, 158, 160, 162, 164, 166,
+    168, 170, 172, 174, 176, 178, 180, 182, 184, 186, 280};
+  constexpr int ci[280] = {
+    0,  93, 1,  93, 2,  93, 3,  93, 4,  93, 5,  93, 6,  93, 7,  93, 8,  93, 9,
+    93, 10, 93, 11, 93, 12, 93, 13, 93, 14, 93, 15, 93, 16, 93, 17, 93, 18, 93,
+    19, 93, 20, 93, 21, 93, 22, 93, 23, 93, 24, 93, 25, 93, 26, 93, 27, 93, 28,
+    93, 29, 93, 30, 93, 31, 93, 32, 93, 33, 93, 34, 93, 35, 93, 36, 93, 37, 93,
+    38, 93, 39, 93, 40, 93, 41, 93, 42, 93, 43, 93, 44, 93, 45, 93, 46, 93, 47,
+    93, 48, 93, 49, 93, 50, 93, 51, 93, 52, 93, 53, 93, 54, 93, 55, 93, 56, 93,
+    57, 93, 58, 93, 59, 93, 60, 93, 61, 93, 62, 93, 63, 93, 64, 93, 65, 93, 66,
+    93, 67, 93, 68, 93, 69, 93, 70, 93, 71, 93, 72, 93, 73, 93, 74, 93, 75, 93,
+    76, 93, 77, 93, 78, 93, 79, 93, 80, 93, 81, 93, 82, 93, 83, 93, 84, 93, 85,
+    93, 86, 93, 87, 93, 88, 93, 89, 93, 90, 93, 91, 93, 92, 93, 0,  1,  2,  3,
+    4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+    23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
+    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
+    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93};
+  for (int i = 0; i < 95; ++i) {
+    row_ptr[i] = rp[i];
+  }
+  for (int i = 0; i < 280; ++i) {
+    col_idx[i] = ci[i];
+  }
+}
+
 // compute an approx to the reaction Jacobian (for preconditioning)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 DWDOT_SIMPLIFIED(
@@ -18788,6 +18842,60 @@ aJacobian(
 #else
   amrex::Abort();
 #endif
+}
+
+// aJacobian, only the entries in aJacobian_csr_pattern, in compressed sparse
+// row (CSR) order
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+aJacobian_csr(
+  amrex::Real* Jv,
+  const amrex::Real* /*sc*/,
+  const amrex::Real /*T*/,
+  const int /*consP*/)
+{
+  for (int i = 0; i < 280; i++) {
+    Jv[i] = 0.0;
+  }
+}
+
+// the compressed sparse row (CSR) pattern of aJacobian_csr, base 0:
+// the values of row i are entries row_ptr[i] to row_ptr[i+1]-1 of
+// aJacobian_csr, and col_idx holds the column of each. Rows dwdot[k]/dt then
+// dTdot, columns d/d[k] then d/dT; row_ptr has NUM_SPECIES+2 entries.
+constexpr int NUM_JAC_ENTRIES = 280;
+inline void
+aJacobian_csr_pattern(int* row_ptr, int* col_idx)
+{
+  constexpr int rp[95] = {
+    0,   2,   4,   6,   8,   10,  12,  14,  16,  18,  20,  22,  24,  26,
+    28,  30,  32,  34,  36,  38,  40,  42,  44,  46,  48,  50,  52,  54,
+    56,  58,  60,  62,  64,  66,  68,  70,  72,  74,  76,  78,  80,  82,
+    84,  86,  88,  90,  92,  94,  96,  98,  100, 102, 104, 106, 108, 110,
+    112, 114, 116, 118, 120, 122, 124, 126, 128, 130, 132, 134, 136, 138,
+    140, 142, 144, 146, 148, 150, 152, 154, 156, 158, 160, 162, 164, 166,
+    168, 170, 172, 174, 176, 178, 180, 182, 184, 186, 280};
+  constexpr int ci[280] = {
+    0,  93, 1,  93, 2,  93, 3,  93, 4,  93, 5,  93, 6,  93, 7,  93, 8,  93, 9,
+    93, 10, 93, 11, 93, 12, 93, 13, 93, 14, 93, 15, 93, 16, 93, 17, 93, 18, 93,
+    19, 93, 20, 93, 21, 93, 22, 93, 23, 93, 24, 93, 25, 93, 26, 93, 27, 93, 28,
+    93, 29, 93, 30, 93, 31, 93, 32, 93, 33, 93, 34, 93, 35, 93, 36, 93, 37, 93,
+    38, 93, 39, 93, 40, 93, 41, 93, 42, 93, 43, 93, 44, 93, 45, 93, 46, 93, 47,
+    93, 48, 93, 49, 93, 50, 93, 51, 93, 52, 93, 53, 93, 54, 93, 55, 93, 56, 93,
+    57, 93, 58, 93, 59, 93, 60, 93, 61, 93, 62, 93, 63, 93, 64, 93, 65, 93, 66,
+    93, 67, 93, 68, 93, 69, 93, 70, 93, 71, 93, 72, 93, 73, 93, 74, 93, 75, 93,
+    76, 93, 77, 93, 78, 93, 79, 93, 80, 93, 81, 93, 82, 93, 83, 93, 84, 93, 85,
+    93, 86, 93, 87, 93, 88, 93, 89, 93, 90, 93, 91, 93, 92, 93, 0,  1,  2,  3,
+    4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+    23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
+    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
+    61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93};
+  for (int i = 0; i < 95; ++i) {
+    row_ptr[i] = rp[i];
+  }
+  for (int i = 0; i < 280; ++i) {
+    col_idx[i] = ci[i];
+  }
 }
 
 // compute the reaction Jacobian

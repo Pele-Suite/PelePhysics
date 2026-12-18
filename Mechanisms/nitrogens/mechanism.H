@@ -1531,6 +1531,38 @@ aJacobian_precond(
 #endif
 }
 
+// aJacobian_precond, only the entries in aJacobian_precond_csr_pattern, in
+// compressed sparse row (CSR) order
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+aJacobian_precond_csr(
+  amrex::Real* Jv,
+  const amrex::Real* /*sc*/,
+  const amrex::Real /*T*/,
+  const int /*HP*/)
+{
+  for (int i = 0; i < 7; i++) {
+    Jv[i] = 0.0;
+  }
+}
+
+// the compressed sparse row (CSR) pattern of aJacobian_precond_csr, base 0:
+// the values of row i are entries row_ptr[i] to row_ptr[i+1]-1 of
+// aJacobian_precond_csr, and col_idx holds the column of each. Rows dwdot[k]/dt
+// then dTdot, columns d/d[k] then d/dT; row_ptr has NUM_SPECIES+2 entries.
+constexpr int NUM_PRECOND_JAC_ENTRIES = 7;
+inline void
+aJacobian_precond_csr_pattern(int* row_ptr, int* col_idx)
+{
+  constexpr int rp[4] = {0, 2, 4, 7};
+  constexpr int ci[7] = {0, 2, 1, 2, 0, 1, 2};
+  for (int i = 0; i < 4; ++i) {
+    row_ptr[i] = rp[i];
+  }
+  for (int i = 0; i < 7; ++i) {
+    col_idx[i] = ci[i];
+  }
+}
+
 // compute an approx to the reaction Jacobian (for preconditioning)
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 DWDOT_SIMPLIFIED(
@@ -1568,6 +1600,38 @@ aJacobian(
 #else
   amrex::Abort();
 #endif
+}
+
+// aJacobian, only the entries in aJacobian_csr_pattern, in compressed sparse
+// row (CSR) order
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+aJacobian_csr(
+  amrex::Real* Jv,
+  const amrex::Real* /*sc*/,
+  const amrex::Real /*T*/,
+  const int /*consP*/)
+{
+  for (int i = 0; i < 7; i++) {
+    Jv[i] = 0.0;
+  }
+}
+
+// the compressed sparse row (CSR) pattern of aJacobian_csr, base 0:
+// the values of row i are entries row_ptr[i] to row_ptr[i+1]-1 of
+// aJacobian_csr, and col_idx holds the column of each. Rows dwdot[k]/dt then
+// dTdot, columns d/d[k] then d/dT; row_ptr has NUM_SPECIES+2 entries.
+constexpr int NUM_JAC_ENTRIES = 7;
+inline void
+aJacobian_csr_pattern(int* row_ptr, int* col_idx)
+{
+  constexpr int rp[4] = {0, 2, 4, 7};
+  constexpr int ci[7] = {0, 2, 1, 2, 0, 1, 2};
+  for (int i = 0; i < 4; ++i) {
+    row_ptr[i] = rp[i];
+  }
+  for (int i = 0; i < 7; ++i) {
+    col_idx[i] = ci[i];
+  }
 }
 
 // compute the reaction Jacobian

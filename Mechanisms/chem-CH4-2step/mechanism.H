@@ -2238,9 +2238,18 @@ CKCHRGMASS(amrex::Real zk[])
   }
 }
 
-// the reaction Jacobian, or with Precond an approx to it: aJacobian and
-// aJacobian_precond
-template <bool Precond>
+// the position of a Jacobian entry: in the dense matrix, or in the CSR layout
+// of aJacobian or aJacobian_precond
+template <bool Precond, bool Csr>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr int
+jacobian_entry(const int dense, const int full, const int precond)
+{
+  return !Csr ? dense : (Precond ? precond : full);
+}
+
+// the reaction Jacobian, or with Precond an approx to it, dense or with Csr in
+// CSR: aJacobian, aJacobian_precond and their _csr forms
+template <bool Precond, bool Csr>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
 aJacobian_impl(
   amrex::Real* AMREX_RESTRICT J,
@@ -2250,7 +2259,8 @@ aJacobian_impl(
 {
 
 #if defined(PELE_COMPILE_AJACOBIAN) || !defined(AMREX_USE_HIP)
-  for (int i = 0; i < 49; i++) {
+  constexpr int n_entries = jacobian_entry<Precond, Csr>(49, 33, 33);
+  for (int i = 0; i < n_entries; i++) {
     J[i] = 0.0;
   }
 
@@ -2319,19 +2329,20 @@ aJacobian_impl(
   wdot[2] -= 2 * q; // CH4
   wdot[3] += 2 * q; // CO
   dqdci = +k_f * sc[2];
-  J[0] += -3 * dqdci; // dwdot[O2]/d[O2]
-  J[1] += 4 * dqdci;  // dwdot[H2O]/d[O2]
-  J[2] += -2 * dqdci; // dwdot[CH4]/d[O2]
-  J[3] += 2 * dqdci;  // dwdot[CO]/d[O2]
+  J[jacobian_entry<Precond, Csr>(0, 0, 0)] += -3 * dqdci;   // dwdot[O2]/d[O2]
+  J[jacobian_entry<Precond, Csr>(1, 6, 6)] += 4 * dqdci;    // dwdot[H2O]/d[O2]
+  J[jacobian_entry<Precond, Csr>(2, 10, 10)] += -2 * dqdci; // dwdot[CH4]/d[O2]
+  J[jacobian_entry<Precond, Csr>(3, 13, 13)] += 2 * dqdci;  // dwdot[CO]/d[O2]
   dqdci = +k_f * sc[0];
-  J[14] += -3 * dqdci; // dwdot[O2]/d[CH4]
-  J[15] += 4 * dqdci;  // dwdot[H2O]/d[CH4]
-  J[16] += -2 * dqdci; // dwdot[CH4]/d[CH4]
-  J[17] += 2 * dqdci;  // dwdot[CO]/d[CH4]
-  J[42] += -3 * dqdT;  // dwdot[O2]/dT
-  J[43] += 4 * dqdT;   // dwdot[H2O]/dT
-  J[44] += -2 * dqdT;  // dwdot[CH4]/dT
-  J[45] += 2 * dqdT;   // dwdot[CO]/dT
+  J[jacobian_entry<Precond, Csr>(14, 2, 2)] += -3 * dqdci; // dwdot[O2]/d[CH4]
+  J[jacobian_entry<Precond, Csr>(15, 8, 8)] += 4 * dqdci;  // dwdot[H2O]/d[CH4]
+  J[jacobian_entry<Precond, Csr>(16, 11, 11)] +=
+    -2 * dqdci;                                             // dwdot[CH4]/d[CH4]
+  J[jacobian_entry<Precond, Csr>(17, 15, 15)] += 2 * dqdci; // dwdot[CO]/d[CH4]
+  J[jacobian_entry<Precond, Csr>(42, 5, 5)] += -3 * dqdT;   // dwdot[O2]/dT
+  J[jacobian_entry<Precond, Csr>(43, 9, 9)] += 4 * dqdT;    // dwdot[H2O]/dT
+  J[jacobian_entry<Precond, Csr>(44, 12, 12)] += -2 * dqdT; // dwdot[CH4]/dT
+  J[jacobian_entry<Precond, Csr>(45, 18, 18)] += 2 * dqdT;  // dwdot[CO]/dT
 
   // reaction 1: 2 CO + O2 => 2 CO2
   // a non-third-body and non-pressure-fall-off reaction
@@ -2349,22 +2360,22 @@ aJacobian_impl(
   wdot[4] += 2 * q; // CO2
   dqdci = +k_f * 0.25 * pow(amrex::max(sc[0], amrex::Real(1e-16)), -0.75) *
           std::sqrt(amrex::max(sc[1], amrex::Real(0.0))) * sc[3];
-  J[0] -= dqdci;      // dwdot[O2]/d[O2]
-  J[3] += -2 * dqdci; // dwdot[CO]/d[O2]
-  J[4] += 2 * dqdci;  // dwdot[CO2]/d[O2]
+  J[jacobian_entry<Precond, Csr>(0, 0, 0)] -= dqdci;        // dwdot[O2]/d[O2]
+  J[jacobian_entry<Precond, Csr>(3, 13, 13)] += -2 * dqdci; // dwdot[CO]/d[O2]
+  J[jacobian_entry<Precond, Csr>(4, 19, 19)] += 2 * dqdci;  // dwdot[CO2]/d[O2]
   dqdci = +k_f * pow(amrex::max(sc[0], amrex::Real(0.0)), 0.25) * 0.5 *
           pow(amrex::max(sc[1], amrex::Real(1e-16)), -0.5) * sc[3];
-  J[7] -= dqdci;       // dwdot[O2]/d[H2O]
-  J[10] += -2 * dqdci; // dwdot[CO]/d[H2O]
-  J[11] += 2 * dqdci;  // dwdot[CO2]/d[H2O]
+  J[jacobian_entry<Precond, Csr>(7, 1, 1)] -= dqdci;         // dwdot[O2]/d[H2O]
+  J[jacobian_entry<Precond, Csr>(10, 14, 14)] += -2 * dqdci; // dwdot[CO]/d[H2O]
+  J[jacobian_entry<Precond, Csr>(11, 20, 20)] += 2 * dqdci; // dwdot[CO2]/d[H2O]
   dqdci = +k_f * pow(amrex::max(sc[0], amrex::Real(0.0)), 0.25) *
           std::sqrt(amrex::max(sc[1], amrex::Real(0.0)));
-  J[21] -= dqdci;      // dwdot[O2]/d[CO]
-  J[24] += -2 * dqdci; // dwdot[CO]/d[CO]
-  J[25] += 2 * dqdci;  // dwdot[CO2]/d[CO]
-  J[42] -= dqdT;       // dwdot[O2]/dT
-  J[45] += -2 * dqdT;  // dwdot[CO]/dT
-  J[46] += 2 * dqdT;   // dwdot[CO2]/dT
+  J[jacobian_entry<Precond, Csr>(21, 3, 3)] -= dqdci;        // dwdot[O2]/d[CO]
+  J[jacobian_entry<Precond, Csr>(24, 16, 16)] += -2 * dqdci; // dwdot[CO]/d[CO]
+  J[jacobian_entry<Precond, Csr>(25, 21, 21)] += 2 * dqdci;  // dwdot[CO2]/d[CO]
+  J[jacobian_entry<Precond, Csr>(42, 5, 5)] -= dqdT;         // dwdot[O2]/dT
+  J[jacobian_entry<Precond, Csr>(45, 18, 18)] += -2 * dqdT;  // dwdot[CO]/dT
+  J[jacobian_entry<Precond, Csr>(46, 23, 23)] += 2 * dqdT;   // dwdot[CO2]/dT
 
   // reaction 2: 2 CO2 => 2 CO + O2
   // a non-third-body and non-pressure-fall-off reaction
@@ -2380,12 +2391,13 @@ aJacobian_impl(
   wdot[3] += 2 * q; // CO
   wdot[4] -= 2 * q; // CO2
   dqdci = +k_f;
-  J[28] += dqdci;      // dwdot[O2]/d[CO2]
-  J[31] += 2 * dqdci;  // dwdot[CO]/d[CO2]
-  J[32] += -2 * dqdci; // dwdot[CO2]/d[CO2]
-  J[42] += dqdT;       // dwdot[O2]/dT
-  J[45] += 2 * dqdT;   // dwdot[CO]/dT
-  J[46] += -2 * dqdT;  // dwdot[CO2]/dT
+  J[jacobian_entry<Precond, Csr>(28, 4, 4)] += dqdci;       // dwdot[O2]/d[CO2]
+  J[jacobian_entry<Precond, Csr>(31, 17, 17)] += 2 * dqdci; // dwdot[CO]/d[CO2]
+  J[jacobian_entry<Precond, Csr>(32, 22, 22)] +=
+    -2 * dqdci;                                             // dwdot[CO2]/d[CO2]
+  J[jacobian_entry<Precond, Csr>(42, 5, 5)] += dqdT;        // dwdot[O2]/dT
+  J[jacobian_entry<Precond, Csr>(45, 18, 18)] += 2 * dqdT;  // dwdot[CO]/dT
+  J[jacobian_entry<Precond, Csr>(46, 23, 23)] += -2 * dqdT; // dwdot[CO2]/dT
 
   amrex::Real c_R[6], dcRdT[6], e_RT[6];
   amrex::Real* eh_RT;
@@ -2403,11 +2415,34 @@ aJacobian_impl(
   }
 
   amrex::Real cmix = 0.0, ehmix = 0.0, dcmixdT = 0.0, dehmixdT = 0.0;
-  for (int k = 0; k < 6; ++k) {
-    cmix += c_R[k] * sc[k];
-    dcmixdT += dcRdT[k] * sc[k];
-    ehmix += eh_RT[k] * wdot[k];
-    dehmixdT += invT * (c_R[k] - eh_RT[k]) * wdot[k] + eh_RT[k] * J[42 + k];
+  if constexpr (Csr) {
+    for (int k = 0; k < 6; ++k) {
+      cmix += c_R[k] * sc[k];
+      dcmixdT += dcRdT[k] * sc[k];
+      ehmix += eh_RT[k] * wdot[k];
+    }
+    if constexpr (Precond) {
+      dehmixdT += invT * (c_R[0] - eh_RT[0]) * wdot[0] + eh_RT[0] * J[5];
+      dehmixdT += invT * (c_R[1] - eh_RT[1]) * wdot[1] + eh_RT[1] * J[9];
+      dehmixdT += invT * (c_R[2] - eh_RT[2]) * wdot[2] + eh_RT[2] * J[12];
+      dehmixdT += invT * (c_R[3] - eh_RT[3]) * wdot[3] + eh_RT[3] * J[18];
+      dehmixdT += invT * (c_R[4] - eh_RT[4]) * wdot[4] + eh_RT[4] * J[23];
+      dehmixdT += invT * (c_R[5] - eh_RT[5]) * wdot[5] + eh_RT[5] * J[25];
+    } else {
+      dehmixdT += invT * (c_R[0] - eh_RT[0]) * wdot[0] + eh_RT[0] * J[5];
+      dehmixdT += invT * (c_R[1] - eh_RT[1]) * wdot[1] + eh_RT[1] * J[9];
+      dehmixdT += invT * (c_R[2] - eh_RT[2]) * wdot[2] + eh_RT[2] * J[12];
+      dehmixdT += invT * (c_R[3] - eh_RT[3]) * wdot[3] + eh_RT[3] * J[18];
+      dehmixdT += invT * (c_R[4] - eh_RT[4]) * wdot[4] + eh_RT[4] * J[23];
+      dehmixdT += invT * (c_R[5] - eh_RT[5]) * wdot[5] + eh_RT[5] * J[25];
+    }
+  } else {
+    for (int k = 0; k < 6; ++k) {
+      cmix += c_R[k] * sc[k];
+      dcmixdT += dcRdT[k] * sc[k];
+      ehmix += eh_RT[k] * wdot[k];
+      dehmixdT += invT * (c_R[k] - eh_RT[k]) * wdot[k] + eh_RT[k] * J[42 + k];
+    }
   }
 
   amrex::Real cmixinv = 1.0 / cmix;
@@ -2416,15 +2451,89 @@ aJacobian_impl(
   amrex::Real tmp2 = tmp1 * tmp3;
   amrex::Real dehmixdc;
   // dTdot/d[X]
-  for (int k = 0; k < 6; ++k) {
-    dehmixdc = 0.0;
-    for (int m = 0; m < 6; ++m) {
-      dehmixdc += eh_RT[m] * J[k * 7 + m];
+  if constexpr (Csr) {
+    if constexpr (Precond) {
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[0];
+      dehmixdc += eh_RT[1] * J[6];
+      dehmixdc += eh_RT[2] * J[10];
+      dehmixdc += eh_RT[3] * J[13];
+      dehmixdc += eh_RT[4] * J[19];
+      J[26] = tmp2 * c_R[0] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[1];
+      dehmixdc += eh_RT[1] * J[7];
+      dehmixdc += eh_RT[3] * J[14];
+      dehmixdc += eh_RT[4] * J[20];
+      J[27] = tmp2 * c_R[1] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[2];
+      dehmixdc += eh_RT[1] * J[8];
+      dehmixdc += eh_RT[2] * J[11];
+      dehmixdc += eh_RT[3] * J[15];
+      J[28] = tmp2 * c_R[2] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[3];
+      dehmixdc += eh_RT[3] * J[16];
+      dehmixdc += eh_RT[4] * J[21];
+      J[29] = tmp2 * c_R[3] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[4];
+      dehmixdc += eh_RT[3] * J[17];
+      dehmixdc += eh_RT[4] * J[22];
+      J[30] = tmp2 * c_R[4] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[5] * J[24];
+      J[31] = tmp2 * c_R[5] - tmp3 * dehmixdc;
+      // dTdot/dT
+      J[32] = -tmp1 + tmp2 * dcmixdT - tmp3 * dehmixdT;
+    } else {
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[0];
+      dehmixdc += eh_RT[1] * J[6];
+      dehmixdc += eh_RT[2] * J[10];
+      dehmixdc += eh_RT[3] * J[13];
+      dehmixdc += eh_RT[4] * J[19];
+      J[26] = tmp2 * c_R[0] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[1];
+      dehmixdc += eh_RT[1] * J[7];
+      dehmixdc += eh_RT[3] * J[14];
+      dehmixdc += eh_RT[4] * J[20];
+      J[27] = tmp2 * c_R[1] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[2];
+      dehmixdc += eh_RT[1] * J[8];
+      dehmixdc += eh_RT[2] * J[11];
+      dehmixdc += eh_RT[3] * J[15];
+      J[28] = tmp2 * c_R[2] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[3];
+      dehmixdc += eh_RT[3] * J[16];
+      dehmixdc += eh_RT[4] * J[21];
+      J[29] = tmp2 * c_R[3] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[0] * J[4];
+      dehmixdc += eh_RT[3] * J[17];
+      dehmixdc += eh_RT[4] * J[22];
+      J[30] = tmp2 * c_R[4] - tmp3 * dehmixdc;
+      dehmixdc = 0.0;
+      dehmixdc += eh_RT[5] * J[24];
+      J[31] = tmp2 * c_R[5] - tmp3 * dehmixdc;
+      // dTdot/dT
+      J[32] = -tmp1 + tmp2 * dcmixdT - tmp3 * dehmixdT;
     }
-    J[k * 7 + 6] = tmp2 * c_R[k] - tmp3 * dehmixdc;
+  } else {
+    for (int k = 0; k < 6; ++k) {
+      dehmixdc = 0.0;
+      for (int m = 0; m < 6; ++m) {
+        dehmixdc += eh_RT[m] * J[k * 7 + m];
+      }
+      J[k * 7 + 6] = tmp2 * c_R[k] - tmp3 * dehmixdc;
+    }
+    // dTdot/dT
+    J[48] = -tmp1 + tmp2 * dcmixdT - tmp3 * dehmixdT;
   }
-  // dTdot/dT
-  J[48] = -tmp1 + tmp2 * dcmixdT - tmp3 * dehmixdT;
 #else
   amrex::Abort();
 #endif
@@ -2438,7 +2547,38 @@ aJacobian_precond(
   const amrex::Real T,
   const int HP)
 {
-  aJacobian_impl<true>(J, sc, T, HP);
+  aJacobian_impl<true, false>(J, sc, T, HP);
+}
+
+// aJacobian_precond, only the entries in aJacobian_precond_csr_pattern, in
+// compressed sparse row (CSR) order
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+aJacobian_precond_csr(
+  amrex::Real* AMREX_RESTRICT Jv,
+  const amrex::Real* AMREX_RESTRICT sc,
+  const amrex::Real T,
+  const int HP)
+{
+  aJacobian_impl<true, true>(Jv, sc, T, HP);
+}
+
+// the compressed sparse row (CSR) pattern of aJacobian_precond_csr, base 0:
+// the values of row i are entries row_ptr[i] to row_ptr[i+1]-1 of
+// aJacobian_precond_csr, and col_idx holds the column of each. Rows dwdot[k]/dt
+// then dTdot, columns d/d[k] then d/dT; row_ptr has NUM_SPECIES+2 entries.
+constexpr int NUM_PRECOND_JAC_ENTRIES = 33;
+inline void
+aJacobian_precond_csr_pattern(int* row_ptr, int* col_idx)
+{
+  constexpr int rp[8] = {0, 6, 10, 13, 19, 24, 26, 33};
+  constexpr int ci[33] = {0, 1, 2, 3, 4, 6, 0, 1, 2, 6, 0, 2, 6, 0, 1, 2, 3,
+                          4, 6, 0, 1, 3, 4, 6, 5, 6, 0, 1, 2, 3, 4, 5, 6};
+  for (int i = 0; i < 8; ++i) {
+    row_ptr[i] = rp[i];
+  }
+  for (int i = 0; i < 33; ++i) {
+    col_idx[i] = ci[i];
+  }
 }
 
 // compute an approx to the reaction Jacobian (for preconditioning)
@@ -2470,7 +2610,38 @@ aJacobian(
   const amrex::Real T,
   const int consP)
 {
-  aJacobian_impl<false>(J, sc, T, consP);
+  aJacobian_impl<false, false>(J, sc, T, consP);
+}
+
+// aJacobian, only the entries in aJacobian_csr_pattern, in compressed sparse
+// row (CSR) order
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+aJacobian_csr(
+  amrex::Real* AMREX_RESTRICT Jv,
+  const amrex::Real* AMREX_RESTRICT sc,
+  const amrex::Real T,
+  const int consP)
+{
+  aJacobian_impl<false, true>(Jv, sc, T, consP);
+}
+
+// the compressed sparse row (CSR) pattern of aJacobian_csr, base 0:
+// the values of row i are entries row_ptr[i] to row_ptr[i+1]-1 of
+// aJacobian_csr, and col_idx holds the column of each. Rows dwdot[k]/dt then
+// dTdot, columns d/d[k] then d/dT; row_ptr has NUM_SPECIES+2 entries.
+constexpr int NUM_JAC_ENTRIES = 33;
+inline void
+aJacobian_csr_pattern(int* row_ptr, int* col_idx)
+{
+  constexpr int rp[8] = {0, 6, 10, 13, 19, 24, 26, 33};
+  constexpr int ci[33] = {0, 1, 2, 3, 4, 6, 0, 1, 2, 6, 0, 2, 6, 0, 1, 2, 3,
+                          4, 6, 0, 1, 3, 4, 6, 5, 6, 0, 1, 2, 3, 4, 5, 6};
+  for (int i = 0; i < 8; ++i) {
+    row_ptr[i] = rp[i];
+  }
+  for (int i = 0; i < 33; ++i) {
+    col_idx[i] = ci[i];
+  }
 }
 
 // compute the reaction Jacobian
