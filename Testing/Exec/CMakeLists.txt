@@ -303,16 +303,32 @@ endif()
 # so it is built from the two, on the host, in 2D. Not in pele-covering-set:
 # its mechanism is one of the largest, and CodeQL leaves the mechanisms out.
 if(PELE_DIM EQUAL 2 AND AMReX_GPU_BACKEND STREQUAL "NONE")
-  set(mech ${CMAKE_CURRENT_SOURCE_DIR}/../../Mechanisms/dodecane_lu_qss)
-  add_executable(Jacobian Jacobian/main.cpp ${mech}/mechanism.cpp)
-  set_target_properties(Jacobian PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Jacobian PELE_TEST_DIR Jacobian
-    PELE_TEST_AREAS ceptr)
-  target_include_directories(Jacobian SYSTEM PRIVATE ${mech})
-  target_link_libraries(Jacobian PRIVATE AMReX::amrex)
-  _pele_run_dir(run Jacobian Jacobian)
-  pele_add_test(NAME Jacobian COMMAND $<TARGET_FILE:Jacobian> WORKING_DIRECTORY ${run}
-                LABELS unit ceptr)
+  # The test <name> of the test directory <dir>: its main.cpp with the
+  # mechanism <mech> alone, as the executable <exe>, run without inputs
+  function(_pele_mechanism_test name exe dir mech)
+    set(mdir ${CMAKE_CURRENT_SOURCE_DIR}/../../Mechanisms/${mech})
+    add_executable(${exe} ${dir}/main.cpp ${mdir}/mechanism.cpp)
+    set_target_properties(${exe} PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${dir} PELE_TEST_DIR ${dir}
+      PELE_TEST_AREAS ceptr)
+    # the mechanism, and TestCheck.H
+    target_include_directories(${exe} SYSTEM PRIVATE ${mdir})
+    target_include_directories(${exe} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(${exe} PRIVATE AMReX::amrex)
+    _pele_run_dir(run ${exe} ${name})
+    pele_add_test(NAME ${name} COMMAND $<TARGET_FILE:${exe}> WORKING_DIRECTORY ${run}
+                  LABELS unit ceptr)
+  endfunction()
+
+  _pele_mechanism_test(Jacobian Jacobian Jacobian dodecane_lu_qss)
+
+  # JacobianSparse: the CSR Jacobians and patterns CEPTR generates against
+  # the dense Jacobians and SPARSITY_*. LiDryer (Troe and third bodies),
+  # grimech30 (Lindemann, explicit colliders) and heptane_lu_88sk (sparse),
+  # built the same way as Jacobian.
+  foreach(mech LiDryer grimech30 heptane_lu_88sk)
+    _pele_mechanism_test(JacobianSparse.${mech} JacobianSparse-${mech} JacobianSparse ${mech})
+  endforeach()
 endif()
 
 # Spray: the test's own SprayParticlesInitInsert.cpp, which Spray's

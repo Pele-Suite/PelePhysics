@@ -135,6 +135,56 @@ def test_jacobian_dqdc_complete(tmp_path):
         assert not missing, f"{last.splitlines()[0]}: dqdc{missing} not written"
 
 
+def test_jacobian_pattern_layout():
+    """JacobianPattern lays the entries out row by row, columns sorted."""
+    pattern = cj.JacobianPattern(2)
+    # always: the diagonal, the temperature row and the temperature column
+    base = {(0, 0), (1, 1), (2, 2), (2, 0), (2, 1), (0, 2), (1, 2)}
+    assert pattern.entries["f"] == base
+    assert pattern.entries["p"] == base
+    assert pattern.entry(1, 0, "f") == "J[jacobian_entry<Precond, Csr>(@E1_0_f@)]"
+    row_ptr, col_idx, _ = pattern.layout("f")
+    assert row_ptr == [0, 3, 5, 8]
+    assert col_idx == [0, 1, 2, 1, 2, 0, 1, 2]
+    assert pattern.slot("f", 1, 0) == 1
+    assert pattern.slot("p", 2, 0) == 1
+    # positions: dense (column-major), full, precond; a position only the
+    # full Jacobian writes takes its value for both
+    text = "@E1_0_f@ @E2_0_fp@ @NNZ@"
+    assert pattern.resolve(text) == "3, 1, 1 6, 2, 1 9, 8, 7"
+
+
+def test_jacobian_pattern_rows():
+    """A row the loop over dqdc writes holds every species column."""
+    pattern = cj.JacobianPattern(3)
+    assert "@R1_fp@" in pattern.row_entry(1)
+    assert {(k, 1) for k in range(3)} <= pattern.entries["f"]
+    # row 0 holds the diagonal and the temperature column before row 1
+    assert pattern.resolve("@R1_fp@") == "4*k + 1, 2 + k, 2 + k"
+
+
+def test_csr_jacobian(tmp_path):
+    """The CSR Jacobians and their patterns are written, without placeholders.
+
+    The precond pattern leaves out the falloffs' dependence on the colliders.
+    """
+    mechanism = collider_forms_mechanism(tmp_path)
+    conv = converter.Converter(mechanism, None, "homogeneous")
+    conv.writer()
+    text = (tmp_path / "mechanism.H").read_text()
+    assert "@" not in text.split("aJacobian_impl", 1)[1]
+    for function in ("aJacobian_csr", "aJacobian_precond_csr"):
+        assert f"void {function}(" in text
+        assert f"void {function}_pattern(" in text
+    full = int(re.search(r"NUM_JAC_ENTRIES = (\d+);", text).group(1))
+    precond = int(re.search(r"NUM_PRECOND_JAC_ENTRIES = (\d+);", text).group(1))
+    n = conv.species_info.n_species + 1
+    assert precond < full < n * n
+    cpp = (tmp_path / "mechanism.cpp").read_text()
+    assert "aJacobian_csr_pattern(" in cpp
+    assert "probed_pattern" not in cpp
+
+
 def collider_forms_mechanism(tmp_path):
     """Build a mechanism of the LiDryer species with every collider form."""
     low = {"A": 4.0662e19, "b": -1.4, "Ea": -180.537}

@@ -466,7 +466,7 @@ class Converter:
                 cck.ckchrgmass(hdr, self.species_info)
 
                 # Approx analytical jacobian
-                cj.ajac(
+                pattern = cj.ajac(
                     hdr,
                     self.mechanism,
                     self.species_info,
@@ -492,6 +492,7 @@ class Converter:
                         jacobian=self.jacobian,
                         syms=self.syms,
                     )
+                    cj.ajac_csr_qss(hdr, pattern)
                 else:
                     cj.ajac(
                         hdr,
@@ -499,6 +500,7 @@ class Converter:
                         self.species_info,
                         self.reaction_info,
                         jacobian=self.jacobian,
+                        pattern=pattern,
                     )
                 cj.dproduction_rate(
                     hdr, self.mechanism, self.species_info, self.reaction_info
@@ -520,7 +522,7 @@ class Converter:
                 cck.ckchrg(hdr, self)
                 cck.ckchrgmass(hdr, self.species_info)
                 # Approx analytical jacobian
-                cj.ajac(
+                pattern = cj.ajac(
                     hdr,
                     self.mechanism,
                     self.species_info,
@@ -542,6 +544,7 @@ class Converter:
                     self.species_info,
                     self.reaction_info,
                     jacobian=self.jacobian,
+                    pattern=pattern,
                 )
                 cj.dproduction_rate(
                     hdr, self.mechanism, self.species_info, self.reaction_info

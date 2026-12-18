@@ -1,6 +1,8 @@
 """Write jacobian functions."""
 
 import copy
+import io
+import re
 from collections import OrderedDict
 
 import ceptr.constants as cc
@@ -18,6 +20,117 @@ def write_internal_energy_from_enthalpy(fstream, n_species):
     cw.writer(fstream, "}")
 
 
+class JacobianPattern:
+    """The entries of aJacobian and aJacobian_precond, and their CSR layouts.
+
+    Entry (k, m) is d(wdot[m])/d[k]: column k (k = n_species is d/dT) and row
+    m (m = n_species is dTdot). The dense Jacobian stores it at k*(n+1)+m.
+
+    A compressed sparse row (CSR) layout stores only the entries in the
+    pattern: their values row after row, each row's columns in increasing
+    order. Two integer arrays describe it: col_idx, the column of each value,
+    and row_ptr, of n+1 entries, where row i's values are row_ptr[i] to
+    row_ptr[i+1]-1 (base 0, so row_ptr[0] = 0 and row_ptr[n] = nnz). Variant
+    "f" is aJacobian (one pattern for both consP), "p" is aJacobian_precond.
+    Both always hold the diagonal, the temperature row and the temperature
+    column, so that I - gamma J has the same pattern as J.
+
+    The template writes each position as a placeholder (entry and row_entry),
+    which resolve() replaces once every entry is known.
+    """
+
+    VARIANTS = ("f", "p")
+
+    def __init__(self, n_species, qss=False):
+        n = n_species
+        self.n_species = n
+        base = (
+            {(i, i) for i in range(n + 1)}
+            | {(n, m) for m in range(n + 1)}
+            | {(k, n) for k in range(n + 1)}
+        )
+        self.entries = {v: set(base) for v in self.VARIANTS}
+        if qss:
+            # The symbolic QSS aJacobian's entries are not recorded: its
+            # pattern is dense, which keeps NUM_JAC_ENTRIES and the pattern
+            # functions defined (SPARSITY_* probe it at run time instead)
+            self.entries["f"] = {(k, m) for k in range(n + 1) for m in range(n + 1)}
+        self._layouts = {}
+
+    def entry(self, k, m, variants="fp"):
+        """Return the C++ lvalue of entry (k, m), written by the variants."""
+        for v in variants:
+            self.entries[v].add((k, m))
+        return f"J[jacobian_entry<Precond, Csr>(@E{k}_{m}_{variants}@)]"
+
+    def row_entry(self, m, variants="fp"):
+        """Return the C++ lvalue of entry (k, m) for the loop variable k.
+
+        Every species column of row m joins the pattern, so that they come
+        first in the row, in order, and entry (k, m) is at row_ptr[m] + k.
+        """
+        for v in variants:
+            self.entries[v].update((k, m) for k in range(self.n_species))
+        return f"J[jacobian_entry<Precond, Csr>(@R{m}_{variants}@)]"
+
+    def layout(self, variant):
+        """Return the CSR row pointers, column indices and slots (base 0)."""
+        if variant not in self._layouts:
+            n = self.n_species
+            rows = [[] for _ in range(n + 1)]
+            for k, m in self.entries[variant]:
+                rows[m].append(k)
+            row_ptr = [0]
+            col_idx = []
+            for cols in rows:
+                col_idx += sorted(cols)
+                row_ptr.append(len(col_idx))
+            slots = {}
+            for m in range(n + 1):
+                for pos in range(row_ptr[m], row_ptr[m + 1]):
+                    slots[(col_idx[pos], m)] = pos
+            self._layouts[variant] = (row_ptr, col_idx, slots)
+        return self._layouts[variant]
+
+    def nnz(self, variant):
+        """Return the number of entries of a variant."""
+        return len(self.entries[variant])
+
+    def slot(self, variant, k, m):
+        """Return the position of entry (k, m) in a variant's CSR values."""
+        return self.layout(variant)[2][(k, m)]
+
+    def resolve(self, text):
+        """Replace the placeholders by the dense, full and precond positions.
+
+        A position that one variant never writes is only reached in code that
+        variant does not run; it takes the other variant's value.
+        """
+        n = self.n_species
+
+        def positions(variants, position):
+            values = {v: position(v) for v in variants}
+            return ", ".join(
+                str(values.get(v, next(iter(values.values())))) for v in self.VARIANTS
+            )
+
+        def replace(match):
+            kind, a, b = match.group(1), match.group(2), match.group(3)
+            if kind == "NNZ":
+                return f"{(n + 1) ** 2}, {self.nnz('f')}, {self.nnz('p')}"
+            if kind == "E":
+                k, m = int(a), int(b)
+                return f"{k * (n + 1) + m}, " + positions(
+                    match.group(4), lambda v: self.slot(v, k, m)
+                )
+            m = int(a)
+            return f"{n + 1}*k + {m}, " + positions(
+                match.group(4), lambda v: f"{self.layout(v)[0][m]} + k"
+            )
+
+        return re.sub(r"@(NNZ|E|R)(\d*)_?(\d*)_?([fp]*)@", replace, text)
+
+
 def ajac(
     fstream,
     mechanism,
@@ -26,12 +139,14 @@ def ajac(
     jacobian=True,
     precond=False,
     syms=None,
+    pattern=None,
 ):
-    """Write aJacobian, or with precond aJacobian_precond.
+    """Write aJacobian, or with precond aJacobian_precond, and their CSR forms.
 
-    With reactions, both wrap one template, aJacobian_impl<Precond>
+    With reactions, all wrap one template, aJacobian_impl<Precond, Csr>
     (write_ajac_template), which the precond call writes first: the converter
-    writes aJacobian_precond before aJacobian.
+    writes aJacobian_precond before aJacobian. The precond call returns the
+    JacobianPattern, which the other call takes as pattern.
     """
     n_species = species_info.n_species
     n_reactions = mechanism.n_reactions
@@ -39,8 +154,15 @@ def ajac(
     # Without reactions, and in the stubs that abort (QSS without the symbolic
     # Jacobian, or no Jacobian), the arguments are unused
     stub = species_info.n_qssa_species > 0 or not jacobian
-    if n_reactions > 0 and not stub and precond:
-        write_ajac_template(fstream, mechanism, species_info, reaction_info, syms)
+    if precond:
+        if n_reactions > 0 and not stub:
+            pattern = write_ajac_template(
+                fstream, mechanism, species_info, reaction_info, syms
+            )
+        else:
+            pattern = JacobianPattern(n_species, qss=species_info.n_qssa_species > 0)
+    elif pattern is None:
+        raise ValueError("ajac needs the pattern of the precond call")
 
     cw.writer(fstream)
     if precond:
@@ -50,6 +172,7 @@ def ajac(
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
     function = "aJacobian_precond" if precond else "aJacobian"
     flag = "HP" if precond else "consP"
+    p = "true" if precond else "false"
     if n_reactions > 0 and not stub:
         cw.writer(
             fstream,
@@ -58,12 +181,19 @@ def ajac(
             f" const int {flag})",
         )
         cw.writer(fstream, "{")
-        cw.writer(
-            fstream,
-            f"aJacobian_impl<{'true' if precond else 'false'}>(J, sc, T, {flag});",
-        )
+        cw.writer(fstream, f"aJacobian_impl<{p}, false>(J, sc, T, {flag});")
         cw.writer(fstream, "}")
-        return
+        csr_signature(
+            fstream,
+            function,
+            "amrex::Real * AMREX_RESTRICT Jv, const amrex::Real * AMREX_RESTRICT"
+            f" sc, const amrex::Real T, const int {flag}",
+        )
+        cw.writer(fstream, "{")
+        cw.writer(fstream, f"aJacobian_impl<{p}, true>(Jv, sc, T, {flag});")
+        cw.writer(fstream, "}")
+        csr_pattern(fstream, pattern, precond)
+        return pattern
 
     j = "/*J*/" if stub else "J"
     cw.writer(
@@ -109,26 +239,139 @@ def ajac(
 
     cw.writer(fstream, "}")
 
+    csr_stub(fstream, function, flag, aborts=stub, nnz=pattern.nnz("f"))
+    csr_pattern(fstream, pattern, precond)
+    return pattern
+
+
+def ajac_csr_qss(fstream, pattern):
+    """Write aJacobian_csr and its pattern next to the symbolic QSS aJacobian.
+
+    The entries of the symbolic Jacobian are not recorded (its pattern is
+    dense, see JacobianPattern), so aJacobian_csr aborts.
+    """
+    csr_stub(fstream, "aJacobian", "consP", aborts=True)
+    csr_pattern(fstream, pattern, precond=False)
+
+
+def csr_signature(fstream, function, arguments):
+    """Write the comment and signature of a CSR Jacobian, function_csr."""
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        cw.comment(
+            f"{function}, only the entries in {function}_csr_pattern, in"
+            " compressed sparse row (CSR) order"
+        ),
+    )
+    cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
+    cw.writer(fstream, f"void {function}_csr({arguments})")
+
+
+def csr_stub(fstream, function, flag, aborts, nnz=0):
+    """Write the CSR form of a Jacobian that is a stub, or has no reactions."""
+    jv = "/*Jv*/" if aborts else "Jv"
+    csr_signature(
+        fstream,
+        function,
+        f"amrex::Real * {jv}, const amrex::Real * /*sc*/,"
+        f" const amrex::Real /*T*/, const int /*{flag}*/",
+    )
+    cw.writer(fstream, "{")
+    if aborts:
+        cw.writer(
+            fstream,
+            f'amrex::Abort("{function}_csr is not available for this mechanism");',
+        )
+    else:
+        # no reactions: the same pattern for both variants
+        cw.writer(fstream, f"for (int i=0; i<{nnz}; i++) {{")
+        cw.writer(fstream, "Jv[i] = 0.0;")
+        cw.writer(fstream, "}")
+    cw.writer(fstream, "}")
+
+
+def csr_pattern(fstream, pattern, precond):
+    """Write the number of entries and the CSR pattern of a Jacobian."""
+    variant = "p" if precond else "f"
+    function = "aJacobian_precond" if precond else "aJacobian"
+    row_ptr, col_idx, _ = pattern.layout(variant)
+    count = "NUM_PRECOND_JAC_ENTRIES" if precond else "NUM_JAC_ENTRIES"
+    cw.writer(fstream)
+    for line in (
+        f"the compressed sparse row (CSR) pattern of {function}_csr, base 0:",
+        f"the values of row i are entries row_ptr[i] to row_ptr[i+1]-1 of"
+        f" {function}_csr,",
+        "and col_idx holds the column of each. Rows dwdot[k]/dt then dTdot,",
+        "columns d/d[k] then d/dT; row_ptr has NUM_SPECIES+2 entries.",
+    ):
+        cw.writer(fstream, cw.comment(line))
+    cw.writer(fstream, f"constexpr int {count} = {pattern.nnz(variant)};")
+    cw.writer(
+        fstream,
+        f"inline void {function}_csr_pattern(int * row_ptr, int * col_idx)",
+    )
+    cw.writer(fstream, "{")
+    cw.writer(
+        fstream,
+        f"constexpr int rp[{len(row_ptr)}] = {{{', '.join(map(str, row_ptr))}}};",
+    )
+    cw.writer(
+        fstream,
+        f"constexpr int ci[{len(col_idx)}] = {{{', '.join(map(str, col_idx))}}};",
+    )
+    cw.writer(fstream, f"for (int i = 0; i < {len(row_ptr)}; ++i) {{")
+    cw.writer(fstream, "row_ptr[i] = rp[i];")
+    cw.writer(fstream, "}")
+    cw.writer(fstream, f"for (int i = 0; i < {len(col_idx)}; ++i) {{")
+    cw.writer(fstream, "col_idx[i] = ci[i];")
+    cw.writer(fstream, "}")
+    cw.writer(fstream, "}")
+
 
 def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=None):
-    """Write aJacobian_impl<Precond>, the body of aJacobian and aJacobian_precond.
+    """Write aJacobian_impl<Precond, Csr>, the body of every aJacobian.
 
     The approximation (Precond, for aJacobian_precond) drops the dependence of
-    the third-body enhancements and the falloff blending on the concentrations;
-    its flag, passed as consP, is HP. Otherwise the two are the same, so one
-    body serves both, with the branches on Precond resolved at compile time.
+    the falloff blending on the concentrations; its flag, passed as consP, is
+    HP. Csr writes the entries in the CSR layout of the variant (see
+    JacobianPattern) instead of the dense matrix. Otherwise they are the same,
+    so one body serves all, with the branches resolved at compile time.
+
+    Returns the JacobianPattern of the entries the body writes.
     """
     n_species = species_info.n_species
+    pattern = JacobianPattern(n_species)
+    # The positions are known once every entry is: write to a buffer
+    out, fstream = fstream, io.StringIO()
 
     cw.writer(fstream)
     cw.writer(
         fstream,
         cw.comment(
-            "the reaction Jacobian, or with Precond an approx to it:"
-            " aJacobian and aJacobian_precond"
+            "the position of a Jacobian entry: in the dense matrix, or in the"
+            " CSR layout of aJacobian or aJacobian_precond"
         ),
     )
-    cw.writer(fstream, "template <bool Precond>")
+    cw.writer(fstream, "template <bool Precond, bool Csr>")
+    cw.writer(
+        fstream,
+        "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr int"
+        " jacobian_entry(const int dense, const int full, const int precond)",
+    )
+    cw.writer(fstream, "{")
+    cw.writer(fstream, "return !Csr ? dense : (Precond ? precond : full);")
+    cw.writer(fstream, "}")
+
+    cw.writer(fstream)
+    cw.writer(
+        fstream,
+        cw.comment(
+            "the reaction Jacobian, or with Precond an approx to it, dense or"
+            " with Csr in CSR: aJacobian, aJacobian_precond and their _csr forms"
+        ),
+    )
+    cw.writer(fstream, "template <bool Precond, bool Csr>")
     cw.writer(fstream, "AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE")
     cw.writer(
         fstream,
@@ -142,7 +385,11 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
         fstream,
         "#if defined(PELE_COMPILE_AJACOBIAN) || !defined(AMREX_USE_HIP)",
     )
-    cw.writer(fstream, f"for (int i=0; i<{(n_species + 1) ** 2}; i++) {{")
+    cw.writer(
+        fstream,
+        "constexpr int n_entries = jacobian_entry<Precond, Csr>(@NNZ@);",
+    )
+    cw.writer(fstream, "for (int i=0; i<n_entries; i++) {")
     cw.writer(fstream, "J[i] = 0.0;")
     cw.writer(fstream, "}")
     cw.writer(fstream)
@@ -277,6 +524,7 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
             syms=syms,
             tb_names=tb_names,
             log_names=log_names,
+            pattern=pattern,
         )
         cw.writer(fstream)
 
@@ -303,18 +551,63 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
 
     cw.writer(fstream)
 
+    write_temperature_row(fstream, n_species, pattern)
+    cw.writer(fstream, "#else")
+    cw.writer(fstream, "amrex::Abort();")
+    cw.writer(fstream, "#endif")
+
+    cw.writer(fstream, "}")
+
+    fstream, body = out, fstream.getvalue()
+    fstream.write(pattern.resolve(body))
+    return pattern
+
+
+def write_temperature_row(fstream, n_species, pattern):
+    """Write dTdot/d[X] and dTdot/dT from the species rows of the Jacobian.
+
+    The dense form loops over the matrix. The CSR forms sum only the entries
+    of each variant's pattern, in the same order, which gives the same values.
+    """
+    n = n_species
+
+    def per_variant(write):
+        """Write the CSR form of each variant, write(variant), in Precond."""
+        cw.writer(fstream, "if constexpr (Precond) {")
+        write("p")
+        cw.writer(fstream, "} else {")
+        write("f")
+        cw.writer(fstream, "}")
+
+    def mixture_sums(dehmixdt):
+        cw.writer(fstream, f"for (int k = 0; k < {n}; ++k) {{")
+        cw.writer(fstream, "cmix += c_R[k]*sc[k];")
+        cw.writer(fstream, "dcmixdT += dcRdT[k]*sc[k];")
+        cw.writer(fstream, "ehmix += eh_RT[k]*wdot[k];")
+        if dehmixdt:
+            cw.writer(fstream, dehmixdt)
+        cw.writer(fstream, "}")
+
+    def dehmixdt(variant):
+        for k in range(n):
+            cw.writer(
+                fstream,
+                f"dehmixdT += invT*(c_R[{k}]-eh_RT[{k}])*wdot[{k}] +"
+                f" eh_RT[{k}]*J[{pattern.slot(variant, n, k)}];",
+            )
+
+    # dehmixdT stays in the dense loop: splitting the loop changes how the
+    # compiler evaluates it, and the dense values must not change
     cw.writer(
         fstream,
         "amrex::Real cmix = 0.0, ehmix = 0.0, dcmixdT=0.0, dehmixdT=0.0;",
     )
-    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-    cw.writer(fstream, "cmix += c_R[k]*sc[k];")
-    cw.writer(fstream, "dcmixdT += dcRdT[k]*sc[k];")
-    cw.writer(fstream, "ehmix += eh_RT[k]*wdot[k];")
-    cw.writer(
-        fstream,
-        "dehmixdT += invT*(c_R[k]-eh_RT[k])*wdot[k] +"
-        f" eh_RT[k]*J[{n_species * (n_species + 1)}+k];",
+    cw.writer(fstream, "if constexpr (Csr) {")
+    mixture_sums(None)
+    per_variant(dehmixdt)
+    cw.writer(fstream, "} else {")
+    mixture_sums(
+        f"dehmixdT += invT*(c_R[k]-eh_RT[k])*wdot[k] + eh_RT[k]*J[{n * (n + 1)}+k];"
     )
     cw.writer(fstream, "}")
 
@@ -325,28 +618,44 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
     cw.writer(fstream, "amrex::Real tmp2 = tmp1*tmp3;")
     cw.writer(fstream, "amrex::Real dehmixdc;")
 
-    cw.writer(fstream, cw.comment("dTdot/d[X]"))
-    cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
-    cw.writer(fstream, "dehmixdc = 0.0;")
-    cw.writer(fstream, f"for (int m = 0; m < {n_species}; ++m) {{")
-    cw.writer(fstream, f"dehmixdc += eh_RT[m]*J[k*{n_species + 1}+m];")
-    cw.writer(fstream, "}")
-    cw.writer(
-        fstream,
-        f"J[k*{n_species + 1}+{n_species}] = tmp2*c_R[k] - tmp3*dehmixdc;",
-    )
-    cw.writer(fstream, "}")
+    def temperature_row(variant):
+        # the species entries of each column k, rows in order
+        columns = [[] for _ in range(n)]
+        row_ptr, col_idx, _ = pattern.layout(variant)
+        for m in range(n):
+            for pos in range(row_ptr[m], row_ptr[m + 1]):
+                if col_idx[pos] < n:
+                    columns[col_idx[pos]].append((m, pos))
+        for k in range(n):
+            cw.writer(fstream, "dehmixdc = 0.0;")
+            for m, pos in columns[k]:
+                cw.writer(fstream, f"dehmixdc += eh_RT[{m}]*J[{pos}];")
+            cw.writer(
+                fstream,
+                f"J[{pattern.slot(variant, k, n)}] = tmp2*c_R[{k}] - tmp3*dehmixdc;",
+            )
+        cw.writer(fstream, cw.comment("dTdot/dT"))
+        cw.writer(
+            fstream,
+            f"J[{pattern.slot(variant, n, n)}] = -tmp1 + tmp2*dcmixdT - tmp3*dehmixdT;",
+        )
 
+    cw.writer(fstream, cw.comment("dTdot/d[X]"))
+    cw.writer(fstream, "if constexpr (Csr) {")
+    per_variant(temperature_row)
+    cw.writer(fstream, "} else {")
+    cw.writer(fstream, f"for (int k = 0; k < {n}; ++k) {{")
+    cw.writer(fstream, "dehmixdc = 0.0;")
+    cw.writer(fstream, f"for (int m = 0; m < {n}; ++m) {{")
+    cw.writer(fstream, f"dehmixdc += eh_RT[m]*J[k*{n + 1}+m];")
+    cw.writer(fstream, "}")
+    cw.writer(fstream, f"J[k*{n + 1}+{n}] = tmp2*c_R[k] - tmp3*dehmixdc;")
+    cw.writer(fstream, "}")
     cw.writer(fstream, cw.comment("dTdot/dT"))
     cw.writer(
         fstream,
-        f"J[{n_species * (n_species + 1) + n_species}] = -tmp1 +"
-        " tmp2*dcmixdT - tmp3*dehmixdT;",
+        f"J[{n * (n + 1) + n}] = -tmp1 + tmp2*dcmixdT - tmp3*dehmixdT;",
     )
-    cw.writer(fstream, "#else")
-    cw.writer(fstream, "amrex::Abort();")
-    cw.writer(fstream, "#endif")
-
     cw.writer(fstream, "}")
 
 
@@ -622,12 +931,15 @@ def ajac_reaction_d(
     syms=None,
     tb_names=None,
     log_names=(),
+    pattern=None,
 ):
     """Write jacobian of reaction.
 
     tb_names maps the enhancements that several reactions share to the
     variables that hold them (see cu.shared_enhancements), and log_names
     are those whose logarithm is declared too (see cu.log_enhancements).
+    pattern (a JacobianPattern) records the entries written and names their
+    positions.
     """
     n_species = species_info.n_species
     remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
@@ -672,7 +984,6 @@ def ajac_reaction_d(
     rea_dict = OrderedDict()
     pro_dict = OrderedDict()
     all_dict = OrderedDict()
-    all_wqss_dict = OrderedDict()
     sum_nuk = 0
     all_reactants = copy.deepcopy(reaction.reactants)
     all_products = copy.deepcopy(reaction.products)
@@ -715,22 +1026,6 @@ def ajac_reaction_d(
         elif species_info.all_species_list[k] in reaction.orders:
             sp = species_info.all_species_list[k]
             all_dict[k] = (sp, 0)
-
-    # Build the dict including qss species
-    for k in range(len(species_info.all_species_list)):
-        if k in rea_dict and k in pro_dict:
-            sr, nur = rea_dict[k]
-            sp, nup = pro_dict[k]
-            all_wqss_dict[k] = (sr, nup - nur)
-        elif k in rea_dict:
-            sr, nur = rea_dict[k]
-            all_wqss_dict[k] = (sr, -nur)
-        elif k in pro_dict:
-            sp, nup = pro_dict[k]
-            all_wqss_dict[k] = (sp, nup)
-        elif species_info.all_species_list[k] in reaction.orders:
-            sp = species_info.all_species_list[k]
-            all_wqss_dict[k] = (sp, 0)
 
     sorted_reactants = sorted(rea_dict.values())
     sorted_products = sorted(pro_dict.values())
@@ -1085,17 +1380,30 @@ def ajac_reaction_d(
 
     if falloff:
         # the approximation (Precond) leaves out the falloff's dependence on
-        # the concentrations
-        cw.writer(
-            fstream,
-            "dcdc_fac = Precond ? 0.0 : q/alpha*(1.0/(Pr+1.0) + dlnFdlnPr);",
-        )
+        # the concentrations: only the other branches use dcdc_fac
+        cw.writer(fstream, "dcdc_fac = q/alpha*(1.0/(Pr+1.0) + dlnFdlnPr);")
     # elif has_alpha:
     #    cw.writer(fstream,'dcdc_fac = q_nocor;')
 
     if has_alpha or falloff:
-        # the approximation always takes the consP == 0 form
-        cw.writer(fstream, "if (!Precond && consP == 1) {")
+        # the approximation always takes the consP == 0 form, without the
+        # falloff's dependence on the concentrations: then only the mass action
+        if falloff:
+            cw.writer(fstream, "if constexpr (Precond) {")
+            ajac_mass_action_d(
+                fstream,
+                mechanism,
+                species_info,
+                reaction,
+                (sorted_reactants, sorted_products, rea_dict, pro_dict, all_dict),
+                remove_forward,
+                syms,
+                pattern.entry,
+                "p",
+            )
+            cw.writer(fstream, "} else if (consP == 1) {")
+        else:
+            cw.writer(fstream, "if (!Precond && consP == 1) {")
 
         for k in range(n_species):
             dqdc_s = denhancement_d(mechanism, species_info, reaction, k, True)
@@ -1132,7 +1440,7 @@ def ajac_reaction_d(
                 for m in sorted(all_dict.keys()):
                     if all_dict[m][1] != 0:
                         s1 = (
-                            f"J[{k * (n_species + 1) + m}] +="
+                            f"{pattern.entry(k, m, 'f')} +="
                             f" {all_dict[m][1]:.15g} * dqdci;"
                         )
                         s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
@@ -1180,9 +1488,14 @@ def ajac_reaction_d(
                 cw.writer(fstream, f"dqdc[{k}] = 0.0;")
 
         cw.writer(fstream, f"for (int k=0; k<{n_species}; k++) {{")
+        # the approximation runs this loop unless the reaction falls off
+        variants = "f" if falloff else "fp"
         for m in sorted(all_dict.keys()):
             if all_dict[m][1] != 0:
-                s1 = f"J[{n_species + 1}*k+{m}] += {all_dict[m][1]:.15g} * dqdc[k];"
+                s1 = (
+                    f"{pattern.row_entry(m, variants)} +="
+                    f" {all_dict[m][1]:.15g} * dqdc[k];"
+                )
                 s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
                 cw.writer(fstream, s1)
         cw.writer(fstream, "}")
@@ -1192,7 +1505,7 @@ def ajac_reaction_d(
         for m in sorted(all_dict.keys()):
             if all_dict[m][1] != 0:
                 s1 = (
-                    f"J[{n_species * (n_species + 1) + m}] +="
+                    f"{pattern.entry(n_species, m)} +="
                     f" {all_dict[m][1]:.15g} * dqdT;"
                     + cw.comment(f"dwdot[{all_dict[m][0]}]/dT")
                 )
@@ -1200,52 +1513,76 @@ def ajac_reaction_d(
                 cw.writer(fstream, s1)
 
     else:
-        for k in range(n_species):
-            dqdc_s = dqdc_d(
-                fstream,
-                mechanism,
-                species_info,
-                reaction,
-                sorted_reactants,
-                sorted_products,
-                rea_dict,
-                pro_dict,
-                "",
-                k,
-                remove_forward,
-                reaction.orders,
-                syms,
-            )
-            if dqdc_s:
-                cw.writer(fstream, f"dqdci = {dqdc_s};")
-                if (
-                    reaction.reversible
-                    or k in rea_dict
-                    or species_info.all_species_list[k] in reaction.orders
-                ):
-                    for m in sorted(all_dict.keys()):
-                        if all_dict[m][1] != 0:
-                            s1 = (
-                                f"J[{k * (n_species + 1) + m}] +="
-                                f" {all_wqss_dict[m][1]:.15g} * dqdci;"
-                            )
-                            s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
-                            s2 = cw.comment(
-                                f"dwdot[{all_wqss_dict[m][0]}]/d[{all_wqss_dict[k][0]}]"
-                            )
-                            cw.writer(fstream, s1.ljust(30) + s2)
+        ajac_mass_action_d(
+            fstream,
+            mechanism,
+            species_info,
+            reaction,
+            (sorted_reactants, sorted_products, rea_dict, pro_dict, all_dict),
+            remove_forward,
+            syms,
+            pattern.entry,
+            "fp",
+        )
         for m in sorted(all_dict.keys()):
             if all_dict[m][1] != 0:
-                s1 = (
-                    f"J[{n_species * (n_species + 1) + m}] +="
-                    f" {all_dict[m][1]:.15g} * dqdT;"
-                )
+                s1 = f"{pattern.entry(n_species, m)} += {all_dict[m][1]:.15g} * dqdT;"
                 s1 = (
                     s1.replace("+= 1 *", "+=")
                     .replace("+= -1 *", "-=")
                     .replace("+= -1 *", "-=")
                 )
                 s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/dT")
+                cw.writer(fstream, s1.ljust(30) + s2)
+
+
+def ajac_mass_action_d(
+    fstream,
+    mechanism,
+    species_info,
+    reaction,
+    species,
+    remove_forward,
+    syms,
+    entry,
+    variants,
+):
+    """Write the mass-action part of a reaction's dwdot/d[X].
+
+    It is the whole dwdot/d[X] of a reaction without third body, and the
+    Precond one of a falloff: k_f and k_r already hold the blending, so this
+    is the Jacobian without the blending's dependence on the concentrations.
+    species are the reaction's sorted_reactants, sorted_products, rea_dict,
+    pro_dict and all_dict (see ajac_reaction_d); entry(k, m, variants) names
+    the entries the variants write (JacobianPattern.entry).
+    """
+    sorted_reactants, sorted_products, rea_dict, pro_dict, all_dict = species
+    n_species = species_info.n_species
+    for k in range(n_species):
+        dqdc_s = dqdc_d(
+            fstream,
+            mechanism,
+            species_info,
+            reaction,
+            sorted_reactants,
+            sorted_products,
+            rea_dict,
+            pro_dict,
+            "",
+            k,
+            remove_forward,
+            reaction.orders,
+            syms,
+        )
+        if not dqdc_s:
+            continue
+        symb_k = species_info.all_species_list[k]
+        cw.writer(fstream, f"dqdci = {dqdc_s};")
+        for m in sorted(all_dict.keys()):
+            if all_dict[m][1] != 0:
+                s1 = f"{entry(k, m, variants)} += {all_dict[m][1]:.15g} * dqdci;"
+                s1 = s1.replace("+= 1 *", "+=").replace("+= -1 *", "-=")
+                s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/d[{symb_k}]")
                 cw.writer(fstream, s1.ljust(30) + s2)
 
 
