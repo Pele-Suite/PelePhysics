@@ -438,7 +438,23 @@ The same series of tests are performed for a mixture of n-dodecane and air (see 
 Current Limitations
 -------------------
 
-Note that currently, all sparse operations rely on an Analytical Jacobian. This AJ is provided via the chemistry routines dumped by the CEPTR code. Those routines are generated in a pre-processing step, when the sparsity pattern of the AJ is still unknown. As such, all entries of the AJ are computed at all times, and when a sparsity solver is chosen, the AJ is in fact "sparsified" to take advantage of the sparse linear algebra. The "sparsification" process involves a series of loop in the cpp that takes a significant amount of the CPU time most of the time. However, it is always good to verify that this is the case. `AMREX`'s ``TINY_PROFILER`` features is a handy tool to do so.
+Note that currently, all sparse operations rely on an Analytical Jacobian. This AJ is provided via the chemistry routines dumped by the CEPTR code. Most entries of a chemical Jacobian are zero, whatever the state, because most species take part in only a few reactions. CEPTR records the entries each Jacobian can hold (its structural sparsity pattern, with the diagonal, the temperature row and the temperature column always included) when it generates the code. One pattern serves both ``consP`` values. The QSS mechanisms' symbolic Jacobians are not recorded: their ``SPARSITY_*`` functions take the nonzeros of one evaluation, and their ``aJacobian_csr`` aborts.
+
+The patterns and the sparse Jacobians are written in compressed sparse row (CSR) form, the layout most sparse solvers take. It stores only the entries in the pattern, in three arrays:
+
+- the values, row after row, with the entries of each row in increasing column order;
+- ``col_idx``, the column of each value;
+- ``row_ptr``, of :math:`n+1` entries for :math:`n` rows: the values of row :math:`i` are entries ``row_ptr[i]`` to ``row_ptr[i+1]-1``, so ``row_ptr[0]`` is 0 and ``row_ptr[n]`` is the number of entries.
+
+For example, the matrix
+
+.. math::
+
+   \begin{pmatrix} a & 0 & b \\ 0 & c & 0 \\ d & 0 & e \end{pmatrix}
+
+has the values :math:`(a, b, c, d, e)`, ``col_idx`` :math:`(0, 2, 1, 0, 2)` and ``row_ptr`` :math:`(0, 2, 3, 5)`. Indices start at 0. In the Jacobians, the rows are ``dwdot[k]/dt`` then ``dTdot`` and the columns ``d/d[k]`` then ``d/dT``, so :math:`n` is ``NUM_SPECIES+1``.
+
+Each mechanism provides ``aJacobian_csr_pattern`` and ``aJacobian_precond_csr_pattern``, which give ``row_ptr`` and ``col_idx`` (``NUM_JAC_ENTRIES`` and ``NUM_PRECOND_JAC_ENTRIES`` entries), and ``aJacobian_csr`` and ``aJacobian_precond_csr``, which compute only those values. The ``SPARSITY_*`` functions build the patterns the sparse solvers use from them. The reactors do not use the CSR functions yet: when a sparse solver is chosen, the dense AJ is computed and then "sparsified", a series of loops in the cpp that can take a significant amount of the CPU time. It is always good to verify whether this is the case. `AMREX`'s ``TINY_PROFILER`` features is a handy tool to do so.
 
 .. _sec:subssubsTricks:
 
