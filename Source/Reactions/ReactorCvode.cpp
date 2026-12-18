@@ -1,5 +1,6 @@
 #include "ReactorCvode.H"
 
+#include <algorithm>
 #include <iostream>
 #include <iomanip>
 
@@ -27,6 +28,65 @@ printCSRPattern(const int* a_rowCount, const int* a_colIdx, const int a_base)
   }
   return counter;
 }
+
+// CVODE's counters summed over the cells integrated one at a time (CPU):
+// CVodeReInit resets them for each cell, so print_final_stats alone shows
+// the last cell's
+struct CellStats
+{
+  long ncells = 0;
+  long nst = 0, netf = 0, nfe = 0, nni = 0, ncfn = 0;
+  long nsetups = 0, nje = 0, nfeLS = 0;
+  long nst_min = 0, nst_max = 0;
+
+  void add(void* cvode_mem, const bool ls)
+  {
+    long c_nst = 0, c_netf = 0, c_nfe = 0, c_nni = 0, c_ncfn = 0;
+    CVodeGetNumSteps(cvode_mem, &c_nst);
+    CVodeGetNumErrTestFails(cvode_mem, &c_netf);
+    CVodeGetNumRhsEvals(cvode_mem, &c_nfe);
+    CVodeGetNumNonlinSolvIters(cvode_mem, &c_nni);
+    CVodeGetNumNonlinSolvConvFails(cvode_mem, &c_ncfn);
+    if (ls) {
+      long c_nsetups = 0, c_nje = 0, c_nfeLS = 0;
+      CVodeGetNumLinSolvSetups(cvode_mem, &c_nsetups);
+      CVodeGetNumJacEvals(cvode_mem, &c_nje);
+      CVodeGetNumLinRhsEvals(cvode_mem, &c_nfeLS);
+      nsetups += c_nsetups;
+      nje += c_nje;
+      nfeLS += c_nfeLS;
+    }
+    nst_min = ncells == 0 ? c_nst : std::min(nst_min, c_nst);
+    nst_max = std::max(nst_max, c_nst);
+    ++ncells;
+    nst += c_nst;
+    netf += c_netf;
+    nfe += c_nfe;
+    nni += c_nni;
+    ncfn += c_ncfn;
+  }
+
+  void print() const
+  {
+    if (ncells == 0) {
+      return;
+    }
+    const auto mean = [this](const long v) {
+      return static_cast<double>(v) / static_cast<double>(ncells);
+    };
+    amrex::Print()
+      << "CVODE statistics over " << ncells << " cells (total, mean a cell):\n"
+      << "  steps                " << nst << "  " << mean(nst) << " (min "
+      << nst_min << ", max " << nst_max << ")\n"
+      << "  error test failures  " << netf << "  " << mean(netf) << "\n"
+      << "  RHS evaluations      " << nfe << "  " << mean(nfe) << "\n"
+      << "  Newton iterations    " << nni << "  " << mean(nni) << "\n"
+      << "  Newton conv. fails   " << ncfn << "  " << mean(ncfn) << "\n"
+      << "  linear setups        " << nsetups << "  " << mean(nsetups) << "\n"
+      << "  Jacobian evaluations " << nje << "  " << mean(nje) << "\n"
+      << "  RHS evals for J (FD) " << nfeLS << "  " << mean(nfeLS) << "\n";
+  }
+};
 } // namespace
 #endif
 
@@ -1423,9 +1483,10 @@ ReactorCvode::react(
   const auto captured_reactor_type = m_reactor_type;
   const auto captured_clean_init_massfrac = m_clean_init_massfrac;
   const auto* const self = this;
+  CellStats stats;
   ParallelFor(
-    box, [=, &CvodeActual_time_final] AMREX_GPU_DEVICE(
-           int i, int j, int k) noexcept {
+    box, [=, &CvodeActual_time_final,
+          &stats] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
       if (mask(i, j, k) != -1) {
 
         amrex::Real* yvec_d = N_VGetArrayPointer(y);
@@ -1467,6 +1528,9 @@ ReactorCvode::react(
           CVodeGetNumLinRhsEvals(cvode_mem, &nfeLS);
         }
         const long int nfe_tot = nfe + nfeLS;
+        if (udata->verbose > 1) {
+          stats.add(cvode_mem, LS != nullptr);
+        }
 
         utils::box_unflatten<Ordering>(
           icell, i, j, k, ncells, captured_reactor_type,
@@ -1494,9 +1558,7 @@ ReactorCvode::react(
 
   // cppcheck-suppress knownConditionTrueFalse
   if ((udata->verbose > 1) && (omp_thread == 0)) {
-    amrex::Print() << "Additional verbose info --\n";
-    print_final_stats(cvode_mem, LS != nullptr);
-    amrex::Print() << "\n -------------------------------------\n";
+    stats.print();
   }
 
 #ifdef MOD_REACTOR
