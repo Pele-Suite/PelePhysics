@@ -179,6 +179,12 @@ function(pele_physics_lib target)
     target_link_libraries(${target} PUBLIC sundials_nveccuda sundials_sunlinsolcusolversp
                                            sundials_sunmatrixcusparse)
     setup_target_for_cuda_compilation(${target})
+    # The mechanisms' constants in the instructions, not in the optimizer's
+    # constant bank, which the large mechanisms' kernels overflow (nvlink:
+    # "uses too much data for compiler-generated constants"); as
+    # Make.PelePhysics, PeleC and PeleLMeX build
+    target_compile_options(${target} PUBLIC
+      "$<$<COMPILE_LANGUAGE:CUDA>:-Xptxas=--disable-optimizer-constants>")
   elseif(AMReX_GPU_BACKEND STREQUAL "HIP")
     target_link_libraries(${target} PUBLIC sundials_nvechip)
   elseif(AMReX_GPU_BACKEND STREQUAL "SYCL")
