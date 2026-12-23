@@ -1,6 +1,7 @@
 #include "ReactorCvode.H"
 
 #include <algorithm>
+#include <limits>
 #include <iostream>
 #include <iomanip>
 
@@ -37,26 +38,24 @@ struct CellStats
   long ncells = 0;
   long nst = 0, netf = 0, nfe = 0, nni = 0, ncfn = 0;
   long nsetups = 0, nje = 0, nfeLS = 0;
-  long nst_min = 0, nst_max = 0;
+  long nst_min = std::numeric_limits<long>::max(), nst_max = 0;
 
-  void add(void* cvode_mem, const bool ls)
+  // nfe and nfeLS as the caller has them
+  void add(void* cvode_mem, const long c_nfe, const long c_nfeLS, const bool ls)
   {
-    long c_nst = 0, c_netf = 0, c_nfe = 0, c_nni = 0, c_ncfn = 0;
+    long c_nst = 0, c_netf = 0, c_nni = 0, c_ncfn = 0;
     CVodeGetNumSteps(cvode_mem, &c_nst);
     CVodeGetNumErrTestFails(cvode_mem, &c_netf);
-    CVodeGetNumRhsEvals(cvode_mem, &c_nfe);
-    CVodeGetNumNonlinSolvIters(cvode_mem, &c_nni);
-    CVodeGetNumNonlinSolvConvFails(cvode_mem, &c_ncfn);
+    CVodeGetNonlinSolvStats(cvode_mem, &c_nni, &c_ncfn);
     if (ls) {
-      long c_nsetups = 0, c_nje = 0, c_nfeLS = 0;
+      long c_nsetups = 0, c_nje = 0;
       CVodeGetNumLinSolvSetups(cvode_mem, &c_nsetups);
       CVodeGetNumJacEvals(cvode_mem, &c_nje);
-      CVodeGetNumLinRhsEvals(cvode_mem, &c_nfeLS);
       nsetups += c_nsetups;
       nje += c_nje;
       nfeLS += c_nfeLS;
     }
-    nst_min = ncells == 0 ? c_nst : std::min(nst_min, c_nst);
+    nst_min = std::min(nst_min, c_nst);
     nst_max = std::max(nst_max, c_nst);
     ++ncells;
     nst += c_nst;
@@ -1529,7 +1528,7 @@ ReactorCvode::react(
         }
         const long int nfe_tot = nfe + nfeLS;
         if (udata->verbose > 1) {
-          stats.add(cvode_mem, LS != nullptr);
+          stats.add(cvode_mem, nfe, nfeLS, LS != nullptr);
         }
 
         utils::box_unflatten<Ordering>(
