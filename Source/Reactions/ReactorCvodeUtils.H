@@ -269,7 +269,6 @@ fKernelComputeAJsys(
   const int* csr_col_index_d,
   amrex::Real* csr_val_arg)
 {
-
   int jac_offset = ncell * NNZ;
   const amrex::Real* csr_jac_cell = csr_jac_d + jac_offset;
   amrex::Real* csr_val_cell = csr_val_arg + jac_offset;

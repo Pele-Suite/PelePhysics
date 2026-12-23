@@ -27,7 +27,7 @@ Precond(
   auto nbBlocks = udata->nbBlocks;
   auto csr_val_d = udata->csr_val_d;
   // the kernels take the device pointers themselves: udata is in host memory
-  auto* csr_jac_d = udata->csr_jac_d;
+  amrex::Real* csr_jac_d = udata->csr_jac_d;
   const int* csr_row_count_d = udata->csr_row_count_d;
   const int* csr_col_index_d = udata->csr_col_index_d;
   auto NNZ = udata->NNZ;
