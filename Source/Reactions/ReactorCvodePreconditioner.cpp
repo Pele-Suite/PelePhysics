@@ -26,6 +26,10 @@ Precond(
   auto nbThreads = udata->nbThreads;
   auto nbBlocks = udata->nbBlocks;
   auto csr_val_d = udata->csr_val_d;
+  // the kernels take the device pointers themselves: udata is in host memory
+  amrex::Real* csr_jac_d = udata->csr_jac_d;
+  const int* csr_row_count_d = udata->csr_row_count_d;
+  const int* csr_col_index_d = udata->csr_col_index_d;
   auto NNZ = udata->NNZ;
   auto react_type = udata->reactor_type;
 
@@ -39,7 +43,9 @@ Precond(
           for (int icell = blockDim.x * blockIdx.x + threadIdx.x,
                    stride = blockDim.x * gridDim.x;
                icell < ncells; icell += stride) {
-            fKernelComputeAJsys(icell, NNZ, gamma, user_data, u_d, csr_val_d);
+            fKernelComputeAJsys(
+              icell, NNZ, gamma, csr_jac_d, csr_row_count_d, csr_col_index_d,
+              csr_val_d);
           }
         });
     *jcurPtr = SUNFALSE;
@@ -52,7 +58,8 @@ Precond(
                    stride = blockDim.x * gridDim.x;
                icell < ncells; icell += stride) {
             fKernelComputeallAJ(
-              icell, NNZ, react_type, gamma, user_data, u_d, csr_val_d);
+              icell, NNZ, react_type, gamma, csr_jac_d, csr_row_count_d,
+              csr_col_index_d, u_d, csr_val_d);
           }
         });
     *jcurPtr = SUNTRUE;

@@ -195,15 +195,13 @@ fKernelComputeallAJ(
   int NNZ,
   int reactor_type,
   amrex::Real gamma,
-  void* user_data,
+  amrex::Real* csr_jac_d,
+  const int* csr_row_count_d,
+  const int* csr_col_index_d,
   amrex::Real* u_d,
   amrex::Real* csr_val_arg)
 {
-  CVODEUserData* udata = static_cast<CVODEUserData*>(user_data);
   int neqs = NUM_SPECIES + 1;
-  auto csr_jac_d = udata->csr_jac_d;
-  auto csr_row_count_d = udata->csr_row_count_d;
-  auto csr_col_index_d = udata->csr_col_index_d;
 
   amrex::GpuArray<amrex::Real, NUM_SPECIES> activity{0.0};
   amrex::GpuArray<amrex::Real, (NUM_SPECIES + 1) * (NUM_SPECIES + 1)> Jmat_pt{
@@ -266,17 +264,13 @@ fKernelComputeAJsys(
   int ncell,
   int NNZ,
   amrex::Real gamma,
-  void* user_data,
-  amrex::Real* u_d,
+  const amrex::Real* csr_jac_d,
+  const int* csr_row_count_d,
+  const int* csr_col_index_d,
   amrex::Real* csr_val_arg)
 {
-  CVODEUserData* udata = static_cast<CVODEUserData*>(user_data);
-  auto csr_jac_d = udata->csr_jac_d;
-  auto csr_row_count_d = udata->csr_row_count_d;
-  auto csr_col_index_d = udata->csr_col_index_d;
-
   int jac_offset = ncell * NNZ;
-  amrex::Real* csr_jac_cell = csr_jac_d + jac_offset;
+  const amrex::Real* csr_jac_cell = csr_jac_d + jac_offset;
   amrex::Real* csr_val_cell = csr_val_arg + jac_offset;
 
   for (int i = 1; i < NUM_SPECIES + 2; i++) {
