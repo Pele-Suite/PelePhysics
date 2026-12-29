@@ -10,8 +10,6 @@
 #include "DiagFilter.H"
 #include "Factory.H"
 
-struct DiagBinsND;
-
 class DiagBase : public pele::physics::Factory<DiagBase>
 {
 public:
@@ -86,14 +84,6 @@ public:
     int a_comp,
     bool a_positive = false);
 
-  // Set the ranges of a_bins taken from the data, a_vars being its variables
-  static void setRangesFromData(
-    DiagBinsND& a_bins,
-    const amrex::Vector<std::string>& a_vars,
-    const amrex::Vector<const amrex::MultiFab*>& a_state,
-    const amrex::Vector<std::string>& a_stateVar,
-    const amrex::Vector<LevelCells>& a_cells);
-
 protected:
   // Output name for the current call: the file prefix with the step number
   // (int) or the time (per)
@@ -126,14 +116,26 @@ protected:
 // no bin.
 struct DiagBins
 {
+  int comp{-1}; // The variable's component in the state
   int nBins{-1};
   amrex::Real low{0.0};
   amrex::Real high{0.0};
   bool fromData{true};
   bool logScale{false};
-  // Lower bound and bin width, in the logarithm with logScale
+  // Lower bound and bin width of the coordinate, in which the widths are equal
   amrex::Real origin{0.0};
   amrex::Real width{0.0};
+
+  // The coordinate of a value: its logarithm with logScale
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+  toCoord(amrex::Real a_v) const noexcept
+  {
+    return logScale ? std::log(a_v) : a_v;
+  }
+  amrex::Real fromCoord(amrex::Real a_x) const noexcept
+  {
+    return logScale ? std::exp(a_x) : a_x;
+  }
 
   // Set the range (> 0 with logScale), nBins and logScale being set. One
   // without width (a uniform variable) is widened around its value, or no cell
@@ -144,8 +146,7 @@ struct DiagBins
   // Centre of bin a_n: with logScale, the geometric mean of its bounds
   amrex::Real center(int a_n) const noexcept
   {
-    const amrex::Real x = origin + (a_n + 0.5) * width;
-    return logScale ? std::exp(x) : x;
+    return fromCoord(origin + (a_n + 0.5) * width);
   }
 
   // Width of bin a_n in the variable itself
@@ -163,30 +164,29 @@ struct DiagBins
     // Written so that NaN, for which every comparison is false, also gives -1.
     // On a_v and not on its logarithm, whose rounding can differ on the device
     if (a_v >= low && a_v <= high) {
-      const amrex::Real x = ((logScale ? std::log(a_v) : a_v) - origin) / width;
+      const amrex::Real x = (toCoord(a_v) - origin) / width;
       return amrex::Clamp(static_cast<int>(x), 0, nBins - 1);
     }
     return -1;
   }
 };
 
-// The bins of a DiagBinsND on the device: the bin of a cell from the values
-// of its binned variables
+// The bins of a DiagBinsND on the device
 struct DiagBinsView
 {
   const DiagBins* bins{nullptr};
   int ndim{0};
 
-  // Bin of the values a_value(d), d < ndim (the first variable's bin
-  // fastest), -1 when one of them is outside its range
-  template <typename F>
+  // Bin of cell (i, j, k) of the state (the first variable's bin fastest), -1
+  // when one of the variables is outside its range
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE int
-  index(const F& a_value) const noexcept
+  index(amrex::Array4<const amrex::Real> const& a_state, int i, int j, int k)
+    const noexcept
   {
     int bin = 0;
     int stride = 1;
     for (int d = 0; d < ndim; ++d) {
-      const int b = bins[d].index(a_value(d));
+      const int b = bins[d].index(a_state(i, j, k, bins[d].comp));
       if (b < 0) {
         return -1;
       }
@@ -198,7 +198,10 @@ struct DiagBinsView
 };
 
 // Bins over any number of variables: the product of one DiagBins per
-// variable, flattened with the first variable's bin fastest. Options:
+// variable, flattened with the first variable's bin fastest. The files have a
+// row per bin in that order and, with several variables, a blank line after
+// each block of the first one's bins (for gnuplot's splot). Options, after the
+// names of the variables:
 //   nBins = n | n_1 ... n_ndim   bins of every variable, or of each
 //   range = lo_1 hi_1 ... lo_ndim hi_ndim
 //                                [OPT, DEF=min/max over the processed cells]
@@ -207,10 +210,22 @@ struct DiagBinsView
 //                                default range is then that of the values > 0
 struct DiagBinsND
 {
-  amrex::Vector<DiagBins> dims;
+  amrex::Vector<std::string> names; // The variables
+  amrex::Vector<DiagBins> dims;     // Their bins
 
-  // Read nBins and range for a_ndim variables
-  void init(const amrex::ParmParse& a_pp, int a_ndim);
+  // Read the variables, given by one of the options a_key (one variable) and
+  // a_listKey (any number), and the options above
+  void init(
+    const amrex::ParmParse& a_pp,
+    const std::string& a_key,
+    const std::string& a_listKey);
+
+  // Set the ranges taken from the data (the cells kept by a_cells) and copy the
+  // bins to the device; the view is valid until the next call
+  DiagBinsView prepare(
+    const amrex::Vector<const amrex::MultiFab*>& a_state,
+    const amrex::Vector<std::string>& a_stateVar,
+    const amrex::Vector<DiagBase::LevelCells>& a_cells);
 
   int ndim() const { return static_cast<int>(dims.size()); }
 
@@ -224,13 +239,8 @@ struct DiagBinsND
   // Bin a_bin's bin of variable a_d
   int dimIndex(int a_bin, int a_d) const;
 
-  // Whether bin a_bin is the last of a block of variable 0's bins, followed
-  // by a blank line in the files (for gnuplot's splot)
+  // Whether a blank line follows bin a_bin in the files
   bool endOfBlock(int a_bin) const;
-
-  // Copy the bins (their ranges set) to the device; the view is valid until
-  // the next upload
-  DiagBinsView upload();
 
 private:
   amrex::Gpu::DeviceVector<DiagBins> m_dims_d;

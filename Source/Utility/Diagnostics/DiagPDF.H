@@ -6,16 +6,14 @@
 // PDF, joint over any number of variables, written to <file>.dat. Options,
 // after the usual int, file and filters:
 //
-//   field_names = <f>...   the variables (field_name = <f> for one)
+//   field_names = <f>...     the variables (field_name = <f> for one)
 //   nBins, range, log_scale  their bins (see DiagBinsND)
-//   normalized = 0|1       [OPT, DEF=1] integral of the PDF is 1
-//   volume_weighted = 0|1  [OPT, DEF=1] cells count by their fluid volume
+//   normalized = 0|1         [OPT, DEF=1] integral of the PDF is 1
+//   volume_weighted = 0|1    [OPT, DEF=1] cells count by their fluid volume
 //
-// One row per bin: the bin centre of each variable, then the PDF (the
-// weight in the bin over the bin's volume in the variables' space, and over
-// the total weight when normalized). With several variables the first one's
-// bin is the fastest, and a blank line ends each block of its bins (for
-// gnuplot's splot).
+// One row per bin, in DiagBinsND's order: the bin centre of each variable, then
+// the PDF (the weight in the bin over the bin's volume in the variables' space,
+// and over the total weight when normalized).
 class DiagPDF : public DiagBase::Register<DiagPDF>
 {
 public:
@@ -48,10 +46,9 @@ private:
     const amrex::Vector<amrex::Real>& a_pdf,
     const amrex::Real& a_sum);
 
-  amrex::Vector<std::string> m_fieldNames; // Binned variables
-  DiagBinsND m_bins;                       // Their bins
-  int m_normalized{1};                     // Normalized ?
-  int m_volWeighted{1};                    // Volume weighted ?
+  DiagBinsND m_bins;    // The variables and their bins
+  int m_normalized{1};  // Normalized ?
+  int m_volWeighted{1}; // Volume weighted ?
 };
 
 #endif

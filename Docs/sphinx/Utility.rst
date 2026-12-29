@@ -561,6 +561,25 @@ The following provide examples for each diagnostic in PeleLMeX (in PeleC, all di
     peleLM.pdfTest.range = 0.0 2.0                                  # [OPT, DEF=min/max over the kept cells] Specify the range of the PDF
     peleLM.pdfTest.field_name = x_velocity                          # Variable of interest
 
+    peleLM.summary.type = DiagSummary                               # Diagnostic type
+    peleLM.summary.file = summary                                   # Output file prefix (summary.csv)
+    peleLM.summary.int  = 1                                         # Frequency (as step #) for performing the diagnostic
+    peleLM.summary.integrals = density rhoh rho.Y(*)                # [OPT] Variables to integrate over the volume; (*) stands for each species
+    peleLM.summary.extrema = density temp Y(*)                      # [OPT] Variables whose min and max are written
+    peleLM.summary.norms = x_velocity                               # [OPT] Variables whose L1, L2 and Linf norms are written (e.g. an error field)
+
+    peleLM.isoT.type = DiagIsosurface                               # Diagnostic type
+    peleLM.isoT.file = isoT1500                                     # Output file prefix
+    peleLM.isoT.int  = 5                                            # Frequency (as step #) for performing the diagnostic
+    peleLM.isoT.field_name = temp                                   # Variable defining the iso-surface
+    peleLM.isoT.value = 1500.0                                      # Iso-value
+    peleLM.isoT.field_names = HeatRelease Y(OH)                     # [OPT, DEF=None] Variables interpolated onto the surface (field_name is always included)
+    peleLM.isoT.format = XDMF                                       # [OPT, DEF=XDMF] Surface output format: XDMF, MEF or None
+    peleLM.isoT.write_measure = 1                                   # [OPT, DEF=1] Append step, time, area (3D) or length (2D) and element count to <file>_measure.dat
+    peleLM.isoT.filters = lowZ                                      # [OPT, DEF=None] List of filters
+    peleLM.isoT.lowZ.field_name = z                                 # Filter field
+    peleLM.isoT.lowZ.value_less = 0.01                              # Filter definition : value_greater, value_less, value_inrange
+
 For joint statistics, ``DiagPDF`` takes ``field_names`` and ``DiagConditional`` takes ``condition_field_names``, each
 a list of any number of variables. ``nBins`` then takes one value for every variable, or one per variable, and
 ``range`` two values per variable (without it, each variable's bins span its min/max, or a small range around its
@@ -588,25 +607,6 @@ The bin centres are geometric, and the PDF is still per unit of the variable, no
     peleLM.condZC.condition_field_names = mixture_fraction progress_variable # Conditioning variables
     peleLM.condZC.nBins = 40 20
     peleLM.condZC.field_names = HeatRelease I_R(CH4)
-
-    peleLM.summary.type = DiagSummary                               # Diagnostic type
-    peleLM.summary.file = summary                                   # Output file prefix (summary.csv)
-    peleLM.summary.int  = 1                                         # Frequency (as step #) for performing the diagnostic
-    peleLM.summary.integrals = density rhoh rho.Y(*)                # [OPT] Variables to integrate over the volume; (*) stands for each species
-    peleLM.summary.extrema = density temp Y(*)                      # [OPT] Variables whose min and max are written
-    peleLM.summary.norms = x_velocity                               # [OPT] Variables whose L1, L2 and Linf norms are written (e.g. an error field)
-
-    peleLM.isoT.type = DiagIsosurface                               # Diagnostic type
-    peleLM.isoT.file = isoT1500                                     # Output file prefix
-    peleLM.isoT.int  = 5                                            # Frequency (as step #) for performing the diagnostic
-    peleLM.isoT.field_name = temp                                   # Variable defining the iso-surface
-    peleLM.isoT.value = 1500.0                                      # Iso-value
-    peleLM.isoT.field_names = HeatRelease Y(OH)                     # [OPT, DEF=None] Variables interpolated onto the surface (field_name is always included)
-    peleLM.isoT.format = XDMF                                       # [OPT, DEF=XDMF] Surface output format: XDMF, MEF or None
-    peleLM.isoT.write_measure = 1                                   # [OPT, DEF=1] Append step, time, area (3D) or length (2D) and element count to <file>_measure.dat
-    peleLM.isoT.filters = lowZ                                      # [OPT, DEF=None] List of filters
-    peleLM.isoT.lowZ.field_name = z                                 # Filter field
-    peleLM.isoT.lowZ.value_less = 0.01                              # Filter definition : value_greater, value_less, value_inrange
 
 The ``DiagSummary`` file has the columns ``iter``, ``time``, then ``int_<var>``, ``min_<var>`` and ``max_<var>``,
 and ``L1_<var>``, ``L2_<var>`` and ``Linf_<var>``, at full precision. A variable that is not finite (NaN or Inf)

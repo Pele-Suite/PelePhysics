@@ -12,15 +12,11 @@
 //   field_names = <f>...            the fields
 //   conditional_type = Average | Integral | Sum
 //
-// One row per bin. With several conditioning variables the first one's bin
-// is the fastest, a blank line ends each block of its bins (for gnuplot's
-// splot), and each row starts with the bin centre of each variable
-// (BinCenter_<c>). Average: then the mean of each conditioning variable in
-// the bin, its volume and each field's mean and standard deviation.
-// Integral (Sum): then the integral (sum) of each conditioning variable and
-// of each field over the bin. With one conditioning variable the columns
-// are those of before (BinCenter, <c>, Volume, ... for Average; <c>, ...
-// for Integral and Sum).
+// One row per bin, in DiagBinsND's order. Average: the bin centre of each
+// conditioning variable (BinCenter_<c>, or BinCenter for one variable), its
+// mean in the bin (<c>), the bin's volume, and each field's mean and standard
+// deviation. Integral (Sum): the bin centres (with several variables only),
+// then the integral (sum) of each conditioning variable and field in the bin.
 class DiagConditional : public DiagBase::Register<DiagConditional>
 {
 public:
@@ -40,20 +36,32 @@ public:
 
   void close() override {}
 
-  // Per bin, in one buffer (see the offsets): the weighted sums of the
-  // fields (cond) and of their squares (condSq, Average only), of each
-  // conditioning variable (condAbs) and of the weights (condVol). The weight
-  // is the fluid volume, or 1 for Sum. Averages per bin for Average.
+  // Per bin, in one buffer: the weighted sums of the fields (cond), of the
+  // conditioning variables (condAbs) and, for Average only, of the fields'
+  // squares (condSq) and of the weights (condVol). The weight is the fluid
+  // volume, or 1 for Sum. Average divides all but condVol by it.
   struct Data
   {
     amrex::Vector<amrex::Real> buffer;
     int nBins{0};
     int nFields{0};
     int nCond{0};
+    bool average{false};
+
+    // Offsets in the buffer, and its size
+    int condAbsOff() const { return nFields * nBins; }
+    int condSqOff() const { return condAbsOff() + nCond * nBins; }
+    int condVolOff() const { return condSqOff() + nFields * nBins; }
+    amrex::Long size() const
+    {
+      return static_cast<amrex::Long>(nBins) *
+             (nFields + nCond + (average ? nFields + 1 : 0));
+    }
+
     const amrex::Real* cond() const { return buffer.data(); }
-    const amrex::Real* condSq() const { return cond() + nFields * nBins; }
-    const amrex::Real* condAbs() const { return condSq() + nFields * nBins; }
-    const amrex::Real* condVol() const { return condAbs() + nCond * nBins; }
+    const amrex::Real* condAbs() const { return cond() + condAbsOff(); }
+    const amrex::Real* condSq() const { return cond() + condSqOff(); }
+    const amrex::Real* condVol() const { return cond() + condVolOff(); }
   };
 
   // The statistics (needs DiagBase::prepare); sets the ranges taken from the
@@ -62,21 +70,14 @@ public:
     const amrex::Vector<const amrex::MultiFab*>& a_state,
     const amrex::Vector<std::string>& a_stateVar);
 
-  const DiagBinsND& bins() const { return m_bins; }
-
 private:
-  // Bin-centre columns of an N-D file: header, then a bin's values
-  void writeCenters(std::ostream& a_os, int a_width) const;
-  void writeCenters(std::ostream& a_os, int a_width, int a_bin) const;
-  void writeAverageDataToFile(const std::string& a_file, const Data& a_data);
-  // Integral or Sum: the per-bin totals, field columns suffixed a_suffix
-  void writeTotalDataToFile(
-    const std::string& a_file, const Data& a_data, const std::string& a_suffix);
+  // The sizes of the statistics, without their buffer
+  Data dataSizes() const;
+  void writeToFile(const std::string& a_file, const Data& a_data) const;
 
-  conditionalType m_condType;               // Type of conditional calculation
-  amrex::Vector<std::string> m_cFieldNames; // Conditioning variables
-  amrex::Vector<std::string> m_fieldNames;  // Processed Field names
-  DiagBinsND m_bins; // Bins of the conditioning variables
+  conditionalType m_condType;              // Type of conditional calculation
+  DiagBinsND m_bins;                       // Conditioning variables and bins
+  amrex::Vector<std::string> m_fieldNames; // Processed Field names
 };
 
 #endif

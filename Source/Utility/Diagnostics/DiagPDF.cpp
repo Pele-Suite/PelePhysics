@@ -8,16 +8,7 @@ DiagPDF::init(const std::string& a_prefix, std::string_view a_diagName)
   DiagBase::init(a_prefix, a_diagName);
 
   amrex::ParmParse pp(a_prefix);
-  std::string fieldName;
-  pp.query("field_name", fieldName);
-  pp.queryarr("field_names", m_fieldNames);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    fieldName.empty() != m_fieldNames.empty(),
-    "DiagPDF " + a_prefix + ": give field_name or field_names");
-  if (!fieldName.empty()) {
-    m_fieldNames = {fieldName};
-  }
-  m_bins.init(pp, static_cast<int>(m_fieldNames.size()));
+  m_bins.init(pp, "field_name", "field_names");
   pp.query("normalized", m_normalized);
   pp.query("volume_weighted", m_volWeighted);
 }
@@ -26,7 +17,7 @@ void
 DiagPDF::addVars(amrex::Vector<std::string>& a_varList)
 {
   DiagBase::addVars(a_varList);
-  a_varList.insert(a_varList.end(), m_fieldNames.begin(), m_fieldNames.end());
+  a_varList.insert(a_varList.end(), m_bins.names.begin(), m_bins.names.end());
 }
 
 amrex::Vector<amrex::Real>
@@ -37,10 +28,7 @@ DiagPDF::binWeights(
   // Cells to process (not covered by a finer level or the EB, passing the
   // filters) and their fluid volume
   const auto cells = levelCells(a_state);
-  setRangesFromData(m_bins, m_fieldNames, a_state, a_stateVar, cells);
-  const auto view = m_bins.upload();
-  const auto fieldIdx_d = fieldIndices(m_fieldNames, a_stateVar);
-  const int* idx_p = fieldIdx_d.data();
+  const auto view = m_bins.prepare(a_state, a_stateVar, cells);
 
   // Populate the data from each level on each proc
   amrex::Gpu::DeviceVector<amrex::Real> pdf_d(m_bins.size(), 0.0);
@@ -54,8 +42,7 @@ DiagPDF::binWeights(
       [=, volWeighted = m_volWeighted] AMREX_GPU_DEVICE(
         int box_no, int i, int j, int k) noexcept {
         if (marrs[box_no](i, j, k) != 0) {
-          const int bin =
-            view.index([&](int d) { return sarrs[box_no](i, j, k, idx_p[d]); });
+          const int bin = view.index(sarrs[box_no], i, j, k);
           if (bin >= 0) {
             amrex::HostDevice::Atomic::Add(
               &(pdf_d_p[bin]),
@@ -102,15 +89,15 @@ DiagPDF::writePDFToFile(
   const int ndim = m_bins.ndim();
   // The PDF's column: <f>_PDF, or <f1>_<f2>_..._PDF
   std::string pdfName;
-  for (const auto& f : m_fieldNames) {
+  for (const auto& f : m_bins.names) {
     pdfName += f + "_";
   }
   pdfName += "PDF";
   amrex::Vector<int> widths(ndim + 1);
   for (int d = 0; d < ndim; ++d) {
     widths[d] =
-      amrex::max<int>(width, static_cast<int>(m_fieldNames[d].length()) + 1);
-    pdfFile << std::setw(widths[d]) << m_fieldNames[d] << " ";
+      amrex::max<int>(width, static_cast<int>(m_bins.names[d].length()) + 1);
+    pdfFile << std::setw(widths[d]) << m_bins.names[d] << " ";
   }
   widths[ndim] = amrex::max<int>(width, static_cast<int>(pdfName.length()) + 1);
   pdfFile << std::setw(widths[ndim]) << pdfName << "\n";

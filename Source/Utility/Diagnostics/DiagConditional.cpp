@@ -1,5 +1,6 @@
 #include "DiagConditional.H"
 
+#include <functional>
 #include <limits>
 
 void
@@ -20,24 +21,12 @@ DiagConditional::init(const std::string& a_prefix, std::string_view a_diagName)
   } else {
     amrex::Abort("Unknown conditional_type: " + condType);
   }
-  std::string cFieldName;
-  pp.query("condition_field_name", cFieldName);
-  pp.queryarr("condition_field_names", m_cFieldNames);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    cFieldName.empty() != m_cFieldNames.empty(),
-    "DiagConditional " + a_prefix +
-      ": give condition_field_name or condition_field_names");
-  if (!cFieldName.empty()) {
-    m_cFieldNames = {cFieldName};
-  }
-  m_bins.init(pp, static_cast<int>(m_cFieldNames.size()));
+  m_bins.init(pp, "condition_field_name", "condition_field_names");
   pp.getarr("field_names", m_fieldNames);
   AMREX_ASSERT(!m_fieldNames.empty());
-  // The offsets in the buffer of compute() are ints
-  const auto nPerBin = static_cast<amrex::Long>(
-    2 * m_fieldNames.size() + m_cFieldNames.size() + 1);
+  // The offsets in the buffer are ints
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    nPerBin * m_bins.size() <= std::numeric_limits<int>::max(),
+    dataSizes().size() <= std::numeric_limits<int>::max(),
     "DiagConditional " + a_prefix + ": too many bins for this many fields");
 }
 
@@ -45,10 +34,21 @@ void
 DiagConditional::addVars(amrex::Vector<std::string>& a_varList)
 {
   DiagBase::addVars(a_varList);
-  a_varList.insert(a_varList.end(), m_cFieldNames.begin(), m_cFieldNames.end());
+  a_varList.insert(a_varList.end(), m_bins.names.begin(), m_bins.names.end());
   for (const auto& v : m_fieldNames) {
     a_varList.push_back(v);
   }
+}
+
+DiagConditional::Data
+DiagConditional::dataSizes() const
+{
+  Data data;
+  data.nBins = m_bins.size();
+  data.nFields = static_cast<int>(m_fieldNames.size());
+  data.nCond = m_bins.ndim();
+  data.average = m_condType == Average;
+  return data;
 }
 
 DiagConditional::Data
@@ -59,28 +59,21 @@ DiagConditional::compute(
   // Cells to process (not covered by a finer level or the EB, passing the
   // filters) and their fluid volume
   const auto cells = levelCells(a_state);
-  setRangesFromData(m_bins, m_cFieldNames, a_state, a_stateVar, cells);
-  const auto view = m_bins.upload();
+  const auto view = m_bins.prepare(a_state, a_stateVar, cells);
   const auto fieldIdx_d = fieldIndices(m_fieldNames, a_stateVar);
-  const auto cFieldIdx_d = fieldIndices(m_cFieldNames, a_stateVar);
 
-  Data data;
-  data.nBins = m_bins.size();
-  data.nFields = static_cast<int>(m_fieldNames.size());
-  data.nCond = static_cast<int>(m_cFieldNames.size());
+  Data data = dataSizes();
   const int nBins = data.nBins;
   const int nFields = data.nFields;
   const int nCond = data.nCond;
-  const int condOff = 0;
-  const int condSqOff = nFields * nBins;
-  const int condAbsOff = 2 * nFields * nBins;
-  const int condVolOff = condAbsOff + nCond * nBins;
-  amrex::Gpu::DeviceVector<amrex::Real> data_d(condVolOff + nBins, 0.0);
+  const int condAbsOff = data.condAbsOff();
+  const int condSqOff = data.condSqOff();
+  const int condVolOff = data.condVolOff();
+  const bool average = data.average;
+  const bool weighted = m_condType != Sum;
+  amrex::Gpu::DeviceVector<amrex::Real> data_d(data.size(), 0.0);
   auto* data_p = data_d.dataPtr();
   const auto* idx_p = fieldIdx_d.dataPtr();
-  const auto* cidx_p = cFieldIdx_d.dataPtr();
-  const bool weighted = m_condType != Sum;
-  const bool average = m_condType == Average;
 
   for (int lev = 0; lev < a_state.size(); ++lev) {
     auto const& sarrs = a_state[lev]->const_arrays();
@@ -93,8 +86,7 @@ DiagConditional::compute(
           return;
         }
         auto const& s = sarrs[box_no];
-        const int cbin =
-          view.index([&](int d) { return s(i, j, k, cidx_p[d]); });
+        const int cbin = view.index(s, i, j, k);
         if (cbin < 0) {
           return;
         }
@@ -102,8 +94,7 @@ DiagConditional::compute(
           weighted ? varrs[box_no](i, j, k) : amrex::Real(1.0);
         for (int f{0}; f < nFields; ++f) {
           const amrex::Real v = s(i, j, k, idx_p[f]);
-          amrex::HostDevice::Atomic::Add(
-            &(data_p[condOff + f * nBins + cbin]), w * v);
+          amrex::HostDevice::Atomic::Add(&(data_p[f * nBins + cbin]), w * v);
           if (average) {
             amrex::HostDevice::Atomic::Add(
               &(data_p[condSqOff + f * nBins + cbin]), w * v * v);
@@ -115,7 +106,7 @@ DiagConditional::compute(
         for (int d{0}; d < nCond; ++d) {
           amrex::HostDevice::Atomic::Add(
             &(data_p[condAbsOff + d * nBins + cbin]),
-            w * s(i, j, k, cidx_p[d]));
+            w * s(i, j, k, view.bins[d].comp));
         }
       });
   }
@@ -128,17 +119,12 @@ DiagConditional::compute(
     data.buffer.data(), static_cast<int>(data.buffer.size()));
 
   if (average) {
+    // All the sums but the last, the weights
     amrex::Real* buf = data.buffer.data();
-    const amrex::Real* condVol = buf + condVolOff;
-    for (int n{0}; n < nBins; ++n) {
-      if (condVol[n] != 0.0) {
-        for (int f{0}; f < nFields; ++f) {
-          buf[condOff + f * nBins + n] /= condVol[n];
-          buf[condSqOff + f * nBins + n] /= condVol[n];
-        }
-        for (int d{0}; d < nCond; ++d) {
-          buf[condAbsOff + d * nBins + n] /= condVol[n];
-        }
+    for (int n{0}; n < condVolOff; ++n) {
+      const amrex::Real vol = buf[condVolOff + n % nBins];
+      if (vol != 0.0) {
+        buf[n] /= vol;
       }
     }
   }
@@ -152,153 +138,81 @@ DiagConditional::processDiag(
   const amrex::Vector<const amrex::MultiFab*>& a_state,
   const amrex::Vector<std::string>& a_stateVar)
 {
-  const Data data = compute(a_state, a_stateVar);
-  const std::string file = outputName(a_nstep, a_time) + ".dat";
-  if (m_condType == Average) {
-    writeAverageDataToFile(file, data);
-  } else {
-    writeTotalDataToFile(file, data, m_condType == Integral ? "_Int" : "_Sum");
-  }
+  writeToFile(
+    outputName(a_nstep, a_time) + ".dat", compute(a_state, a_stateVar));
 }
 
 void
-DiagConditional::writeCenters(std::ostream& a_os, int a_width) const
-{
-  for (const auto& c : m_cFieldNames) {
-    const std::string name = "BinCenter_" + c;
-    a_os << std::setw(
-              amrex::max<int>(a_width, static_cast<int>(name.length()) + 1))
-         << name << " ";
-  }
-}
-
-void
-DiagConditional::writeCenters(std::ostream& a_os, int a_width, int a_bin) const
-{
-  for (int d = 0; d < m_bins.ndim(); ++d) {
-    const std::string name = "BinCenter_" + m_cFieldNames[d];
-    a_os << std::setw(
-              amrex::max<int>(a_width, static_cast<int>(name.length()) + 1))
-         << m_bins.dims[d].center(m_bins.dimIndex(a_bin, d)) << " ";
-  }
-}
-
-void
-DiagConditional::writeAverageDataToFile(
-  const std::string& a_file, const Data& a_data)
+DiagConditional::writeToFile(
+  const std::string& a_file, const Data& a_data) const
 {
   if (!amrex::ParallelDescriptor::IOProcessor()) {
     return;
   }
-  std::ofstream condFile(a_file, std::ios::out);
-  const int prec = 8;
-  const int width = 16;
-  const int nFields = a_data.nFields;
-  const int nCond = a_data.nCond;
+
+  struct Column
+  {
+    std::string name;
+    int width;
+    std::function<amrex::Real(int)> value; // Of a bin
+  };
+  amrex::Vector<Column> columns;
+  // a_pad: the space kept after a long name
+  const auto add = [&](const std::string& a_name, auto a_value, int a_pad = 1) {
+    columns.push_back(
+      {.name = a_name,
+       .width = amrex::max(16, static_cast<int>(a_name.length()) + a_pad),
+       .value = a_value});
+  };
+  const auto addValues =
+    [&](const std::string& a_name, const amrex::Real* a_values) {
+      add(a_name, [=](int n) { return a_values[n]; });
+    };
+
   const int nBins = a_data.nBins;
-  // The columns after the bin centres: the conditioning variables' means,
-  // the volume, then each field's mean and standard deviation
-  amrex::Vector<int> widths(nCond + 1 + 2 * nFields, width);
-
-  condFile << std::left;
-  if (nCond == 1) {
-    condFile << std::setw(width) << "BinCenter" << " ";
-  } else {
-    writeCenters(condFile, width);
+  const bool joint = a_data.nCond > 1;
+  if (joint || a_data.average) {
+    for (int d{0}; d < a_data.nCond; ++d) {
+      add(
+        joint ? "BinCenter_" + m_bins.names[d] : "BinCenter", [this, d](int n) {
+          return m_bins.dims[d].center(m_bins.dimIndex(n, d));
+        });
+    }
   }
-  for (int d{0}; d < nCond; ++d) {
-    widths[d] =
-      amrex::max<int>(width, static_cast<int>(m_cFieldNames[d].length()) + 1);
-    condFile << std::setw(widths[d]) << m_cFieldNames[d] << " ";
+  for (int d{0}; d < a_data.nCond; ++d) {
+    addValues(m_bins.names[d], a_data.condAbs() + d * nBins);
   }
-  condFile << std::setw(widths[nCond]) << "Volume" << " ";
-  for (int f{0}; f < nFields; ++f) {
-    const int c = nCond + 1 + 2 * f;
-    widths[c] =
-      amrex::max<int>(width, static_cast<int>(m_fieldNames[f].length()) + 5);
-    condFile << std::setw(widths[c]) << m_fieldNames[f] + "_Avg" << " ";
-    widths[c + 1] =
-      amrex::max<int>(width, static_cast<int>(m_fieldNames[f].length()) + 7);
-    condFile << std::setw(widths[c + 1]) << m_fieldNames[f] + "_StdDev" << " ";
+  if (a_data.average) {
+    addValues("Volume", a_data.condVol());
   }
-  condFile << "\n";
-
-  condFile << std::setprecision(prec) << std::scientific;
-  for (int n{0}; n < nBins; ++n) {
-    if (nCond == 1) {
-      condFile << std::setw(width) << m_bins.dims[0].center(n) << " ";
+  for (int f{0}; f < a_data.nFields; ++f) {
+    const amrex::Real* avg = a_data.cond() + f * nBins;
+    if (a_data.average) {
+      const amrex::Real* sq = a_data.condSq() + f * nBins;
+      addValues(m_fieldNames[f] + "_Avg", avg);
+      add(
+        m_fieldNames[f] + "_StdDev",
+        [=](int n) -> amrex::Real {
+          return std::sqrt(std::abs(sq[n] - avg[n] * avg[n]));
+        },
+        0);
     } else {
-      writeCenters(condFile, width, n);
-    }
-    for (int d{0}; d < nCond; ++d) {
-      condFile << std::setw(widths[d]) << a_data.condAbs()[d * nBins + n]
-               << " ";
-    }
-    condFile << std::setw(widths[nCond]) << a_data.condVol()[n] << " ";
-    for (int f{0}; f < nFields; ++f) {
-      const int c = nCond + 1 + 2 * f;
-      const amrex::Real avg = a_data.cond()[f * nBins + n];
-      condFile << std::setw(widths[c]) << avg << " " << std::setw(widths[c + 1])
-               << std::sqrt(
-                    std::abs(a_data.condSq()[f * nBins + n] - avg * avg))
-               << " ";
-    }
-    condFile << "\n";
-    if (m_bins.endOfBlock(n)) {
-      condFile << "\n";
+      addValues(
+        m_fieldNames[f] + (m_condType == Integral ? "_Int" : "_Sum"), avg);
     }
   }
-}
 
-void
-DiagConditional::writeTotalDataToFile(
-  const std::string& a_file, const Data& a_data, const std::string& a_suffix)
-{
-  if (!amrex::ParallelDescriptor::IOProcessor()) {
-    return;
-  }
-  std::ofstream condFile(a_file, std::ios::out | std::ios::app);
-  const int prec = 8;
-  const int width = 16;
-  const int nFields = a_data.nFields;
-  const int nCond = a_data.nCond;
-  const int nBins = a_data.nBins;
-  // The conditioning variables' totals, then the fields'
-  amrex::Vector<int> widths(nCond + nFields, width);
-
-  condFile << std::left;
-  if (nCond > 1) {
-    writeCenters(condFile, width);
-  }
-  for (int d{0}; d < nCond; ++d) {
-    widths[d] =
-      amrex::max<int>(width, static_cast<int>(m_cFieldNames[d].length()) + 1);
-    condFile << std::setw(widths[d]) << m_cFieldNames[d] << " ";
-  }
-  for (int f{0}; f < nFields; ++f) {
-    widths[nCond + f] =
-      amrex::max<int>(width, static_cast<int>(m_fieldNames[f].length()) + 5);
-    condFile << std::setw(widths[nCond + f]) << m_fieldNames[f] + a_suffix
-             << " ";
+  std::ofstream condFile(
+    a_file, a_data.average ? std::ios::out : std::ios::out | std::ios::app);
+  condFile << std::left << std::setprecision(8) << std::scientific;
+  for (const auto& c : columns) {
+    condFile << std::setw(c.width) << c.name << " ";
   }
   condFile << "\n";
-
-  condFile << std::setprecision(prec) << std::scientific;
   for (int n{0}; n < nBins; ++n) {
-    if (nCond > 1) {
-      writeCenters(condFile, width, n);
+    for (const auto& c : columns) {
+      condFile << std::setw(c.width) << c.value(n) << " ";
     }
-    for (int d{0}; d < nCond; ++d) {
-      condFile << std::setw(widths[d]) << a_data.condAbs()[d * nBins + n]
-               << " ";
-    }
-    for (int f{0}; f < nFields; ++f) {
-      condFile << std::setw(widths[nCond + f]) << a_data.cond()[f * nBins + n]
-               << " ";
-    }
-    condFile << "\n";
-    if (m_bins.endOfBlock(n)) {
-      condFile << "\n";
-    }
+    condFile << (m_bins.endOfBlock(n) ? "\n\n" : "\n");
   }
 }
