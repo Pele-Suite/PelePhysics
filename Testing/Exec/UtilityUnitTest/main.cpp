@@ -264,8 +264,10 @@ testDiagBinning()
         ls >> cx >> cy >> p;
         AMREX_ALWAYS_ASSERT(close(p, 1.0, 1e-7));
         // The first variable fastest
-        AMREX_ALWAYS_ASSERT(close(cx, 0.125 + 0.25 * (rows % 4)));
-        AMREX_ALWAYS_ASSERT(close(cy, 0.125 + 0.25 * (rows / 4)));
+        const int xBin = rows % 4;
+        const int yBin = rows / 4;
+        AMREX_ALWAYS_ASSERT(close(cx, 0.125 + 0.25 * xBin));
+        AMREX_ALWAYS_ASSERT(close(cy, 0.125 + 0.25 * yBin));
         ++rows;
       }
       AMREX_ALWAYS_ASSERT(rows == 16 && blanks == 4);
