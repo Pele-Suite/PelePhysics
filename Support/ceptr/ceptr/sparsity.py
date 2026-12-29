@@ -1,10 +1,18 @@
 """Sparsity patterns."""
 
+import ceptr.utilities as cu
 import ceptr.writer as cw
 
 
-def sparsity(fstream, species_info):
-    """Write sparsity pattern of Jacobian."""
+def sparsity(fstream, species_info, plog_rows=()):
+    """Write sparsity pattern of Jacobian.
+
+    plog_rows are the species whose rows have the terms of the runtime PLOG
+    rates through the pressure (see cu.runtime_plog_rows): nonzero in every
+    concentration column of the full Jacobian at constant volume, but zero
+    at the state the pattern is taken at wherever the pressure lies outside a
+    rate's tables.
+    """
     n_species = species_info.n_species
 
     # Each routine finds the pattern from one evaluation of the Jacobian. One
@@ -39,6 +47,22 @@ def sparsity(fstream, species_info):
     cw.writer(fstream, "} else {")
     cw.writer(fstream, "aJacobian(Jac.data(), conc.data(), 1500.0, consP);")
     cw.writer(fstream, "}")
+    if plog_rows:
+        cw.writer(
+            fstream,
+            cw.comment(
+                "the PLOG rates through the pressure, whatever their slope at"
+                " this state"
+            ),
+        )
+        cw.writer(fstream, "if (!precond && consP == 0) {")
+        cu.write_plog_rows(fstream, plog_rows)
+        cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+        cw.writer(fstream, "for (const int m : plog_rows) {")
+        cw.writer(fstream, f"Jac[{n_species + 1} * k + m] = 1.0;")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
     cw.writer(fstream, "return Jac;")
     cw.writer(fstream, "}")
     cw.writer(fstream, "} // namespace")

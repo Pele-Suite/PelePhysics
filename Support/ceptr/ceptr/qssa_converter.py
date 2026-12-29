@@ -1479,7 +1479,7 @@ def qssa_coeff_functions(fstream, mechanism, species_info, reaction_info, syms):
         reaction = mechanism.reaction(orig_idx)
         remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
         idx = i
-        rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+        rp = cu.rate_params(reaction, allow_plog=False)
         third_body = rp.third_body
         falloff = rp.falloff
         beta = rp.beta
@@ -1801,7 +1801,7 @@ def qssa_component_functions(
             cw.comment(f"reaction {qssa_reac}: {reaction.equation}"),
         )
 
-        rp = cu.rate_params(mechanism, reaction, allow_plog=False)
+        rp = cu.rate_params(reaction, allow_plog=False)
         pef, beta, ae = rp.pef, rp.beta, rp.ae
 
         k_f, _, syms.kf_qss_smp_tmp[index] = cu.forward_rate_code(

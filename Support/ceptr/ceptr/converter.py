@@ -20,6 +20,7 @@ import ceptr.species_info as csi
 import ceptr.symbolic_math as csm
 import ceptr.thermo as cth
 import ceptr.transport as ctr
+import ceptr.utilities as cu
 import ceptr.writer as cw
 
 
@@ -83,26 +84,26 @@ class Converter:
         # 6/7        /8
         self.reaction_info = cri.sort_reactions(self.mechanism, self.interface)
 
-        # Set up folder structure for PLOG reactions
-        if self.reaction_info.has_plog_reactions:
-            print(
-                "\nWARNING: Your mechanism contains at least one PLOG reaction.\n"
-                "WARNING: The compiled mechanism will only be valid for the given "
-                "constant pressure. It is not applicable for compressible solvers.\n\n"
+        # PLOG at the runtime (ideal-gas) pressure, or at a given pressure
+        # only, in a folder of its own (e.g. 1_000atm)
+        self.reaction_info.plog_pressure = plog_pressure
+        if self.reaction_info.has_plog_reactions and (
+            self.species_info.n_qssa_species > 0
+        ):
+            # Neither the QSS rates nor the symbolic Jacobian have PLOG
+            raise NotImplementedError(
+                f"{self.mechpath}: CEPTR does not support PLOG reactions in QSS"
+                " mechanisms"
             )
-            # The pressure for the PLOG evaluation, from the command line
-            if plog_pressure is None:
-                raise ValueError(
-                    f"{self.mechpath} has PLOG reactions: give the pressure with"
-                    " -p/--plog_pressure, or with --plog= in a list file."
-                )
+        if self.reaction_info.has_plog_reactions and plog_pressure is not None:
             print(
-                f"plog_pressure set to {plog_pressure} Pa /"
-                f" {plog_pressure / 1e5} bar /."
+                "\nWARNING: the PLOG reactions are evaluated at"
+                f" {plog_pressure} Pa ({plog_pressure / 1e5} bar) only: the"
+                " compiled mechanism is valid at that pressure only, and not for"
+                " compressible solvers.\n"
             )
-            mechanism.TP = mechanism.T, plog_pressure
             # To catch confusion about Pascal and bar/atm :
-            if mechanism.P < 1e3:
+            if plog_pressure < 1e3:
                 raise ValueError("Provided plog_pressure too low.")
 
             # Now, create the pressure-specific folder
@@ -290,7 +291,13 @@ class Converter:
             )
             cck.cksyme_str(cpp, self.mechanism, self.species_info)
             cck.cksyms_str(cpp, self.mechanism, self.species_info)
-            csp.sparsity(cpp, self.species_info)
+            csp.sparsity(
+                cpp,
+                self.species_info,
+                cu.runtime_plog_rows(
+                    self.mechanism, self.species_info, self.reaction_info
+                ),
+            )
             if self.interface is not None:
                 cck.ckinu(
                     cpp,

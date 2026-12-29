@@ -177,6 +177,8 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
     cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
     cw.writer(fstream, "mixture += sc[k];")
     cw.writer(fstream, "}")
+    if reaction_info.runtime_plog:
+        cu.write_log_pressure(fstream, inverse_mixture=True)
 
     cw.writer(fstream)
 
@@ -242,6 +244,10 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
         fstream,
         "[[maybe_unused]] amrex::Real dlnkfdT, dlnk0dT, dlnKcdT, dkrdT, dqdT;",
     )
+    if reaction_info.runtime_plog:
+        cw.writer(fstream, "amrex::Real dlnkfdlnP = 0.0;")
+        cw.writer(fstream, cw.comment("d wdot/d ln P of the PLOG rates"))
+        cw.writer(fstream, f"amrex::Real dwdotdlnP[{n_species}] = {{}};")
     cw.writer(
         fstream,
         f"[[maybe_unused]] amrex::Real dqdci, dcdc_fac, dqdc[{n_species}];",
@@ -274,6 +280,29 @@ def write_ajac_template(fstream, mechanism, species_info, reaction_info, syms=No
             tb_names=tb_names,
             log_names=log_names,
         )
+        cw.writer(fstream)
+
+    if reaction_info.runtime_plog:
+        # At the runtime pressure, the PLOG rates depend on every
+        # concentration through the ideal-gas pressure, by the same
+        # d ln P/d C_k = 1/mixture (dlnPdC): the same column for every
+        # species. Not at constant pressure (consP == 1, where the collider
+        # derivatives also hold mixture fixed), nor in the approximation,
+        # which leaves out the falloffs' dependence on the concentrations
+        # too.
+        cw.writer(fstream, cw.comment("the PLOG rates through the pressure"))
+        cw.writer(fstream, "if (!Precond && consP == 0) {")
+        # Every row, not only those of cu.runtime_plog_rows: contiguous, the
+        # loop vectorizes, and is faster
+        cw.writer(fstream, "for (auto& dw : dwdotdlnP) {")
+        cw.writer(fstream, "dw *= dlnPdC;")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, f"for (int k = 0; k < {n_species}; ++k) {{")
+        cw.writer(fstream, f"for (int m = 0; m < {n_species}; ++m) {{")
+        cw.writer(fstream, f"J[{n_species + 1} * k + m] += dwdotdlnP[m];")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
+        cw.writer(fstream, "}")
         cw.writer(fstream)
 
     cw.writer(
@@ -628,7 +657,7 @@ def ajac_reaction_d(
     n_species = species_info.n_species
     remove_forward = cu.is_remove_forward(reaction_info, orig_idx)
 
-    rp = cu.rate_params(mechanism, reaction)
+    rp = cu.rate_params(reaction, plog_pressure=reaction_info.plog_pressure)
     third_body = rp.third_body
     falloff = rp.falloff
     is_troe = rp.is_troe
@@ -767,20 +796,27 @@ def ajac_reaction_d(
         fstream,
         f"phi_f = {qss_ps};",
     )
-    k_f, dlnkfdt, _ = cu.forward_rate_code(pef, beta, ae, plog_sums, beta_parens=False)
-    cw.writer(fstream, f"k_f = {k_f};")
-    if remove_forward:
-        cw.writer(fstream, cw.comment("Remove forward reaction"))
-        cw.writer(
-            fstream,
-            cw.comment(
-                f"dlnkfdT = {beta:.15g} * invT +"
-                f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;"
-            ),
-        )
-        cw.writer(fstream, "dlnkfdT = 0.0;")
+    if rp.rate is not None:
+        # QSS mechanisms, the only ones that remove forward reactions, have
+        # no rates written as calls (the converter refuses them)
+        rp.rate.write_reaction_rate(fstream, species_info, orig_idx, derivatives=True)
     else:
-        cw.writer(fstream, f"dlnkfdT = {dlnkfdt};")
+        k_f, dlnkfdt, _ = cu.forward_rate_code(
+            pef, beta, ae, plog_sums, beta_parens=False
+        )
+        cw.writer(fstream, f"k_f = {k_f};")
+        if remove_forward:
+            cw.writer(fstream, cw.comment("Remove forward reaction"))
+            cw.writer(
+                fstream,
+                cw.comment(
+                    f"dlnkfdT = {beta:.15g} * invT +"
+                    f" ({(1.0 / cc.Rc / cc.ureg.kelvin * ae).m:.15g}) * invT2;"
+                ),
+            )
+            cw.writer(fstream, "dlnkfdT = 0.0;")
+        else:
+            cw.writer(fstream, f"dlnkfdT = {dlnkfdt};")
 
     if falloff:
         k_0, dlnk0dt, _ = cu.forward_rate_code(
@@ -1234,6 +1270,9 @@ def ajac_reaction_d(
                 )
                 s2 = cw.comment(f"dwdot[{all_dict[m][0]}]/dT")
                 cw.writer(fstream, s1.ljust(30) + s2)
+
+    if rp.rate is not None:
+        rp.rate.write_jacobian_terms(fstream, species_info, orig_idx, all_dict)
 
 
 def dqdc_d(

@@ -189,6 +189,50 @@ reactions:
 """
 
 
+# PLOG at the runtime pressure, and its Jacobian, which depends on every
+# concentration through the pressure: summed expressions (from C3MechLite), a
+# third body (an explicit collider, the only form Cantera takes for PLOG) and
+# an irreversible reaction, with tables narrower than the random pressures
+# (0.1 to 100 atm) and as wide; the rates are illustrative
+PLOG_RUNTIME_YAML = """
+units: {length: cm, quantity: mol, activation-energy: cal/mol}
+phases:
+- name: gas
+  thermo: ideal-gas
+  elements: [O, H, C, N, Ar]
+  species:
+  - gri30.yaml/species: [H2, H, O, O2, OH, H2O, HO2, H2O2, CO, HCO, CH2O, C2H3, N2, AR]
+  kinetics: gas
+  transport: mixture-averaged
+  reactions: all
+reactions:
+- equation: C2H3 + O2 <=> CH2O + HCO
+  type: pressure-dependent-Arrhenius
+  rate-constants:
+  - {P: 0.316 atm, A: 2.17e+36, b: -7.57, Ea: 1.249e+04}
+  - {P: 0.316 atm, A: 5.34e+15, b: -1.29, Ea: 520.6}
+  - {P: 1.0 atm, A: 3.03e+35, b: -7.32, Ea: 1.182e+04}
+  - {P: 1.0 atm, A: 6.76e+15, b: -1.31, Ea: 645.7}
+  - {P: 3.16 atm, A: 1.59e+36, b: -7.47, Ea: 1.246e+04}
+  - {P: 3.16 atm, A: 1.05e+16, b: -1.36, Ea: 1066.0}
+- equation: H + O2 + AR <=> HO2 + AR
+  type: pressure-dependent-Arrhenius
+  rate-constants:
+  - {P: 0.1 atm, A: 6.4e+20, b: -1.72, Ea: 524.8}
+  - {P: 1.0 atm, A: 5.2e+19, b: -1.4, Ea: 300.0}
+  - {P: 10.0 atm, A: 3.1e+18, b: -1.1, Ea: 0.0}
+- equation: H2O2 => 2 OH
+  type: pressure-dependent-Arrhenius
+  rate-constants:
+  - {P: 0.1 atm, A: 2.1e+23, b: -2.3, Ea: 4.89e+04}
+  - {P: 1.0 atm, A: 3.4e+24, b: -2.5, Ea: 4.95e+04}
+  - {P: 10.0 atm, A: 1.9e+24, b: -2.2, Ea: 5.01e+04}
+  - {P: 100.0 atm, A: 6.5e+22, b: -1.6, Ea: 5.08e+04}
+- equation: H2 + O <=> H + OH
+  rate-constant: {A: 3.87e+04, b: 2.7, Ea: 6260.0}
+"""
+
+
 # Falloff reactions of every order: the units of k_0 and k_inf depend on it,
 # and the committed mechanisms only have orders 1 and 2. Orders 3
 # (Troe and Lindemann) and 1.25 (Cantera takes fractional coefficients in a
@@ -239,7 +283,8 @@ class Case:
     covers: str
     # In Mechanisms/, or the mechanism itself
     source: str
-    # The PLOG pressure, for CEPTR, which evaluates PLOG at one pressure
+    # The PLOG pressure, for CEPTR to evaluate PLOG at that pressure only,
+    # rather than at the runtime pressure
     plog: float | None = None
     # Which reactions have a known discrepancy, each checked by a case of its
     # own: their rates of progress are left out of the comparison, and their
@@ -272,7 +317,8 @@ FFCM_TRANSPORT = "transport fitted over 200-5000 K"
 # Together they cover the reaction types CEPTR supports: elementary,
 # three-body (with efficiencies and with a specific collider), falloff (Troe,
 # Lindemann, SRI, of orders 1 to 3 and fractional), PLOG (with and without a
-# third body, at and between the tabulated pressures), reversible and
+# third body, at the runtime pressure, and at a fixed pressure at and between
+# the tabulated ones), reversible and
 # irreversible reactions (ck2yaml writes explicit reverse parameters as pairs
 # of irreversible reactions), duplicates, negative pre-exponential factors,
 # non-unity and non-reactant orders and fractional stoichiometric
@@ -286,13 +332,16 @@ CASES = {
         "grimech30/mechanism.yaml",
     ),
     "C3MechLite": Case(
-        "PLOG at a tabulated pressure, three-body PLOG, negative A,"
+        "PLOG at the runtime pressure, three-body PLOG, negative A,"
         " duplicates, Troe, Lindemann",
         "C3MechLite/mechanism.yaml",
-        plog=ct.one_atm,
     ),
     "POLIMI2020": Case(
-        "PLOG between tabulated pressures, Troe, Lindemann",
+        "PLOG at the runtime pressure, Troe, Lindemann",
+        "POLIMI2020/mechanism.yaml",
+    ),
+    "POLIMI2020-2atm": Case(
+        "PLOG at a fixed pressure between tabulated pressures",
         "POLIMI2020/mechanism.yaml",
         plog=2.0 * ct.one_atm,
     ),
@@ -309,9 +358,15 @@ CASES = {
         COLLIDER_YAML,
     ),
     "plog-sum": Case(
-        "PLOG with several expressions per pressure",
+        "PLOG at a fixed, tabulated pressure, with several expressions per pressure",
         PLOG_SUM_YAML,
         plog=ct.one_atm,
+    ),
+    "plog-runtime": Case(
+        "PLOG at the runtime pressure (summed expressions, third body,"
+        " irreversible) and its Jacobian",
+        PLOG_RUNTIME_YAML,
+        jacobian=True,
     ),
     "falloff-orders": Case(
         "falloff of orders 1, 1.25, 2 and 3, and its Jacobian",
@@ -373,8 +428,9 @@ SEED = 20261124
 # (viscosity, thermal_conductivity, rho_mix_diff_coeffs_rule), to 1.1e-14.
 #
 # The analytical Jacobian against central differences of the production
-# rates (relative steps of 1e-6): up to 1.6e-7 of each column's largest entry
-# for falloff-orders, 9.1e-7 for SRI-jacobian.
+# rates (relative steps of 1e-6), beyond the differences' round-off: up to
+# 3.2e-10 of each column's largest entry. The tolerance leaves room for their
+# truncation, (Ea/RT)^3 * 1e-12 / 6 in the temperature column.
 TOLERANCES = dict.fromkeys(
     (
         "cp_R",
@@ -413,7 +469,7 @@ TOLERANCES = dict.fromkeys(
     "viscosity": 1e-13,
     "thermal_conductivity": 1e-13,
     "rho_mix_diff_coeffs_rule": 1e-13,
-    "jacobian": 1e-5,
+    "jacobian": 1e-7,
 }
 
 # The evaluator's output that a quantity is compared with, when it is not the
@@ -437,6 +493,13 @@ TRACE_EPSILON = 1e-15
 # with differences of the production rates
 JACOBIAN_MIN_X = 1e-3
 
+# The evaluator's central differences: the step, relative to the
+# concentration or temperature, and a bound on their round-off, in units of
+# eps * sum_r |nu_kr| (q_f + q_r) / step (the rates of progress that make up
+# wdot_k, each in error by a few eps)
+JACOBIAN_FD_STEP = 1e-6
+JACOBIAN_FD_ROUNDOFF = 10.0
+
 # Rates more than this many times smaller than the largest at a state are not
 # compared: they can underflow differently and do not matter
 RATE_FLOOR = 1e-30
@@ -446,7 +509,7 @@ def sample_states(gas, rng, pressure):
     """Return random (T, P, X) states, a third of them at equilibrium.
 
     The temperatures stay in the range where every species' thermodynamic
-    fit is valid. The pressure is fixed for PLOG mechanisms, which CEPTR
+    fit is valid. The pressure is fixed for the mechanisms whose PLOG CEPTR
     evaluates at one pressure.
     """
     t_min = max(300.0, max(s.thermo.min_temp for s in gas.species()))
@@ -740,18 +803,34 @@ def evaluate(name, case, workdir):
             )
 
     def jacobian_error(result, n, temp, pres, x):
-        # Each column relative to its largest entry. The differences resolve
-        # the columns of the species that are not dilute, at the random
-        # states: those of the others are lost in the round-off of the rates.
-        # Both are taken out of every state's results, compared or not.
+        # Each column relative to its largest entry, beyond the round-off of
+        # the differences: an entry much smaller than the rates of its species
+        # (such as one through the pressure of PLOG at the runtime pressure)
+        # is resolved no better than that. The differences resolve the
+        # columns of the species that are not dilute, at the random states:
+        # those of the others are lost in the round-off of the rates. Both are
+        # taken out of every state's results, compared or not.
         n1 = gas.n_species + 1
         jac = result.pop("jacobian").reshape(n1, gas.n_species)
         fd = result.pop("jacobian_fd").reshape(n1, gas.n_species)
         if n >= N_RANDOM:
             return
+        gas.TPX = temp, pres, x
+        # In the evaluator's SI units: mol/m^3/s, mol/m^3
+        rates = np.abs(nu) @ (
+            gas.forward_rates_of_progress + gas.reverse_rates_of_progress
+        )
+        steps = JACOBIAN_FD_STEP * np.append(1e3 * gas.concentrations, temp)
+        roundoff = (
+            JACOBIAN_FD_ROUNDOFF
+            * np.finfo(float).eps
+            * 1e3
+            * rates[None, :]
+            / steps[:, None]
+        )
         resolved = np.append(x >= JACOBIAN_MIN_X, True)[:, None]
         col = np.abs(fd).max(axis=1, keepdims=True)
-        diff = np.where(resolved, np.abs(jac - fd), 0.0)
+        diff = np.where(resolved, np.maximum(np.abs(jac - fd) - roundoff, 0.0), 0.0)
         record(errors, "jacobian", relative(diff, col).ravel(), n, temp, pres)
 
     for n, ((temp, pres, x), result) in enumerate(zip(states, results, strict=True)):
