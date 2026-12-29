@@ -338,10 +338,10 @@ DiagBinsND::size() const
   return n;
 }
 
-amrex::Real
+double
 DiagBinsND::binVolume() const
 {
-  amrex::Real v = 1.0;
+  double v = 1.0;
   for (const auto& b : dims) {
     v *= b.width();
   }
@@ -366,6 +366,15 @@ DiagBinsND::endOfBlock(int a_bin) const
 DiagBinsView
 DiagBinsND::upload()
 {
+  for (auto& b : dims) {
+    // low > high when no cell was kept: nothing to bin
+    if (b.low <= b.high && b.width() <= 0.0) {
+      const amrex::Real half =
+        amrex::max<amrex::Real>(0.5, 1e-3 * std::abs(b.low));
+      b.low -= half;
+      b.high += half;
+    }
+  }
   m_dims_d.resize(dims.size());
   amrex::Gpu::copy(
     amrex::Gpu::hostToDevice, dims.begin(), dims.end(), m_dims_d.begin());

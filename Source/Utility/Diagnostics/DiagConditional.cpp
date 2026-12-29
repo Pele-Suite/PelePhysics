@@ -1,5 +1,6 @@
 #include "DiagConditional.H"
 
+#include <limits>
 #include <tuple>
 
 void
@@ -33,6 +34,12 @@ DiagConditional::init(const std::string& a_prefix, std::string_view a_diagName)
   m_bins.init(pp, static_cast<int>(m_cFieldNames.size()));
   pp.getarr("field_names", m_fieldNames);
   AMREX_ASSERT(!m_fieldNames.empty());
+  // The offsets in the buffer of compute() are ints
+  const auto nPerBin = static_cast<amrex::Long>(
+    2 * m_fieldNames.size() + m_cFieldNames.size() + 1);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+    nPerBin * m_bins.size() <= std::numeric_limits<int>::max(),
+    "DiagConditional " + a_prefix + ": too many bins for this many fields");
 }
 
 void

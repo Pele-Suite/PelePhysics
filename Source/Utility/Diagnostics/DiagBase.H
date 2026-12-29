@@ -184,8 +184,9 @@ struct DiagBinsND
   // Number of bins: the product of every variable's
   int size() const;
 
-  // Volume of a bin in the space of the variables: the product of the widths
-  amrex::Real binVolume() const;
+  // Volume of a bin in the space of the variables: the product of the widths,
+  // in double since small widths can take it out of a float's range
+  double binVolume() const;
 
   // Bin a_bin's bin of variable a_d
   int dimIndex(int a_bin, int a_d) const;
@@ -195,7 +196,8 @@ struct DiagBinsND
   bool endOfBlock(int a_bin) const;
 
   // Copy the bins (their ranges set) to the device; the view is valid until
-  // the next upload
+  // the next upload. A range without width (a uniform variable) is widened
+  // around its value first, or no cell would be in any bin.
   DiagBinsView upload();
 
 private:

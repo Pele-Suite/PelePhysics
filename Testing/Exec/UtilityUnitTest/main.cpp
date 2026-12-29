@@ -291,6 +291,45 @@ testDiagBinning()
     AMREX_ALWAYS_ASSERT(bins.endOfBlock(2) && !bins.endOfBlock(3));
   }
 
+  // A uniform variable (u = 0) next to x: all in one of its bins, and x's
+  // distribution kept
+  {
+    amrex::Vector<amrex::MultiFab> uniform(2);
+    for (int lev = 0; lev < 2; ++lev) {
+      uniform[lev].define(grids[lev], dmaps[lev], 2, 0);
+      amrex::MultiFab::Copy(uniform[lev], state[lev], 0, 0, 1, 0);
+      uniform[lev].setVal(0.0, 1, 1);
+    }
+    const auto uniformPtrs = amrex::GetVecOfConstPtrs(uniform);
+    const amrex::Vector<std::string> uVars{"x", "u"};
+    amrex::ParmParse pp("pdf_xu");
+    pp.add("int", 1);
+    pp.addarr("field_names", uVars);
+    pp.addarr("nBins", amrex::Vector<int>{2, 3});
+    DiagPDF pdf;
+    pdf.init("pdf_xu", "pdf_xu");
+    pdf.prepare(2, geoms, grids, dmaps, uVars);
+    const auto w = pdf.binWeights(uniformPtrs, uVars);
+    AMREX_ALWAYS_ASSERT(pdf.bins().binVolume() > 0.0);
+    for (int n = 0; n < 6; ++n) {
+      AMREX_ALWAYS_ASSERT(close(w[n], n / 2 == 1 ? 0.5 : 0.0));
+    }
+
+    amrex::ParmParse ppc("cond_xu");
+    ppc.add("int", 1);
+    ppc.add("conditional_type", std::string("Average"));
+    ppc.addarr("condition_field_names", uVars);
+    ppc.addarr("nBins", amrex::Vector<int>{2, 3});
+    ppc.addarr("field_names", amrex::Vector<std::string>{"x"});
+    DiagConditional cond;
+    cond.init("cond_xu", "cond_xu");
+    cond.prepare(2, geoms, grids, dmaps, uVars);
+    const auto d = cond.compute(uniformPtrs, uVars);
+    AMREX_ALWAYS_ASSERT(close(d.cond()[2], 0.25));
+    AMREX_ALWAYS_ASSERT(close(d.cond()[3], 0.75));
+    AMREX_ALWAYS_ASSERT(close(d.condVol()[2] + d.condVol()[3], 1.0));
+  }
+
   // One variable, with the options of before: the same file as before
   {
     amrex::ParmParse pp("pdf_x");

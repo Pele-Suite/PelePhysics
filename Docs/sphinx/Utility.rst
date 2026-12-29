@@ -562,11 +562,11 @@ The following provide examples for each diagnostic in PeleLMeX (in PeleC, all di
     peleLM.pdfTest.field_name = x_velocity                          # Variable of interest
 
 For joint statistics, ``DiagPDF`` takes ``field_names`` and ``DiagConditional`` takes ``condition_field_names``, each
-a list of any number of variables. ``nBins`` then takes one value for every variable, or one per variable, and ``range``
-two values per variable (without it, each variable's bins span its min/max). The ``.dat`` file has one row per bin,
-holding the bin centre of each variable (``BinCenter_<var>`` for ``DiagConditional``) and then the statistics. The first
-variable's bin varies fastest, and a blank line ends each block of its bins, so that gnuplot's ``splot`` or numpy's
-``loadtxt`` read it directly:
+a list of any number of variables. ``nBins`` then takes one value for every variable, or one per variable, and
+``range`` two values per variable (without it, each variable's bins span its min/max, or a small range around its
+value if it is uniform). The ``.dat`` file has one row per bin, holding the bin centre of each variable
+(``BinCenter_<var>`` for ``DiagConditional``) and then the statistics. The first variable's bin varies fastest, and a
+blank line ends each block of its bins, so that gnuplot's ``splot`` or numpy's ``loadtxt`` read it directly:
 
 ::
 

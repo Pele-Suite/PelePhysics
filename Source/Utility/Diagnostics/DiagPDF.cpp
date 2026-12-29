@@ -121,7 +121,7 @@ DiagPDF::writePDFToFile(
   widths[ndim] = amrex::max<int>(width, static_cast<int>(pdfName.length()) + 1);
   pdfFile << std::setw(widths[ndim]) << pdfName << "\n";
 
-  const amrex::Real binVolume = m_bins.binVolume();
+  const double binVolume = m_bins.binVolume();
   pdfFile << std::setprecision(prec) << std::scientific;
   for (int n{0}; n < a_pdf.size(); ++n) {
     for (int d = 0; d < ndim; ++d) {
