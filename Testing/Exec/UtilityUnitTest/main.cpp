@@ -222,11 +222,10 @@ testDiagBinning()
   const auto statePtrs = amrex::GetVecOfConstPtrs(state);
   const amrex::Vector<std::string> vars{"x", "y", "h", "zero", "e"};
   // Its other options being in a_pp, of the same prefix
-  const auto setUp = [&, &geoms = geoms, &grids = grids, &dmaps = dmaps](
-                       DiagBase& a_diag, amrex::ParmParse& a_pp) {
+  const auto setUp = [&](DiagBase& a_diag, amrex::ParmParse& a_pp) {
     a_pp.add("int", 1);
     a_diag.init(a_pp.getPrefix(), a_pp.getPrefix());
-    a_diag.prepare(2, geoms, grids, dmaps, vars);
+    a_diag.prepare(2, levels.geoms, levels.grids, levels.dmaps, vars);
   };
 
   // Joint PDF of (x, y): uniform, 1 in every bin
