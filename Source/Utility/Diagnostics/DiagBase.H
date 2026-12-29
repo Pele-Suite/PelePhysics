@@ -5,6 +5,7 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_iMultiFab.H>
 
+#include <cmath>
 #include <utility>
 #include "DiagFilter.H"
 #include "Factory.H"
@@ -75,11 +76,13 @@ public:
   amrex::Vector<LevelCells>
   levelCells(const amrex::Vector<const amrex::MultiFab*>& a_state) const;
 
-  // Min and max of component a_comp over the cells kept by the masks
+  // Min and max of component a_comp over the cells kept by the masks, with
+  // a_positive over those where it is > 0 (min > max without any)
   static std::pair<amrex::Real, amrex::Real> maskedMinMax(
     const amrex::Vector<const amrex::MultiFab*>& a_state,
     const amrex::Vector<LevelCells>& a_cells,
-    int a_comp);
+    int a_comp,
+    bool a_positive = false);
 
 protected:
   // Output name for the current call: the file prefix with the step number
@@ -106,27 +109,51 @@ protected:
   amrex::Vector<amrex::IntVect> m_refRatio;
 };
 
-// Bins of a PDF or of conditional statistics: nBins bins of equal width over
-// [low, high], given by the `range` option or, by default, by the min/max of
-// the binned variable over the processed cells (fromData).
+// Bins of one variable of a PDF or of conditional statistics: nBins bins over
+// the range given by the `range` option or, by default, by the min/max of the
+// binned variable over the processed cells (fromData). They have equal widths
+// in the variable or, with logScale, in its logarithm: values <= 0 are then in
+// no bin.
 struct DiagBins
 {
+  int comp{-1}; // The variable's component in the state
   int nBins{-1};
   amrex::Real low{0.0};
   amrex::Real high{0.0};
   bool fromData{true};
+  bool logScale{false};
+  // Lower bound and bin width of the coordinate, in which the widths are equal
+  amrex::Real origin{0.0};
+  amrex::Real width{0.0};
 
-  // Read the nBins and range options
-  void init(const amrex::ParmParse& a_pp);
-
-  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real width() const noexcept
+  // The coordinate of a value: its logarithm with logScale
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+  toCoord(amrex::Real a_v) const noexcept
   {
-    return (high - low) / nBins;
+    return logScale ? std::log(a_v) : a_v;
+  }
+  amrex::Real fromCoord(amrex::Real a_x) const noexcept
+  {
+    return logScale ? std::exp(a_x) : a_x;
   }
 
+  // Set the range (> 0 with logScale), nBins and logScale being set. One
+  // without width (a uniform variable) is widened around its value, or no cell
+  // would be in any bin. a_low > a_high, when no cell was kept, gives an
+  // arbitrary range.
+  void setRange(amrex::Real a_low, amrex::Real a_high);
+
+  // Centre of bin a_n: with logScale, the geometric mean of its bounds
   amrex::Real center(int a_n) const noexcept
   {
-    return low + (a_n + 0.5) * width();
+    return fromCoord(origin + (a_n + 0.5) * width);
+  }
+
+  // Width of bin a_n in the variable itself
+  double binWidth(int a_n) const noexcept
+  {
+    const double w = width;
+    return logScale ? std::exp(origin + a_n * w) * std::expm1(w) : w;
   }
 
   // Bin of a_v (the upper bound belongs to the last bin), -1 when a_v is
@@ -134,13 +161,89 @@ struct DiagBins
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE int
   index(amrex::Real a_v) const noexcept
   {
-    const amrex::Real x = (a_v - low) / width();
-    // Written so that NaN, for which every comparison is false, also gives -1
-    if (x >= 0.0 && x <= static_cast<amrex::Real>(nBins)) {
-      return amrex::min(static_cast<int>(x), nBins - 1);
+    // Written so that NaN, for which every comparison is false, also gives -1.
+    // On a_v and not on its logarithm, whose rounding can differ on the device
+    if (a_v >= low && a_v <= high) {
+      const amrex::Real x = (toCoord(a_v) - origin) / width;
+      return amrex::Clamp(static_cast<int>(x), 0, nBins - 1);
     }
     return -1;
   }
+};
+
+// The bins of a DiagBinsND on the device
+struct DiagBinsView
+{
+  const DiagBins* bins{nullptr};
+  int ndim{0};
+
+  // Bin of cell (i, j, k) of the state (the first variable's bin fastest), -1
+  // when one of the variables is outside its range
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE int
+  index(amrex::Array4<const amrex::Real> const& a_state, int i, int j, int k)
+    const noexcept
+  {
+    int bin = 0;
+    int stride = 1;
+    for (int d = 0; d < ndim; ++d) {
+      const int b = bins[d].index(a_state(i, j, k, bins[d].comp));
+      if (b < 0) {
+        return -1;
+      }
+      bin += b * stride;
+      stride *= bins[d].nBins;
+    }
+    return bin;
+  }
+};
+
+// Bins over any number of variables: the product of one DiagBins per
+// variable, flattened with the first variable's bin fastest. The files have a
+// row per bin in that order and, with several variables, a blank line after
+// each block of the first one's bins (for gnuplot's splot). Options, after the
+// names of the variables:
+//   nBins = n | n_1 ... n_ndim   bins of every variable, or of each
+//   range = lo_1 hi_1 ... lo_ndim hi_ndim
+//                                [OPT, DEF=min/max over the processed cells]
+//   log_scale = 0|1 | ...        [OPT, DEF=0] bins of equal width in the
+//                                logarithm, of every variable or of each; the
+//                                default range is then that of the values > 0
+struct DiagBinsND
+{
+  amrex::Vector<std::string> names; // The variables
+  amrex::Vector<DiagBins> dims;     // Their bins
+
+  // Read the variables, given by one of the options a_key (one variable) and
+  // a_listKey (any number), and the options above
+  void init(
+    const amrex::ParmParse& a_pp,
+    const std::string& a_key,
+    const std::string& a_listKey);
+
+  // Set the ranges taken from the data (the cells kept by a_cells) and copy the
+  // bins to the device; the view is valid until the next call
+  DiagBinsView prepare(
+    const amrex::Vector<const amrex::MultiFab*>& a_state,
+    const amrex::Vector<std::string>& a_stateVar,
+    const amrex::Vector<DiagBase::LevelCells>& a_cells);
+
+  int ndim() const { return static_cast<int>(dims.size()); }
+
+  // Number of bins: the product of every variable's
+  int size() const;
+
+  // Volume of bin a_bin in the space of the variables: the product of its
+  // widths, in double since small widths can take it out of a float's range
+  double binVolume(int a_bin) const;
+
+  // Bin a_bin's bin of variable a_d
+  int dimIndex(int a_bin, int a_d) const;
+
+  // Whether a blank line follows bin a_bin in the files
+  bool endOfBlock(int a_bin) const;
+
+private:
+  amrex::Gpu::DeviceVector<DiagBins> m_dims_d;
 };
 
 #endif
