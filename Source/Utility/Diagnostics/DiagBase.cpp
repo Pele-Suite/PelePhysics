@@ -4,6 +4,7 @@
 #include "AMReX_EB2.H"
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -235,7 +236,8 @@ std::pair<amrex::Real, amrex::Real>
 DiagBase::maskedMinMax(
   const amrex::Vector<const amrex::MultiFab*>& a_state,
   const amrex::Vector<LevelCells>& a_cells,
-  int a_comp)
+  int a_comp,
+  bool a_positive)
 {
   amrex::Real vmin = std::numeric_limits<amrex::Real>::max();
   amrex::Real vmax = std::numeric_limits<amrex::Real>::lowest();
@@ -248,12 +250,12 @@ DiagBase::maskedMinMax(
       amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box_no, int i, int j, int k) noexcept
         -> amrex::GpuTuple<amrex::Real, amrex::Real> {
-        if (marrs[box_no](i, j, k) == 0) {
+        const amrex::Real v = sarrs[box_no](i, j, k, a_comp);
+        if (marrs[box_no](i, j, k) == 0 || (a_positive && !(v > 0.0))) {
           return {
             std::numeric_limits<amrex::Real>::max(),
             std::numeric_limits<amrex::Real>::lowest()};
         }
-        const amrex::Real v = sarrs[box_no](i, j, k, a_comp);
         return {v, v};
       });
     vmin = amrex::min(vmin, amrex::get<0>(mm));
@@ -262,6 +264,24 @@ DiagBase::maskedMinMax(
   amrex::Real mm[2] = {-vmin, vmax};
   amrex::ParallelDescriptor::ReduceRealMax(mm, 2);
   return {-mm[0], mm[1]};
+}
+
+void
+DiagBase::setRangesFromData(
+  DiagBinsND& a_bins,
+  const amrex::Vector<std::string>& a_vars,
+  const amrex::Vector<const amrex::MultiFab*>& a_state,
+  const amrex::Vector<std::string>& a_stateVar,
+  const amrex::Vector<LevelCells>& a_cells)
+{
+  for (int d = 0; d < a_bins.ndim(); ++d) {
+    auto& b = a_bins.dims[d];
+    if (b.fromData) {
+      const auto [low, high] = maskedMinMax(
+        a_state, a_cells, getFieldIndex(a_vars[d], a_stateVar), b.logScale);
+      b.setRange(low, high);
+    }
+  }
 }
 
 bool
@@ -293,6 +313,33 @@ DiagBase::getFieldIndex(
 }
 
 void
+DiagBins::setRange(amrex::Real a_low, amrex::Real a_high)
+{
+  if (a_low > a_high) {
+    a_low = a_high = logScale ? 1.0 : 0.0;
+  }
+  const auto update = [&]() {
+    low = a_low;
+    high = a_high;
+    origin = logScale ? std::log(low) : low;
+    width = ((logScale ? std::log(high) : high) - origin) / nBins;
+  };
+  update();
+  if (width <= 0.0) {
+    if (logScale) {
+      a_low *= std::exp(amrex::Real(-0.5));
+      a_high *= std::exp(amrex::Real(0.5));
+    } else {
+      const amrex::Real half =
+        amrex::max<amrex::Real>(0.5, 1e-3 * std::abs(a_low));
+      a_low -= half;
+      a_high += half;
+    }
+    update();
+  }
+}
+
+void
 DiagBinsND::init(const amrex::ParmParse& a_pp, int a_ndim)
 {
   AMREX_ALWAYS_ASSERT(a_ndim > 0);
@@ -310,6 +357,12 @@ DiagBinsND::init(const amrex::ParmParse& a_pp, int a_ndim)
       static_cast<int>(range.size()) == 2 * a_ndim,
       "Diagnostics: range takes two values per binned variable");
   }
+  amrex::Vector<int> logScale{0};
+  a_pp.queryarr("log_scale", logScale);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+    static_cast<int>(logScale.size()) == 1 ||
+      static_cast<int>(logScale.size()) == a_ndim,
+    "Diagnostics: log_scale takes one value, or one per binned variable");
   // The flattened bin index is an int
   amrex::Long total = 1;
   for (int d = 0; d < a_ndim; ++d) {
@@ -320,9 +373,13 @@ DiagBinsND::init(const amrex::ParmParse& a_pp, int a_ndim)
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       total <= std::numeric_limits<int>::max(),
       "Diagnostics: too many bins (the product of nBins)");
+    dims[d].logScale = logScale[logScale.size() == 1 ? 0 : d] != 0;
     if (!range.empty()) {
-      dims[d].low = amrex::min(range[2 * d], range[2 * d + 1]);
-      dims[d].high = amrex::max(range[2 * d], range[2 * d + 1]);
+      const auto [low, high] = std::minmax(range[2 * d], range[2 * d + 1]);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !dims[d].logScale || low > 0.0,
+        "Diagnostics: the range of a variable with log_scale must be positive");
+      dims[d].setRange(low, high);
       dims[d].fromData = false;
     }
   }
@@ -339,11 +396,11 @@ DiagBinsND::size() const
 }
 
 double
-DiagBinsND::binVolume() const
+DiagBinsND::binVolume(int a_bin) const
 {
   double v = 1.0;
-  for (const auto& b : dims) {
-    v *= b.width();
+  for (int d = 0; d < ndim(); ++d) {
+    v *= dims[d].binWidth(dimIndex(a_bin, d));
   }
   return v;
 }
@@ -366,15 +423,6 @@ DiagBinsND::endOfBlock(int a_bin) const
 DiagBinsView
 DiagBinsND::upload()
 {
-  for (auto& b : dims) {
-    // low > high when no cell was kept: nothing to bin
-    if (b.low <= b.high && b.width() <= 0.0) {
-      const amrex::Real half =
-        amrex::max<amrex::Real>(0.5, 1e-3 * std::abs(b.low));
-      b.low -= half;
-      b.high += half;
-    }
-  }
   m_dims_d.resize(dims.size());
   amrex::Gpu::copy(
     amrex::Gpu::hostToDevice, dims.begin(), dims.end(), m_dims_d.begin());

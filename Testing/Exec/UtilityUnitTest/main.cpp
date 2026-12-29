@@ -14,6 +14,7 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include <numeric>
 
 namespace m2c = pele::physics::utilities::mks2cgs;
 namespace c2m = pele::physics::utilities::cgs2mks;
@@ -310,7 +311,7 @@ testDiagBinning()
     pdf.init("pdf_xu", "pdf_xu");
     pdf.prepare(2, geoms, grids, dmaps, uVars);
     const auto w = pdf.binWeights(uniformPtrs, uVars);
-    AMREX_ALWAYS_ASSERT(pdf.bins().binVolume() > 0.0);
+    AMREX_ALWAYS_ASSERT(pdf.bins().binVolume(0) > 0.0);
     for (int n = 0; n < 6; ++n) {
       AMREX_ALWAYS_ASSERT(close(w[n], n / 2 == 1 ? 0.5 : 0.0));
     }
@@ -328,6 +329,76 @@ testDiagBinning()
     AMREX_ALWAYS_ASSERT(close(d.cond()[2], 0.25));
     AMREX_ALWAYS_ASSERT(close(d.cond()[3], 0.75));
     AMREX_ALWAYS_ASSERT(close(d.condVol()[2] + d.condVol()[3], 1.0));
+  }
+
+  // Logarithmic bins: e = 10^(-4 x), where x > 1/4, else 0, next to x. Cells of
+  // e = 0 are in no bin; one decade of e per 1/4 of x.
+  {
+    amrex::Vector<amrex::MultiFab> decades(2);
+    for (int lev = 0; lev < 2; ++lev) {
+      decades[lev].define(grids[lev], dmaps[lev], 3, 0);
+      auto const& arrs = decades[lev].arrays();
+      auto const& xs = state[lev].const_arrays();
+      amrex::ParallelFor(
+        decades[lev],
+        [=] AMREX_GPU_DEVICE(int box_no, int i, int j, int k) noexcept {
+          const amrex::Real x = xs[box_no](i, j, k, 0);
+          arrs[box_no](i, j, k, 0) = x;
+          arrs[box_no](i, j, k, 1) =
+            x > 0.25 ? std::pow(amrex::Real(10.0), -4 * x) : 0.0;
+          arrs[box_no](i, j, k, 2) = 0.0;
+        });
+    }
+    amrex::Gpu::streamSynchronize();
+    const auto decadesPtrs = amrex::GetVecOfConstPtrs(decades);
+    const amrex::Vector<std::string> eVars{"x", "e", "zero"};
+
+    amrex::ParmParse pp("pdf_xe");
+    pp.add("int", 1);
+    pp.addarr("field_names", amrex::Vector<std::string>{"x", "e"});
+    pp.add("nBins", 4);
+    pp.addarr("range", amrex::Vector<amrex::Real>{0.0, 1.0, 1e-4, 1.0});
+    pp.addarr("log_scale", amrex::Vector<int>{0, 1});
+    DiagPDF pdf;
+    pdf.init("pdf_xe", "pdf_xe");
+    pdf.prepare(2, geoms, grids, dmaps, eVars);
+    const auto w = pdf.binWeights(decadesPtrs, eVars);
+    for (int n = 0; n < 16; ++n) {
+      const bool filled = n % 4 > 0 && n % 4 + n / 4 == 3;
+      AMREX_ALWAYS_ASSERT(close(w[n], filled ? 0.25 : 0.0));
+    }
+    const auto& e = pdf.bins().dims[1];
+    AMREX_ALWAYS_ASSERT(close(e.center(0), std::sqrt(1e-7), 1e-10));
+    AMREX_ALWAYS_ASSERT(close(e.binWidth(3), 0.9, 1e-10));
+    AMREX_ALWAYS_ASSERT(close(pdf.bins().binVolume(1), 0.25 * 9e-4, 1e-10));
+
+    // The range from the data: every positive value is in a bin, the smallest
+    // and the largest included
+    amrex::ParmParse ppe("pdf_e");
+    ppe.add("int", 1);
+    ppe.add("field_name", std::string("e"));
+    ppe.add("nBins", 7);
+    ppe.add("log_scale", 1);
+    DiagPDF pdfE;
+    pdfE.init("pdf_e", "pdf_e");
+    pdfE.prepare(2, geoms, grids, dmaps, eVars);
+    const auto wE = pdfE.binWeights(decadesPtrs, eVars);
+    AMREX_ALWAYS_ASSERT(
+      close(std::accumulate(wE.begin(), wE.end(), amrex::Real(0.0)), 0.75));
+    AMREX_ALWAYS_ASSERT(wE.front() > 0.0 && wE.back() > 0.0);
+
+    // No positive value at all: empty bins, of a finite width
+    amrex::ParmParse ppz("pdf_zero");
+    ppz.add("int", 1);
+    ppz.add("field_name", std::string("zero"));
+    ppz.add("nBins", 2);
+    ppz.add("log_scale", 1);
+    DiagPDF pdfZ;
+    pdfZ.init("pdf_zero", "pdf_zero");
+    pdfZ.prepare(2, geoms, grids, dmaps, eVars);
+    const auto wZ = pdfZ.binWeights(decadesPtrs, eVars);
+    AMREX_ALWAYS_ASSERT(wZ[0] == 0.0 && wZ[1] == 0.0);
+    AMREX_ALWAYS_ASSERT(pdfZ.bins().binVolume(0) > 0.0);
   }
 
   // One variable, with the options of before: the same file as before

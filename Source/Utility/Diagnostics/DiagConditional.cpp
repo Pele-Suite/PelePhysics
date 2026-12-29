@@ -1,7 +1,6 @@
 #include "DiagConditional.H"
 
 #include <limits>
-#include <tuple>
 
 void
 DiagConditional::init(const std::string& a_prefix, std::string_view a_diagName)
@@ -60,12 +59,7 @@ DiagConditional::compute(
   // Cells to process (not covered by a finer level or the EB, passing the
   // filters) and their fluid volume
   const auto cells = levelCells(a_state);
-  for (int d = 0; d < m_bins.ndim(); ++d) {
-    if (m_bins.dims[d].fromData) {
-      std::tie(m_bins.dims[d].low, m_bins.dims[d].high) = maskedMinMax(
-        a_state, cells, getFieldIndex(m_cFieldNames[d], a_stateVar));
-    }
-  }
+  setRangesFromData(m_bins, m_cFieldNames, a_state, a_stateVar, cells);
   const auto view = m_bins.upload();
   const auto fieldIdx_d = fieldIndices(m_fieldNames, a_stateVar);
   const auto cFieldIdx_d = fieldIndices(m_cFieldNames, a_stateVar);

@@ -8,7 +8,7 @@
 //
 //   condition_field_names = <c>...  the conditioning variables
 //                                   (condition_field_name = <c> for one)
-//   nBins, range                    their bins (see DiagBinsND)
+//   nBins, range, log_scale         their bins (see DiagBinsND)
 //   field_names = <f>...            the fields
 //   conditional_type = Average | Integral | Sum
 //

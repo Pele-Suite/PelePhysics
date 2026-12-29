@@ -566,7 +566,12 @@ a list of any number of variables. ``nBins`` then takes one value for every vari
 ``range`` two values per variable (without it, each variable's bins span its min/max, or a small range around its
 value if it is uniform). The ``.dat`` file has one row per bin, holding the bin centre of each variable
 (``BinCenter_<var>`` for ``DiagConditional``) and then the statistics. The first variable's bin varies fastest, and a
-blank line ends each block of its bins, so that gnuplot's ``splot`` or numpy's ``loadtxt`` read it directly:
+blank line ends each block of its bins, so that gnuplot's ``splot`` or numpy's ``loadtxt`` read it directly.
+
+``log_scale = 1``, with one variable or several, makes the bins equally wide in the logarithm of the variable, for
+variables spanning decades such as minor species; it also takes one value per variable. Values that are not positive are
+then in no bin, and the bins span the positive values by default: give a ``range`` when these reach down to round-off.
+The bin centres are geometric, and the PDF is still per unit of the variable, not of its logarithm:
 
 ::
 
@@ -575,6 +580,7 @@ blank line ends each block of its bins, so that gnuplot's ``splot`` or numpy's `
     peleLM.jpdf.field_names = mixture_fraction temp                 # Joint PDF of these variables
     peleLM.jpdf.nBins = 50 40                                       # Bins per variable (or one value for all)
     peleLM.jpdf.range = 0.0 1.0 300.0 2400.0                        # [OPT, DEF=data min/max] lo hi per variable
+    peleLM.jpdf.log_scale = 0 0                                     # [OPT, DEF=0] Logarithmic bins, per variable (or one value for all)
 
     peleLM.condZC.type = DiagConditional
     peleLM.condZC.int  = 5

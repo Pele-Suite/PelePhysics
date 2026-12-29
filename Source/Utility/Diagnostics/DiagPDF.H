@@ -7,7 +7,7 @@
 // after the usual int, file and filters:
 //
 //   field_names = <f>...   the variables (field_name = <f> for one)
-//   nBins, range           their bins (see DiagBinsND)
+//   nBins, range, log_scale  their bins (see DiagBinsND)
 //   normalized = 0|1       [OPT, DEF=1] integral of the PDF is 1
 //   volume_weighted = 0|1  [OPT, DEF=1] cells count by their fluid volume
 //

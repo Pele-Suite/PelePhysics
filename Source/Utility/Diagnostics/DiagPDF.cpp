@@ -1,7 +1,6 @@
 #include "DiagPDF.H"
 
 #include <numeric>
-#include <tuple>
 
 void
 DiagPDF::init(const std::string& a_prefix, std::string_view a_diagName)
@@ -38,12 +37,7 @@ DiagPDF::binWeights(
   // Cells to process (not covered by a finer level or the EB, passing the
   // filters) and their fluid volume
   const auto cells = levelCells(a_state);
-  for (int d = 0; d < m_bins.ndim(); ++d) {
-    if (m_bins.dims[d].fromData) {
-      std::tie(m_bins.dims[d].low, m_bins.dims[d].high) = maskedMinMax(
-        a_state, cells, getFieldIndex(m_fieldNames[d], a_stateVar));
-    }
-  }
+  setRangesFromData(m_bins, m_fieldNames, a_state, a_stateVar, cells);
   const auto view = m_bins.upload();
   const auto fieldIdx_d = fieldIndices(m_fieldNames, a_stateVar);
   const int* idx_p = fieldIdx_d.data();
@@ -121,15 +115,16 @@ DiagPDF::writePDFToFile(
   widths[ndim] = amrex::max<int>(width, static_cast<int>(pdfName.length()) + 1);
   pdfFile << std::setw(widths[ndim]) << pdfName << "\n";
 
-  const double binVolume = m_bins.binVolume();
+  // Without any cell in the bins, the PDF is 0
+  const double total = m_normalized != 0 && a_sum != 0.0 ? a_sum : 1.0;
   pdfFile << std::setprecision(prec) << std::scientific;
   for (int n{0}; n < a_pdf.size(); ++n) {
     for (int d = 0; d < ndim; ++d) {
       pdfFile << std::setw(widths[d])
               << m_bins.dims[d].center(m_bins.dimIndex(n, d)) << " ";
     }
-    pdfFile << std::setw(widths[ndim])
-            << a_pdf[n] / (m_normalized != 0 ? a_sum : 1.0) / binVolume << "\n";
+    pdfFile << std::setw(widths[ndim]) << a_pdf[n] / total / m_bins.binVolume(n)
+            << "\n";
     if (m_bins.endOfBlock(n)) {
       pdfFile << "\n";
     }
