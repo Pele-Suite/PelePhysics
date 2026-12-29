@@ -369,5 +369,5 @@ DiagBinsND::upload()
   m_dims_d.resize(dims.size());
   amrex::Gpu::copy(
     amrex::Gpu::hostToDevice, dims.begin(), dims.end(), m_dims_d.begin());
-  return {m_dims_d.data(), ndim()};
+  return {.bins = m_dims_d.data(), .ndim = ndim()};
 }
