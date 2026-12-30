@@ -62,7 +62,25 @@ public:
   void defineMemberData(const amrex::Real dimerVol);
 
   //
-  // Compute HMOM source term
+  // Optional inputs to computeSootSourceTerm, for codes that couple the soot
+  // source to the rest of the step (e.g. inside SDC iterations)
+  //
+  struct SootForcing
+  {
+    // Constant forcing of the gas (density, species) and of the moments
+    // during the integration, in the components and units of soot_state.
+    // It is subtracted from the result, so only the soot source is added.
+    amrex::Array4<const amrex::Real> forcing;
+    // State at the end of the step: the temperature is held at the midpoint
+    // of Qstate and Qstate_end instead of at Qstate
+    amrex::Array4<const amrex::Real> Qstate_end;
+    // Viscosity at the end of the step, averaged likewise
+    amrex::Array4<const amrex::Real> coeff_mu_end;
+  };
+
+  //
+  // Compute HMOM source term, optionally integrating the soot ODEs with a
+  // forcing
   //
   void computeSootSourceTerm(
     const amrex::Box& vbox,
@@ -71,7 +89,71 @@ public:
     amrex::Array4<amrex::Real> const& soot_state,
     const amrex::Real time,
     const amrex::Real dt,
+    const bool pres_term = true,
+    SootForcing const& forcing = SootForcing{}) const;
+
+  //
+  // Add the instantaneous HMOM source rate at Qstate (no integration), in the
+  // same components and units as computeSootSourceTerm
+  //
+  void computeSootSourceRate(
+    const amrex::Box& vbox,
+    amrex::Array4<const amrex::Real> const& Qstate,
+    amrex::Array4<const amrex::Real> const& coeff_mu,
+    amrex::Array4<amrex::Real> const& soot_state,
     const bool pres_term = true) const;
+
+  // What computeSootSourceImpl does in each cell
+  enum class SrcMode {
+    Subcycle,      // integrate with the explicit subcycles, add the source
+    Instantaneous, // add the instantaneous source rate
+    CvodeSetup,    // fill the CVODE initial state and cell constants only
+    CvodeFinalize  // add the source from the CVODE end state
+  };
+
+  // Number of CVODE unknowns per cell: moments (and weight), gas species,
+  // density
+  static constexpr int cvNeq = NUM_SOOT_MOMENTS + 1 + NUM_SOOT_GS + 1;
+  // Constants held per cell during the integration, by offset: whether the
+  // cell is active, T, mu, molar mass, convT, betaNucl, colConst, then the
+  // forcing of each unknown (in the order of the unknowns)
+  enum CvConst {
+    cvActive = 0,
+    cvT,
+    cvMu,
+    cvMolarMass,
+    cvConvT,
+    cvBetaNucl,
+    cvColConst,
+    cvFrc
+  };
+  static constexpr int cvNconst = cvFrc + cvNeq;
+
+  // Shared kernel of computeSootSourceTerm and computeSootSourceRate (public
+  // because it holds a device lambda). cv_y / cv_c are the CVODE state and
+  // the cell constants, cell-major over vbox, for the Cvode modes.
+  void computeSootSourceImpl(
+    const amrex::Box& vbox,
+    amrex::Array4<const amrex::Real> const& Qstate,
+    amrex::Array4<const amrex::Real> const& coeff_mu,
+    amrex::Array4<amrex::Real> const& soot_state,
+    const amrex::Real dt,
+    const bool pres_term,
+    SootForcing const& forcing,
+    const SrcMode mode,
+    amrex::Real* cv_y = nullptr,
+    amrex::Real* cv_c = nullptr) const;
+
+  // soot.integrator = cvode: integrate the soot ODEs of all cells of vbox
+  // with CVODE (error controlled) instead of the explicit subcycles
+  void computeSootSourceCvode(
+    const amrex::Box& vbox,
+    amrex::Array4<const amrex::Real> const& Qstate,
+    amrex::Array4<const amrex::Real> const& coeff_mu,
+    amrex::Array4<amrex::Real> const& soot_state,
+    const amrex::Real dt,
+    const bool pres_term,
+    SootForcing const& forcing) const;
 
   //
   // Estimate the soot time step
@@ -146,6 +228,7 @@ public:
   /// Mass is not conserved during OH oxidation
   /// Mass can be conserved again by adding remaining lost mass to H2
   bool m_conserveMass = false;
+  amrex::Real m_closureSplit = 0.;
 
   /// Species index of PAH
   int m_PAHindx = -1;
@@ -166,6 +249,16 @@ public:
   int m_maxSubcycles = 20;
   // Number of subcycles to use during source calculations
   int m_numSubcycles = 1;
+  // Soot ODE integrator: false = explicit subcycles, true = CVODE
+  bool m_useCvode = false;
+  // CVODE relative tolerance, and absolute tolerance relative to the
+  // largest magnitude of each unknown over the box
+  amrex::Real m_cvodeRtol = 1.0e-6;
+  amrex::Real m_cvodeAtol = 1.0e-10;
+  // CVODE solver: true = BDF with matrix-free GMRES, false = Adams with
+  // fixed-point iterations
+  bool m_cvodeBDF = true;
+  int m_cvodeMaxSteps = 100000;
 
   /***********************************************************************
     Reaction member data

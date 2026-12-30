@@ -10,6 +10,16 @@ struct SootData
   SootConst sc;
   amrex::Real nuclVol;
   amrex::Real nuclSurf;
+  // 6 moments: the half log-variance in ln V (sigma^2 / 2) above which the
+  // second mode is split into small aggregates and a log-normal remainder
+  // (splitWeight); 0 for no split
+  amrex::Real closureSplit = 0.;
+  // Width in s3 over which the split starts (splitWeight): closureSplit must
+  // exceed it
+  static constexpr amrex::Real closureSplitBand = 0.25;
+  // Volume and surface of the small aggregates: two nuclei, coalesced
+  amrex::Real splitVol;
+  amrex::Real splitSurf;
   amrex::Real condFact;
   amrex::Real lambdaCF;
   amrex::GpuArray<amrex::Real, NUM_SOOT_MOMENTS + 1> unitConv;
@@ -433,6 +443,8 @@ struct SootData
     momFV[0-NUM_SOOT_MOMENTS-1] - Corresponding factor for moment interpolation
     momFV[NUM_SOOT_MOMENTS] - Weight of the delta function
     momFV[NUM_SOOT_MOMENTS+1] - modeCoef
+    momFV[NUM_SOOT_MOMENTS+2] - Weight of the small aggregates a broad second
+                                mode is split into (6 moments, splitWeight)
     modeCoef signifies the number of modes to be used
     If the moments are effectively zero, modeCoef = 0. and only 1 mode is used
     Otherwise, modeCoef = 1. and both modes are used
@@ -444,6 +456,8 @@ struct SootData
     amrex::Real modeCoef;
     // Copy over the weight of the delta function
     momFV[NUM_SOOT_MOMENTS] = moments[NUM_SOOT_MOMENTS];
+    // Weight of the small-aggregate delta (6 moments, closureSplit)
+    momFV[NUM_SOOT_MOMENTS + 2] = 0.;
 #if NUM_SOOT_MOMENTS == 3
     const amrex::Real M00 = moments[0] - momFact[0] * moments[3];
     const amrex::Real M10 = moments[1] - momFact[1] * moments[3];
@@ -463,12 +477,12 @@ struct SootData
       modeCoef = 1.;
     }
 #elif NUM_SOOT_MOMENTS == 6
-    const amrex::Real M00 = moments[0] - momFact[0] * moments[6];
-    const amrex::Real M10 = moments[1] - momFact[1] * moments[6];
-    const amrex::Real M01 = moments[2] - momFact[2] * moments[6];
-    const amrex::Real M20 = moments[3] - momFact[3] * moments[6];
-    const amrex::Real M11 = moments[4] - momFact[4] * moments[6];
-    const amrex::Real M02 = moments[5] - momFact[5] * moments[6];
+    amrex::Real M00 = moments[0] - momFact[0] * moments[6];
+    amrex::Real M10 = moments[1] - momFact[1] * moments[6];
+    amrex::Real M01 = moments[2] - momFact[2] * moments[6];
+    amrex::Real M20 = moments[3] - momFact[3] * moments[6];
+    amrex::Real M11 = moments[4] - momFact[4] * moments[6];
+    amrex::Real M02 = moments[5] - momFact[5] * moments[6];
     amrex::Real minMom =
       amrex::min<amrex::Real>(M00, amrex::min<amrex::Real>(M10, M01));
     minMom = amrex::min<amrex::Real>(
@@ -485,6 +499,18 @@ struct SootData
       momFV[5] = std::pow(moments[5], 0.5) * c2 * std::pow(moments[2], -1.);
       modeCoef = 0.;
     } else {
+      const amrex::Real w = splitWeight(M00, M10, M01, M20, M11, M02);
+      if (w > 0.) {
+        const amrex::Real V2 = splitVol;
+        const amrex::Real S2 = splitSurf;
+        M00 -= w;
+        M10 -= w * V2;
+        M01 -= w * S2;
+        M20 -= w * V2 * V2;
+        M11 -= w * V2 * S2;
+        M02 -= w * S2 * S2;
+        momFV[NUM_SOOT_MOMENTS + 2] = w;
+      }
       const amrex::Real c1 = std::pow(M00, -1.5);
       const amrex::Real c2 = std::pow(M00, 0.5);
       momFV[0] = M00;
@@ -498,6 +524,60 @@ struct SootData
 #endif
     momFV[NUM_SOOT_MOMENTS + 1] = modeCoef;
   }
+
+#if NUM_SOOT_MOMENTS == 6
+  // Weight w of small aggregates (splitVol, splitSurf) that brings the second
+  // mode's half log-variance in ln V, s3, down to a target t:
+  // t = s3 below closureSplit - closureSplitBand, saturating smoothly to
+  // closureSplit
+  // above. The remainder's moments M - w a satisfy
+  // (M20 - w a20)(M00 - w a00) = e^(2t) (M10 - w a10)^2, quadratic in w with
+  // one positive root; the six second-mode moments stay exact. w is bounded
+  // so that the remainder's moments stay positive and its variance in S
+  // non-negative: where that bound applies, the remainder stays wider than
+  // closureSplit
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real splitWeight(
+    const amrex::Real M00,
+    const amrex::Real M10,
+    const amrex::Real M01,
+    const amrex::Real M20,
+    const amrex::Real M11,
+    const amrex::Real M02) const
+  {
+    if (closureSplit <= 0.) {
+      return 0.;
+    }
+    const amrex::Real band = closureSplitBand;
+    const amrex::Real s0 = closureSplit - band;
+    const amrex::Real s3 = 0.5 * std::log(M20 * M00 / (M10 * M10));
+    if (s3 <= s0) {
+      return 0.;
+    }
+    const amrex::Real t = s0 + band * std::tanh((s3 - s0) / band);
+    const amrex::Real E = std::exp(2. * t);
+    const amrex::Real V2 = splitVol;
+    const amrex::Real S2 = splitSurf;
+    const amrex::Real A = V2 * V2 * (1. - E);
+    const amrex::Real B = -(M20 + M00 * V2 * V2) + 2. * E * M10 * V2;
+    const amrex::Real C = M20 * M00 - E * M10 * M10;
+    // A < 0 < C: the positive root, in the cancellation-free form
+    const amrex::Real w = 2. * C / (-B + std::sqrt(B * B - 4. * A * C));
+    // Keep every remainder moment positive
+    amrex::Real wmax = amrex::min<amrex::Real>(M00, M10 / V2);
+    wmax = amrex::min<amrex::Real>(wmax, M01 / S2);
+    wmax = amrex::min<amrex::Real>(wmax, M20 / (V2 * V2));
+    wmax = amrex::min<amrex::Real>(wmax, M11 / (V2 * S2));
+    wmax = amrex::min<amrex::Real>(wmax, M02 / (S2 * S2));
+    // The remainder's (M02 M00 - M01^2) falls linearly in w, at the rate
+    // M02 - 2 S2 M01 + S2^2 M00 (the second moment about S2, >= 0)
+    const amrex::Real dvarS = M02 - 2. * S2 * M01 + S2 * S2 * M00;
+    if (dvarS > 0.) {
+      wmax = amrex::min<amrex::Real>(wmax, (M02 * M00 - M01 * M01) / dvarS);
+    }
+    return amrex::max<amrex::Real>(
+      0., amrex::min<amrex::Real>(w, 0.999 * wmax));
+  }
+#endif
 
   // Moment interpolation
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real fracMomLarge(
@@ -540,6 +620,11 @@ struct SootData
     prod *= std::pow(momFV[3], volOrd * volOrd);
     prod *= std::pow(momFV[4], volOrd * surfOrd);
     prod *= std::pow(momFV[5], surfOrd * surfOrd);
+    const amrex::Real wSplit = momFV[NUM_SOOT_MOMENTS + 2];
+    if (wSplit > 0.) {
+      // splitSurf = splitVol^(2/3)
+      prod += wSplit * std::pow(splitVol, volOrd + 2. / 3. * surfOrd);
+    }
     return bothPFact + prod;
 #endif
   }
