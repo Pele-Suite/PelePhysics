@@ -92,9 +92,9 @@ All Simple transport evaluations start by replacing the mass fractions with "tra
 
 .. math::
 
-   Y_i^{tr} = Y_i + \epsilon \left( \frac{1}{N} \sum_k Y_k - Y_i \right), \qquad \epsilon = \texttt{transport.trace\_epsilon},
+   Y_i^{tr} = Y_i^{+} + \epsilon \left( \frac{1}{N} \sum_k Y_k^{+} - Y_i^{+} \right), \qquad Y_i^{+} = \max(Y_i, 0), \qquad \epsilon = \texttt{transport.trace\_epsilon},
 
-and deriving the mole fractions from :math:`Y^{tr}`. This keeps every quantity finite for pure components and vanishing species (as in EGlib) and only affects species whose mole fraction is below roughly :math:`\epsilon`. The default is the value that was hard-coded before the parameter existed, so the default results are unchanged bitwise; EGlib's own examples use :math:`10^{-16}`.
+and deriving the mole fractions from :math:`Y^{tr}`. This keeps every quantity finite for pure components and vanishing species (as in EGlib) and only affects species whose mole fraction is below roughly :math:`\epsilon`. Negative mass fractions are clipped first, because a round-off undershoot of a vanishing species can exceed the shift; without the clip the mixture-averaged diffusivity of a nearly pure species next to it is negative and ill-conditioned. The default is the value that was hard-coded before the parameter existed, so the default results are unchanged bitwise; EGlib's own examples use :math:`10^{-16}`.
 
 The mixture-averaged diffusivity returned in ``Ddiag`` is :math:`\rho \, (W_i / \overline{W}) \, D_i^{mix}` with :math:`D_i^{mix} = (1 - Y_i) / \sum_{j \neq i} X_j / \mathcal{D}_{ij}` the Hirschfelder-Curtiss approximation, so that the species mass flux is :math:`\mathbf{F}_i = -\texttt{Ddiag}_i \nabla X_i`.
 

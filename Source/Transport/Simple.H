@@ -459,13 +459,18 @@ struct SimpleTransport
     logT[1] = logT[0] * logT[0];
     logT[2] = logT[0] * logT[1];
 
-    // Modify Yloc to avoid potential divide by 0 for pure components
+    // Modify Yloc to avoid potential divide by 0 for pure components.
+    // Negative mass fractions are clipped first: a round-off undershoot of
+    // a vanishing species can be larger than the shift, which would leave
+    // a negative fraction and, next to a nearly pure species, a negative
+    // and ill-conditioned mixture-averaged diffusivity.
     amrex::Real sum = 0.0;
     for (int i = 0; i < NUM_SPECIES; ++i) {
-      sum += Yloc[i];
+      Yloc_mod[i] = amrex::max<amrex::Real>(Yloc[i], 0.0);
+      sum += Yloc_mod[i];
     }
-    for (int i = 0; i < NUM_SPECIES; ++i) {
-      Yloc_mod[i] = Yloc[i] + trace * (sum / NUM_SPECIES - Yloc[i]);
+    for (amrex::Real& y : Yloc_mod) {
+      y += trace * (sum / NUM_SPECIES - y);
     }
 
     amrex::Real wbar = 0.0;
