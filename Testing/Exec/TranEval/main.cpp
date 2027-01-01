@@ -171,8 +171,9 @@ check_negative_trace(const TransParmType& tp)
   const amrex::Real T = 400.0;
   const amrex::Real rho = 1.2e-4;
   // Larger than the whole shift, so that the shift alone cannot hide it
-  const amrex::Real undershoot[2] = {
-    -10.0 * tp.trace_epsilon, -10.0 * tp.trace_epsilon * (1.0 + 1.e-9)};
+  const amrex::Real u0 = -10 * tp.trace_epsilon;
+  const amrex::Real u1 = u0 * (1 + amrex::Real(1.e-9));
+  const amrex::Real undershoot[2] = {u0, u1};
   amrex::Print() << "\nNegative trace species checks\n";
   bool failed = false;
   for (int pure = 0; pure < NS; ++pure) {

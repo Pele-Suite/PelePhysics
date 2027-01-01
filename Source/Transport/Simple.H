@@ -469,8 +469,8 @@ struct SimpleTransport
       Yloc_mod[i] = amrex::max<amrex::Real>(Yloc[i], 0.0);
       sum += Yloc_mod[i];
     }
-    for (int i = 0; i < NUM_SPECIES; ++i) {
-      Yloc_mod[i] += trace * (sum / NUM_SPECIES - Yloc_mod[i]);
+    for (amrex::Real& y : Yloc_mod) {
+      y += trace * (sum / NUM_SPECIES - y);
     }
 
     amrex::Real wbar = 0.0;
