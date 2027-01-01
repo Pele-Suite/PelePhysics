@@ -143,10 +143,11 @@ trace_fractions(
 {
   amrex::Real sum = 0.0;
   for (int i = 0; i < NS; ++i) {
-    sum += Y[i];
+    Ytr[i] = std::max<amrex::Real>(Y[i], 0.0);
+    sum += Ytr[i];
   }
   for (int i = 0; i < NS; ++i) {
-    Ytr[i] = Y[i] + tp.trace_epsilon * (sum / NS - Y[i]);
+    Ytr[i] += tp.trace_epsilon * (sum / NS - Ytr[i]);
   }
   wbar = 0.0;
   for (int i = 0; i < NS; ++i) {
@@ -156,6 +157,53 @@ trace_fractions(
   for (int i = 0; i < NS; ++i) {
     Xtr[i] = Ytr[i] * wbar * tp.iwt[i];
   }
+}
+
+// A vanishing species that has undershot zero by round-off, next to a pure
+// one: the mixture-averaged diffusivities must stay positive and must not
+// amplify a change in the undershoot. Aborts otherwise.
+void
+check_negative_trace(const TransParmType& tp)
+{
+  if (NS < 2) {
+    return;
+  }
+  const amrex::Real T = 400.0;
+  const amrex::Real rho = 1.2e-4;
+  // Larger than the whole shift, so that the shift alone cannot hide it
+  const amrex::Real undershoot[2] = {
+    -10.0 * tp.trace_epsilon, -10.0 * tp.trace_epsilon * (1.0 + 1.e-9)};
+  amrex::Print() << "\nNegative trace species checks\n";
+  bool failed = false;
+  for (int pure = 0; pure < NS; ++pure) {
+    const int neg = (pure + 1) % NS;
+    amrex::Real D[2][NS];
+    for (int s = 0; s < 2; ++s) {
+      amrex::Real Y[NS] = {0.0};
+      amrex::Real chi[NS] = {0.0};
+      amrex::Real mu = 0.0, xi = 0.0, lam = 0.0;
+      Y[pure] = 1.0;
+      Y[neg] = undershoot[s];
+      TransportType::transport(
+        false, false, false, true, false, T, rho, Y, D[s], chi, mu, xi, lam,
+        &tp);
+    }
+    for (int n = 0; n < NS; ++n) {
+      const amrex::Real change =
+        relative(std::abs(D[0][n] - D[1][n]), std::abs(D[0][n]));
+      const bool ok = (D[0][n] > 0.0) && (D[1][n] > 0.0) && (change <= 1.e-12);
+      if (!ok) {
+        amrex::Print() << "  pure species " << pure << ", undershoot in " << neg
+                       << ": D[" << n << "] = " << D[0][n]
+                       << ", relative change = " << change << "  FAIL\n";
+      }
+      failed = failed || !ok;
+    }
+  }
+  if (failed) {
+    amrex::Abort("Negative trace species checks FAILED");
+  }
+  amrex::Print() << "Negative trace species checks passed\n";
 }
 
 // Packed reciprocal binary diffusion coefficients (dilute gas at 1 atm and
@@ -1017,6 +1065,9 @@ main(int argc, char* argv[])
     }
     amrex::Gpu::streamSynchronize();
 
+#ifdef USE_SIMPLE_TRANSPORT
+    check_negative_trace(trans_parms.host_parm());
+#endif
     if (matrix_diffusion != 0) {
       check_matrix_diffusion(
         mass_frac, temperature, density, D, Dmat, trans_parms.host_parm());
